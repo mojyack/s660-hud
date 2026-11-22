@@ -1,0 +1,6 @@
+data/
+submodules/
+build*/
+logs/
+*.o
+third_party/
