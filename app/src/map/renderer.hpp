@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -50,6 +51,10 @@ class TileMap final : public MapRenderer {
     // max. strings shaped for the first time per draw() (each costs a glyph
     // upload; the rest appear over the next frames). <= 0 = unlimited (used by
     // tools/mapview, which renders a single frame).
+    // which label memory the next draw() uses (0: main map, 1: panel)
+    auto set_label_slot(const int s) -> void {
+        slot = s == 0 ? 0 : 1;
+    }
     auto set_new_label_budget(const int n) -> void {
         new_label_budget = n;
     }
@@ -95,6 +100,8 @@ class TileMap final : public MapRenderer {
         uint8_t         rank;
         uint8_t         sub;
         uint32_t        name;
+        uintptr_t       id;     // address of the LabelRec in the mmap: stable across frames
+        bool            sticky; // placed in the previous frame of this slot
     };
     struct Box {
         float x0, y0, x1, y1;
@@ -138,6 +145,13 @@ class TileMap final : public MapRenderer {
     };
     std::vector<QueuedLabel> queue;
     int                      new_label_budget = 6;
+    // labels placed in the previous frame, per slot (0: main map, 1: enlarge
+    // panel; both are drawn by this one TileMap). Keeping them in place stops
+    // equal-priority labels (the same route number on many road pieces) from
+    // swapping every frame.
+    std::array<std::vector<uintptr_t>, 2> prev_ids;
+    std::vector<uintptr_t>                cur_ids;
+    int                                   slot = 0;
     std::vector<SDL_FRect>   mask;
     std::vector<SDL_FPoint>  avoid;
     float                    avoid_hw = 0;

@@ -264,6 +264,7 @@ constexpr auto flush_verts = size_t(1) << 16;
 constexpr auto max_labels  = 22;
 constexpr auto max_areas   = 5; // quarter / suburb names per view (they fill every block otherwise)
 constexpr auto label_gap   = 5.f; // extra free space around each label box
+constexpr auto sticky_margin = 3.f; // a label shown last frame may overlap this much before it is dropped
 } // namespace
 
 auto TileMap::open(const std::string& path) -> bool {
@@ -498,6 +499,7 @@ static auto estimate_text(const FontSize f, const char* s, int& w, int& h) -> vo
 auto TileMap::place_labels(const int level, const double mpp) -> void {
     cands.clear();
     queue.clear();
+    auto& prev = prev_ids[size_t(slot)];
     for(const auto& v : vis) {
         for(auto i = uint32_t(0); i < v.t.hdr->label_count; i += 1) {
             const auto& l = v.t.labels[i];
@@ -510,13 +512,24 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
             if(prio < 0) {
                 continue;
             }
-            cands.push_back(Candidate{reader.str(l.name), x, y, LabelKind(l.kind), uint8_t(prio), l.sub, l.name});
+            const auto id     = uintptr_t(&l);
+            const auto sticky = std::binary_search(prev.begin(), prev.end(), id);
+            cands.push_back(Candidate{reader.str(l.name), x, y, LabelKind(l.kind), uint8_t(prio), l.sub, l.name, id, sticky});
         }
     }
-    // deterministic priority: rank, then the string itself (stable across frames)
+    // deterministic priority: rank, then what was shown last frame, then the
+    // string and the record itself (a total order: std::sort is not stable, and
+    // ties between copies of the same text made the label jump between them)
     std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) {
-        return a.rank != b.rank ? a.rank < b.rank : a.name < b.name;
+        if(a.rank != b.rank) {
+            return a.rank < b.rank;
+        }
+        if(a.sticky != b.sticky) {
+            return a.sticky;
+        }
+        return a.name != b.name ? a.name < b.name : a.id < b.id;
     });
+    cur_ids.clear();
 
     placed.clear();
     names.clear();
@@ -580,22 +593,26 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
         if(box.x0 < clip_x0 || box.y0 < clip_y0 || box.x1 > clip_x1 || box.y1 > clip_y1) {
             continue;
         }
+        // a label already on screen keeps its place until it overlaps by more
+        // than this, so it doesn't blink at the edge of the route or another label
+        const auto keep = c.sticky ? sticky_margin : 0.f;
+        const auto tb   = Box{box.x0 + keep, box.y0 + keep, box.x1 - keep, box.y1 - keep};
         // never under the UI chrome (status strip, info band, enlarge panel)
         auto hit = false;
         for(const auto& m : mask) {
-            if(!(box.x1 < m.x || box.x0 > m.x + m.w || box.y1 < m.y || box.y0 > m.y + m.h)) {
+            if(!(tb.x1 < m.x || tb.x0 > m.x + m.w || tb.y1 < m.y || tb.y0 > m.y + m.h)) {
                 hit = true;
                 break;
             }
         }
         if(!hit && avoid.size() >= 2) {
-            hit = box_hits_polyline(box, avoid, avoid_hw);
+            hit = box_hits_polyline(tb, avoid, avoid_hw);
         }
         for(const auto& p : placed) {
             if(hit) {
                 break;
             }
-            if(!(box.x1 + label_gap < p.x0 || box.x0 - label_gap > p.x1 || box.y1 + label_gap < p.y0 || box.y0 - label_gap > p.y1)) {
+            if(!(tb.x1 + label_gap < p.x0 || tb.x0 - label_gap > p.x1 || tb.y1 + label_gap < p.y0 || tb.y0 - label_gap > p.y1)) {
                 hit = true;
             }
         }
@@ -609,6 +626,7 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
         // doesn't let lower-priority ones flicker into its place
         placed.push_back(box);
         names.push_back(PlacedName{c.name, c.x, c.y});
+        cur_ids.push_back(c.id);
         count += 1;
         if(!known) {
             if(budget <= 0) {
@@ -627,38 +645,46 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
         queue.push_back(QueuedLabel{c.str, c.x, c.y, st.font, st.text, c.kind, c.sub, int16_t(tw), int16_t(th)});
     }
     last.labels = int(queue.size());
+    std::sort(cur_ids.begin(), cur_ids.end());
+    prev.swap(cur_ids);
 }
 
 auto TileMap::render_labels(const Renderer& r) -> void {
+    // Everything is snapped to whole canvas pixels: the text is drawn on the
+    // pixel grid anyway, so a box at a fractional position let the text and its
+    // shield / halo shift against each other from frame to frame (flicker,
+    // magnified by the HU / monitor scaling).
     for(const auto& q : queue) {
         const auto shield  = q.kind == LabelKind::road_ref;
         const auto station = q.kind == LabelKind::station;
         const auto padx    = shield ? 4.f : 1.f;
-        const auto bw      = q.tw + padx * 2;
-        const auto bh      = shield ? q.th * 0.85f + 2 : q.th * 0.85f;
-        const auto bx      = q.x - bw / 2;
-        const auto by      = station ? q.y - 5 - bh : q.y - bh / 2;
+        const auto bw      = float(q.tw) + padx * 2;
+        const auto bh      = std::round(shield ? q.th * 0.85f + 2 : q.th * 0.85f);
+        const auto px      = std::round(q.x);
+        const auto py      = std::round(q.y);
+        const auto bx      = std::round(px - bw / 2);
+        const auto by      = station ? py - 5 - bh : std::round(py - bh / 2);
         // text_y: TextCache draws from the top of the line box; glyphs sit a
         // bit low in Noto's line box, so centre on 0.85*height
-        const auto ty = by - q.th * 0.08f + (shield ? 1.f : 0.f);
+        const auto ty = by + std::round(-q.th * 0.08f) + (shield ? 1.f : 0.f);
+        const auto tx = bx + padx; // left edge of the text, whole pixels
         if(shield) {
             const auto bg = shield_col(q.sub);
             r.fill_rect(bx - 1, by - 1, bw + 2, bh + 2, mix(bg, Color{255, 255, 255}, 0.35f));
             r.fill_rect(bx, by, bw, bh, bg);
-            text->draw(q.font, q.str, bx + bw / 2, ty, Align::center, q.col);
+            text->draw(q.font, q.str, tx, ty, Align::left, q.col);
             continue;
         }
         if(station) {
-            r.fill_rect(q.x - 4, q.y - 4, 8, 8, halo_col);
-            r.fill_rect(q.x - 2.5f, q.y - 2.5f, 5, 5, q.col);
+            r.fill_rect(px - 4, py - 4, 8, 8, halo_col);
+            r.fill_rect(px - 2.5f, py - 2.5f, 5, 5, q.col);
         }
-        const auto cx = bx + bw / 2;
         // 1px dark halo (8 directions) keeps text readable over roads
         static constexpr float off[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
         for(const auto& o : off) {
-            text->draw(q.font, q.str, cx + o[0], ty + o[1], Align::center, halo_col);
+            text->draw(q.font, q.str, tx + o[0], ty + o[1], Align::left, halo_col);
         }
-        text->draw(q.font, q.str, cx, ty, Align::center, q.col);
+        text->draw(q.font, q.str, tx, ty, Align::left, q.col);
     }
 }
 

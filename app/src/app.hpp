@@ -139,6 +139,7 @@ class App {
     double eta_base_sod = 0; // seconds-of-day the sim clock's t=0 corresponds to
     SmoothZoom zoom;
     SmoothHeading view_heading;          // heading-up map rotation (eased)
+    double        panel_shift = 0;       // 0..1, eased: main map anchor moves to the right half while the panel is open
     SmoothZoom    panel_zoom{0.6};       // enlarge panel scale (eases in as the point nears)
     size_t        panel_zoom_for = SIZE_MAX; // maneuver the panel zoom belongs to
     std::vector<double> route_cum;       // cumulative length of current_route.shape (m)

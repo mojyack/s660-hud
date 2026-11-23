@@ -872,13 +872,16 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     auto view = opts.overview ? overview_view() : MapView{last_fix.pos, view_heading.current(), zoom.current(), north_up};
     if(!opts.overview) {
         const auto map_h = canvas_h - Ui::band_h;
-        view.anchor_x    = panel ? canvas_w * 0.75f : canvas_w * 0.5f;
+        view.anchor_x    = float(canvas_w * (0.5 + 0.25 * panel_shift));
         view.anchor_y    = north_up ? (Ui::status_h + map_h) / 2 : map_h * 0.74f;
     }
     {
         auto us        = ui_state;
         us.approaching = panel;
         set_label_keepout(view, ui.chrome_rects(us, canvas_w, canvas_h), 5);
+        if(tile_map != nullptr) {
+            tile_map->set_label_slot(0);
+        }
     }
     // with the panel open only the right half of the main map is visible:
     // clip to it, so the map culls the hidden half (half the vertices)
@@ -910,6 +913,9 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
         const auto pv       = *pvo;
         const auto approach = pv.heading_deg;
         set_label_keepout(pv, {Ui::panel_arrow_rect(ui_state, canvas_w, canvas_h), Ui::panel_tag_rect(ui_state, canvas_w, canvas_h)}, 6);
+        if(tile_map != nullptr) {
+            tile_map->set_label_slot(1);
+        }
         map_t0 = SDL_GetTicksNS();
         map->draw(*renderer, pv, canvas_w, canvas_h);
         map_ns += SDL_GetTicksNS() - map_t0;
@@ -1100,6 +1106,15 @@ auto App::step(const double real_dt) -> void {
         panel_zoom_for = SIZE_MAX;
     }
     const auto ui_state = build_ui_state(track);
+    {
+        // ease the main map sideways when the panel opens / closes, instead of
+        // jumping 120 px in one frame (every label on screen jumped with it)
+        const auto target = Ui::panel_open(ui_state) && !opts.overview ? 1.0 : 0.0;
+        panel_shift += (target - panel_shift) * (1 - std::exp(-real_dt / 0.12));
+        if(std::fabs(target - panel_shift) < 0.002) {
+            panel_shift = target;
+        }
+    }
     render(ui_state, track);
 
     if(!opts.record_dir.empty() && opts.record_every > 0 && (frame_no % opts.record_every) == 0) {
