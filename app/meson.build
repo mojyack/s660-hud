@@ -26,6 +26,7 @@ executable(
         'src/ui.cpp',
         'src/sound.cpp',
         'src/router.cpp',
+        'src/map/renderer.cpp',
     ),
     dependencies: deps,
     install: true,

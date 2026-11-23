@@ -10,22 +10,30 @@ project(
 #   PKG_CONFIG_PATH=$PWD/../../third_party/prefix/lib/pkgconfig \
 #     meson setup build && meson compile -C build
 #
+# libvalhalla is a static archive (libvalhalla.a). Its Libs.private /
+# Requires.private are NOT used here on purpose: dependency(..., static: true)
+# would also make meson link libstdc++.a etc. statically. Instead the shared
+# system libraries that the archive needs are listed explicitly.
 valhalla_dep = dependency('libvalhalla')
-
-# Valhalla's public headers pull in protobuf and boost headers transitively.
-protobuf_dep = dependency('protobuf')
-# rapidjson and boost are header-only and resolved from the system include path.
+valhalla_private_deps = [
+    dependency('protobuf'),     # generated *.pb.cc (libvalhalla.pc only says protobuf-lite)
+    dependency('zlib'),
+    dependency('liblz4'),       # skadi / tile decompression
+    dependency('libtiff-4'),    # tyr isochrone serializer (pulled in by actor_t)
+    dependency('libgeotiff'),
+    dependency('threads'),
+]
 
 executable(
     'nav_route_test',
     'nav_route_test.cc',
-    dependencies: [valhalla_dep, protobuf_dep],
+    dependencies: [valhalla_dep, valhalla_private_deps],
     install: false,
 )
 
 executable(
     'edge_stats',
     'edge_stats.cc',
-    dependencies: [valhalla_dep, protobuf_dep],
+    dependencies: [valhalla_dep, valhalla_private_deps],
     install: false,
 )

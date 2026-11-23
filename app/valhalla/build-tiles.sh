@@ -10,10 +10,18 @@
 #                     what the app should load via mjolnir.tile_extract)
 #
 # admin / timezone databases are NOT built (the config points at
-# <outdir>/admin.sqlite and <outdir>/tz.sqlite; drop them there to use them) (spatialite CLI tools are not
-# packaged on this host). Effect: no country-crossing costs and no
-# time-dependent (depart_at/arrive_by) timezone resolution. Plain auto routing,
-# tolls, winding_factor and wide_factor all work without them.
+# <outdir>/admin.sqlite and <outdir>/tz.sqlite; drop them there to use them).
+# valhalla_build_timezones needs the spatialite CLI tools, which Arch does not
+# package. Without them:
+#   - driving side: with "use_admin_db": true and no admin db, every node ends up
+#     drive_on_right = false, i.e. LEFT-hand traffic, which is what Japan needs
+#     (checked with test/edge_stats). Do NOT set use_admin_db to false: then the
+#     per-way default (drive_on_right = true) is used.
+#   - no country/state names or per-country access overrides on edges, no
+#     border-crossing penalties (irrelevant inside Japan).
+#   - no timezone: depart_at / arrive_by time-dependent routing and local-time
+#     ETAs in the response are unavailable (the app computes ETA itself).
+# Plain auto routing, tolls, winding_factor and wide_factor all work without them.
 #
 # Tile building is memory hungry for large inputs; for shikoku/japan the caller
 # should tune mjolnir.concurrency. This script defaults concurrency to 2.

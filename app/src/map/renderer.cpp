@@ -1,231 +1,447 @@
+#include "renderer.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 
-#include "renderer.hpp"
+// Map style and drawing. All sizes are logical px on the 480x272 canvas;
+// §2-8: lines >= 2px, roads >= 3px, text >= 12px.
 
-// ---- map palette (always dark; distinct from the blue route color) ----
 namespace {
+using nmap::LabelKind;
 using nmap::LineKind;
-using nmap::RoadKind;
 
-constexpr auto nkind = size_t(RoadKind::count);
+// ---- palette (always dark; roads bright but below the route's contrast) ----
+constexpr auto land_col  = Color{11, 18, 31};
+constexpr auto water_col = Color{22, 46, 82};
+constexpr auto rail_col  = Color{112, 104, 140};
+constexpr auto halo_col  = Color{3, 6, 12};
 
-auto fcol(const uint8_t r, const uint8_t g, const uint8_t b, const uint8_t a = 255) -> SDL_FColor {
-    return SDL_FColor{r / 255.f, g / 255.f, b / 255.f, a / 255.f};
+struct RoadStyle {
+    float gw;   // ground width (m) -> px = gw / mpp, clamped to [minw, maxw]
+    float minw;
+    float maxw;
+    Color fill;
+    Color casing;
+};
+
+// indexed by LineKind (river/rail entries unused)
+constexpr auto road_styles = std::array<RoadStyle, size_t(LineKind::count)>{{
+    {0, 0, 0, {}, {}},                                  // river
+    {0, 0, 0, {}, {}},                                  // rail
+    {5, 3.0f, 5, {66, 76, 94}, {4, 7, 13}},             // service
+    {8, 3.0f, 8, {96, 107, 124}, {4, 7, 13}},           // minor
+    {11, 3.0f, 9, {126, 134, 147}, {4, 7, 13}},         // tertiary
+    {13, 3.5f, 10, {146, 150, 156}, {4, 7, 13}},        // secondary
+    {16, 4.0f, 12, {172, 168, 142}, {6, 7, 8}},         // primary
+    {19, 4.0f, 13, {196, 174, 106}, {12, 9, 2}},        // trunk
+    {22, 4.5f, 14, {212, 142, 66}, {40, 20, 2}},        // motorway
+}};
+
+// above this scale roads are drawn thin and without casing (overview maps)
+constexpr auto overview_mpp = 60.0;
+// below this scale bridges are layered over the roads they cross
+constexpr auto bridge_mpp = 8.0;
+
+auto road_width(const LineKind k, const uint8_t flags, const double mpp) -> float {
+    const auto& s = road_styles[size_t(k)];
+    auto        w = std::clamp(float(s.gw / mpp), s.minw, s.maxw);
+    if(mpp > overview_mpp) {
+        w = k == LineKind::motorway ? 4.0f : k == LineKind::trunk ? 3.5f : 3.0f;
+    }
+    if(flags & nmap::line_link) {
+        w = std::max(3.0f, w * 0.75f);
+    }
+    return w;
 }
 
-const auto col_sea   = fcol(6, 11, 22);     // background (sea)
-const auto col_land  = fcol(17, 24, 40);    // land fill, a touch lighter than sea
-const auto col_water = fcol(10, 30, 56);    // inland water / lakes
-const auto col_casing = fcol(3, 6, 13);     // road outline
+// casing adds a dark rim on both sides (thin roads get >= 1px each side)
+auto casing_width(const float w) -> float {
+    return w + 2.f * std::max(1.0f, w * 0.12f);
+}
 
-// per-kind fill colors (warm/neutral, brighter than the land)
-const std::array<SDL_FColor, nkind> road_col = {
-    fcol(255, 176, 74),  // motorway
-    fcol(255, 156, 96),  // trunk
-    fcol(240, 200, 120), // primary
-    fcol(206, 212, 150), // secondary
-    fcol(176, 190, 176), // tertiary
-    fcol(150, 165, 188), // residential
-    fcol(112, 128, 152), // service
+// line passes, drawn in this order
+enum Pass {
+    pass_river = 0,
+    pass_tunnel,
+    pass_rail,
+    pass_casing,
+    pass_fill,
+    pass_bridge_casing,
+    pass_bridge_fill,
+    pass_count,
 };
-// per-kind half widths in logical px (full width >= 3 px per §2-8)
-const std::array<float, nkind> road_half = {3.2f, 2.9f, 2.7f, 2.4f, 2.1f, 1.9f, 1.6f};
 
-// min ground m/px per kind would hide a road; used to thin out detail when zoomed
-const std::array<float, nkind> road_maxmpp = {1e9f, 1e9f, 1e9f, 120.f, 70.f, 28.f, 16.f};
+auto is_bridge(const nmap::LineRec& l, const double mpp) -> bool {
+    return mpp < bridge_mpp && ((l.flags & nmap::line_bridge) != 0 || l.layer > 8);
+}
+
+auto is_tunnel(const nmap::LineRec& l) -> bool {
+    return (l.flags & nmap::line_tunnel) != 0 || l.layer < 8;
+}
+
+// which kinds does a pass draw (inclusive range)
+auto pass_kinds(const int pass, LineKind& lo, LineKind& hi) -> void {
+    switch(pass) {
+    case pass_river:
+        lo = hi = LineKind::river;
+        return;
+    case pass_rail:
+        lo = hi = LineKind::rail;
+        return;
+    case pass_tunnel:
+        lo = LineKind::rail;
+        hi = LineKind::motorway;
+        return;
+    default:
+        lo = LineKind::service;
+        hi = LineKind::motorway;
+        return;
+    }
+}
+
+// style of line `l` in `pass`; false if the line is not drawn in this pass
+auto line_style(const int pass, const nmap::LineRec& l, const double mpp, float& width, Color& col) -> bool {
+    const auto kind = LineKind(l.kind);
+    switch(pass) {
+    case pass_river:
+        width = std::clamp(float(12.0 / mpp), 2.0f, 5.0f);
+        col   = water_col;
+        return true;
+    case pass_rail:
+        if(is_tunnel(l)) {
+            return false;
+        }
+        width = mpp < 6 ? 3.0f : 2.0f;
+        col   = rail_col;
+        return true;
+    case pass_tunnel:
+        if(!is_tunnel(l)) {
+            return false;
+        }
+        if(kind == LineKind::rail) {
+            width = 2.0f;
+            col   = mix(rail_col, land_col, 0.55f);
+        } else {
+            width = road_width(kind, l.flags, mpp);
+            col   = mix(road_styles[l.kind].fill, land_col, 0.6f);
+        }
+        return true;
+    case pass_casing:
+    case pass_fill:
+    case pass_bridge_casing:
+    case pass_bridge_fill: {
+        if(is_tunnel(l)) {
+            return false;
+        }
+        const auto bridge_pass = pass == pass_bridge_casing || pass == pass_bridge_fill;
+        if(is_bridge(l, mpp) != bridge_pass) {
+            return false;
+        }
+        const auto w = road_width(kind, l.flags, mpp);
+        if(pass == pass_casing || pass == pass_bridge_casing) {
+            if(mpp > overview_mpp) {
+                return false;
+            }
+            width = casing_width(w);
+            col   = road_styles[l.kind].casing;
+        } else {
+            width = w;
+            col   = road_styles[l.kind].fill;
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+struct LabelStyle {
+    FontSize font;
+    Color    text;
+};
+
+auto label_style(const LabelKind k, const int level) -> LabelStyle {
+    switch(k) {
+    case LabelKind::city:
+        return {level >= 2 ? FontSize::md : FontSize::sm, {238, 242, 250}};
+    case LabelKind::town:
+        return {FontSize::sm, {224, 230, 240}};
+    case LabelKind::village:
+        return {FontSize::xs, {196, 204, 216}};
+    case LabelKind::suburb:
+        return {FontSize::xs, {170, 182, 200}};
+    case LabelKind::station:
+        return {FontSize::xs, {214, 198, 255}};
+    case LabelKind::road_ref:
+        return {FontSize::xs, {245, 248, 255}};
+    case LabelKind::road_name:
+    default:
+        return {FontSize::xs, {176, 186, 200}};
+    }
+}
+
+auto shield_col(const uint8_t sub) -> Color {
+    switch(LineKind(sub)) {
+    case LineKind::motorway:
+        return {28, 104, 64};
+    case LineKind::trunk:
+        return {36, 72, 150};
+    default:
+        return {64, 74, 92};
+    }
+}
+
+// unit circles for round joins / caps
+struct Circles {
+    std::array<SDL_FPoint, 8>  c8;
+    std::array<SDL_FPoint, 12> c12;
+    std::array<SDL_FPoint, 16> c16;
+
+    Circles() {
+        for(auto i = 0; i < 8; i += 1) {
+            c8[i] = {std::cos(i * 2 * SDL_PI_F / 8), std::sin(i * 2 * SDL_PI_F / 8)};
+        }
+        for(auto i = 0; i < 12; i += 1) {
+            c12[i] = {std::cos(i * 2 * SDL_PI_F / 12), std::sin(i * 2 * SDL_PI_F / 12)};
+        }
+        for(auto i = 0; i < 16; i += 1) {
+            c16[i] = {std::cos(i * 2 * SDL_PI_F / 16), std::sin(i * 2 * SDL_PI_F / 16)};
+        }
+    }
+};
+
+const auto circles = Circles();
+
+constexpr auto flush_verts = size_t(1) << 16;
+constexpr auto max_labels  = 40;
 } // namespace
 
 auto TileMap::open(const std::string& path) -> bool {
-    return reader.open(path);
+    err = reader.open(path);
+    return err.empty();
+}
+
+auto TileMap::extent_sw() const -> LatLon {
+    return mapns::to_latlon(mapns::MercPt{reader.header().minx, reader.header().miny});
+}
+
+auto TileMap::extent_ne() const -> LatLon {
+    return mapns::to_latlon(mapns::MercPt{reader.header().maxx, reader.header().maxy});
+}
+
+auto TileMap::transform(const MapView& view, const int w, const int h) -> mapns::ViewTransform {
+    const auto a = view.anchor(w, h);
+    return mapns::ViewTransform::make(view.center, view.zoom_mpp, view.heading_deg, view.north_up, a.x, a.y);
+}
+
+auto TileMap::project(const MapView& view, const int w, const int h, const LatLon p) const -> SDL_FPoint {
+    const auto s = transform(view, w, h).project(mapns::to_merc(p));
+    return SDL_FPoint{s.x, s.y};
 }
 
 auto TileMap::flush(const Renderer& r) -> void {
-    if(!ibuf.empty()) {
+    if(vbuf.empty()) {
+        return;
+    }
+    last.verts += vbuf.size();
+    if(ibuf.empty()) {
+        SDL_RenderGeometry(r.sdl(), nullptr, vbuf.data(), int(vbuf.size()), nullptr, 0);
+    } else {
         SDL_RenderGeometry(r.sdl(), nullptr, vbuf.data(), int(vbuf.size()), ibuf.data(), int(ibuf.size()));
     }
     vbuf.clear();
     ibuf.clear();
 }
 
-auto TileMap::add_quad(const SDL_FPoint p[4], const SDL_FColor c) -> void {
-    const auto base = int(vbuf.size());
-    for(auto i = 0; i < 4; i += 1) {
-        vbuf.push_back(SDL_Vertex{p[i], c, {0, 0}});
-    }
-    const int idx[6] = {base, base + 1, base + 2, base, base + 2, base + 3};
-    ibuf.insert(ibuf.end(), idx, idx + 6);
-}
-
-auto TileMap::add_tri(const SDL_FPoint a, const SDL_FPoint b, const SDL_FPoint cc, const SDL_FColor c) -> void {
-    const auto base = int(vbuf.size());
-    vbuf.push_back(SDL_Vertex{a, c, {0, 0}});
-    vbuf.push_back(SDL_Vertex{b, c, {0, 0}});
-    vbuf.push_back(SDL_Vertex{cc, c, {0, 0}});
-    ibuf.push_back(base);
-    ibuf.push_back(base + 1);
-    ibuf.push_back(base + 2);
-}
-
-auto TileMap::thick_seg(const SDL_FPoint& a, const SDL_FPoint& b, const float half, const SDL_FColor c) -> void {
-    const auto dx = b.x - a.x;
-    const auto dy = b.y - a.y;
-    const auto l  = std::sqrt(dx * dx + dy * dy);
-    if(l <= 0.0001f) {
+auto TileMap::disc(const SDL_FPoint c, const float radius, const SDL_FColor col) -> void {
+    if(c.x + radius < clip_x0 || c.x - radius > clip_x1 || c.y + radius < clip_y0 || c.y - radius > clip_y1) {
         return;
     }
-    const auto nx       = -dy / l * half;
-    const auto ny       = dx / l * half;
-    const SDL_FPoint p[4] = {{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
-    add_quad(p, c);
-}
-
-auto TileMap::draw_areas(const Renderer& r, const nmap::ZoomHeader& z, const mapns::ViewTransform& t,
-                         const mapns::MercRect& vis, const int kind, const SDL_FColor col) -> void {
-    const auto  ox   = reader.header().origin_x;
-    const auto  oy   = reader.header().origin_y;
-    const auto* tris = reader.tris(z);
-    const auto* ar   = reader.areas(z);
-    for(auto i = uint32_t(0); i < z.area_count; i += 1) {
-        const auto& a = ar[i];
-        if(int(a.kind) != kind) {
-            continue;
-        }
-        if(!vis.intersects(reader.merc_x(a.bbox.minx), reader.merc_y(a.bbox.miny),
-                           reader.merc_x(a.bbox.maxx), reader.merc_y(a.bbox.maxy))) {
-            continue;
-        }
-        for(auto k = uint32_t(0); k + 2 < a.tri_count; k += 3) {
-            const auto& p0 = tris[a.tri_first + k];
-            const auto& p1 = tris[a.tri_first + k + 1];
-            const auto& p2 = tris[a.tri_first + k + 2];
-            const auto s0  = t.project_i(p0.x, p0.y, ox, oy, nmap::kCoordUnit);
-            const auto s1  = t.project_i(p1.x, p1.y, ox, oy, nmap::kCoordUnit);
-            const auto s2  = t.project_i(p2.x, p2.y, ox, oy, nmap::kCoordUnit);
-            add_tri(SDL_FPoint{s0.x, s0.y}, SDL_FPoint{s1.x, s1.y}, SDL_FPoint{s2.x, s2.y}, col);
-            if(vbuf.size() > 60000) {
-                flush(r);
-            }
-        }
+    const SDL_FPoint* unit = circles.c8.data();
+    auto              n    = 8;
+    if(radius > 5) {
+        unit = circles.c16.data();
+        n    = 16;
+    } else if(radius > 2.5f) {
+        unit = circles.c12.data();
+        n    = 12;
     }
-    flush(r);
+    const auto base = int(vbuf.size());
+    vbuf.push_back(SDL_Vertex{c, col, {0, 0}});
+    for(auto i = 0; i < n; i += 1) {
+        vbuf.push_back(SDL_Vertex{{c.x + unit[i].x * radius, c.y + unit[i].y * radius}, col, {0, 0}});
+    }
+    for(auto i = 0; i < n; i += 1) {
+        ibuf.push_back(base);
+        ibuf.push_back(base + 1 + i);
+        ibuf.push_back(base + 1 + (i + 1) % n);
+    }
 }
 
-auto TileMap::draw_roads(const Renderer& r, const nmap::ZoomHeader& z, const mapns::ViewTransform& t,
-                         const mapns::MercRect& vis, const bool casing) -> void {
-    const auto  ox  = reader.header().origin_x;
-    const auto  oy  = reader.header().origin_y;
-    const auto* pts = reader.points(z);
-    const auto* rd  = reader.roads(z);
-    const auto  mpp = t.mpp * std::cos(0.0); // ground mpp proxy handled by caller via zoom
-    (void)mpp;
-    // draw lower classes first so motorways end up on top
-    for(auto kind_i = int(nkind) - 1; kind_i >= 0; kind_i -= 1) {
-        const auto col  = casing ? col_casing : road_col[kind_i];
-        const auto half = road_half[kind_i] + (casing ? 1.4f : 0.f);
-        for(auto i = uint32_t(0); i < z.road_count; i += 1) {
-            const auto& rr = rd[i];
-            if(int(rr.kind) != kind_i) {
+// thick polyline: one quad per segment, round discs at bends and ends
+auto TileMap::stroke(const SDL_FPoint* const p, const size_t n, const float half, const SDL_FColor col, const bool caps) -> void {
+    const auto x0   = clip_x0 - half;
+    const auto y0   = clip_y0 - half;
+    const auto x1   = clip_x1 + half;
+    const auto y1   = clip_y1 + half;
+    auto       pdx  = 0.f, pdy = 0.f; // previous unit direction
+    auto       prev = false;
+    for(auto i = size_t(0); i + 1 < n; i += 1) {
+        const auto a = p[i];
+        const auto b = p[i + 1];
+        if((a.x < x0 && b.x < x0) || (a.x > x1 && b.x > x1) || (a.y < y0 && b.y < y0) || (a.y > y1 && b.y > y1)) {
+            prev = false;
+            continue;
+        }
+        const auto dx  = b.x - a.x;
+        const auto dy  = b.y - a.y;
+        const auto len = std::sqrt(dx * dx + dy * dy);
+        if(len < 1e-4f) {
+            continue;
+        }
+        const auto ux = dx / len;
+        const auto uy = dy / len;
+        const auto nx = -uy * half;
+        const auto ny = ux * half;
+        // round join where the turn would leave a visible notch
+        if(prev && half >= 1.5f && (pdx * ux + pdy * uy) < 0.995f) {
+            disc(a, half, col);
+        }
+        const auto base = int(vbuf.size());
+        vbuf.push_back(SDL_Vertex{{a.x + nx, a.y + ny}, col, {0, 0}});
+        vbuf.push_back(SDL_Vertex{{b.x + nx, b.y + ny}, col, {0, 0}});
+        vbuf.push_back(SDL_Vertex{{b.x - nx, b.y - ny}, col, {0, 0}});
+        vbuf.push_back(SDL_Vertex{{a.x - nx, a.y - ny}, col, {0, 0}});
+        ibuf.insert(ibuf.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        pdx  = ux;
+        pdy  = uy;
+        prev = true;
+    }
+    if(caps && n >= 2) {
+        disc(p[0], half, col);
+        disc(p[n - 1], half, col);
+    }
+}
+
+// tile-local points -> screen, dropping points closer than ~0.6px
+auto TileMap::project_line(const VisTile& v, const nmap::LineRec& l) -> size_t {
+    pts.clear();
+    const auto* const src = v.t.pts + l.first;
+    for(auto i = uint32_t(0); i < l.count; i += 1) {
+        const auto q = src[i];
+        const auto s = SDL_FPoint{v.ox + q.x * v.xx + q.y * v.yx, v.oy + q.x * v.xy + q.y * v.yy};
+        if(!pts.empty() && i + 1 < l.count) {
+            const auto dx = s.x - pts.back().x;
+            const auto dy = s.y - pts.back().y;
+            if(dx * dx + dy * dy < 0.36f) {
                 continue;
             }
-            if(!vis.intersects(reader.merc_x(rr.bbox.minx), reader.merc_y(rr.bbox.miny),
-                               reader.merc_x(rr.bbox.maxx), reader.merc_y(rr.bbox.maxy))) {
-                continue;
-            }
-            auto prev = t.project_i(pts[rr.pt_first].x, pts[rr.pt_first].y, ox, oy, nmap::kCoordUnit);
-            for(auto k = uint32_t(1); k < rr.pt_count; k += 1) {
-                const auto cur = t.project_i(pts[rr.pt_first + k].x, pts[rr.pt_first + k].y, ox, oy, nmap::kCoordUnit);
-                thick_seg(SDL_FPoint{prev.x, prev.y}, SDL_FPoint{cur.x, cur.y}, half, col);
-                // square join to fill the miter gap at interior vertices
-                if(k + 1 < rr.pt_count) {
-                    const SDL_FPoint jp[4] = {{cur.x - half, cur.y - half}, {cur.x + half, cur.y - half}, {cur.x + half, cur.y + half}, {cur.x - half, cur.y + half}};
-                    add_quad(jp, col);
+        }
+        pts.push_back(s);
+    }
+    return pts.size();
+}
+
+auto TileMap::draw_lines_pass(const Renderer& r, const int pass, const double mpp) -> void {
+    auto lo = LineKind::river, hi = LineKind::river;
+    pass_kinds(pass, lo, hi);
+    // kind-major across all tiles, so a high-class road in one tile is never
+    // overdrawn by a lower one from the neighbouring tile
+    for(auto k = int(lo); k <= int(hi); k += 1) {
+        for(const auto& v : vis) {
+            const auto n = v.t.hdr->line_count;
+            // records are sorted by kind: binary search the kind's range
+            const auto* const b  = v.t.lines;
+            const auto* const e  = v.t.lines + n;
+            const auto* const it = std::lower_bound(b, e, uint8_t(k), [](const nmap::LineRec& l, const uint8_t kk) { return l.kind < kk; });
+            for(auto* l = it; l != e && l->kind == k; l += 1) {
+                auto width = 0.f;
+                auto col   = Color{};
+                if(!line_style(pass, *l, mpp, width, col)) {
+                    continue;
                 }
-                prev = cur;
+                const auto np = project_line(v, *l);
+                if(np < 2) {
+                    continue;
+                }
+                last.lines += 1;
+                // bridge casings get butt ends so they don't notch the
+                // ground road they connect to
+                stroke(pts.data(), np, width / 2, col.fcolor(), pass != pass_bridge_casing);
+                if(vbuf.size() > flush_verts) {
+                    flush(r);
+                }
             }
-            if(vbuf.size() > 60000) {
-                flush(r);
-            }
-        }
-        flush(r);
-    }
-}
-
-auto TileMap::draw_lines(const Renderer& r, const nmap::ZoomHeader& z, const mapns::ViewTransform& t,
-                         const mapns::MercRect& vis) -> void {
-    const auto  ox  = reader.header().origin_x;
-    const auto  oy  = reader.header().origin_y;
-    const auto* pts = reader.points(z);
-    const auto* ln  = reader.lines(z);
-    for(auto i = uint32_t(0); i < z.line_count; i += 1) {
-        const auto& ll = ln[i];
-        if(!vis.intersects(reader.merc_x(ll.bbox.minx), reader.merc_y(ll.bbox.miny),
-                           reader.merc_x(ll.bbox.maxx), reader.merc_y(ll.bbox.maxy))) {
-            continue;
-        }
-        const auto col  = ll.kind == uint8_t(LineKind::rail) ? fcol(96, 108, 132) : col_water;
-        const auto half = ll.kind == uint8_t(LineKind::rail) ? 1.3f : 1.6f;
-        auto       prev = t.project_i(pts[ll.pt_first].x, pts[ll.pt_first].y, ox, oy, nmap::kCoordUnit);
-        for(auto k = uint32_t(1); k < ll.pt_count; k += 1) {
-            const auto cur = t.project_i(pts[ll.pt_first + k].x, pts[ll.pt_first + k].y, ox, oy, nmap::kCoordUnit);
-            thick_seg(SDL_FPoint{prev.x, prev.y}, SDL_FPoint{cur.x, cur.y}, half, col);
-            prev = cur;
-        }
-        if(vbuf.size() > 60000) {
-            flush(r);
         }
     }
     flush(r);
 }
 
-auto TileMap::draw_labels(const Renderer& r, const nmap::ZoomHeader& z, const mapns::ViewTransform& t,
-                          const mapns::MercRect& vis, const int w, const int h) -> void {
-    if(text == nullptr) {
-        return;
+auto TileMap::draw_labels(const Renderer& r, const int level) -> void {
+    cands.clear();
+    for(const auto& v : vis) {
+        for(auto i = uint32_t(0); i < v.t.hdr->label_count; i += 1) {
+            const auto& l = v.t.labels[i];
+            const auto  x = v.ox + l.x * v.xx + l.y * v.yx;
+            const auto  y = v.oy + l.x * v.xy + l.y * v.yy;
+            if(x < clip_x0 || y < clip_y0 || x > clip_x1 || y > clip_y1) {
+                continue;
+            }
+            cands.push_back(Candidate{reader.str(l.name), x, y, LabelKind(l.kind), l.rank, l.sub, l.name});
+        }
     }
-    placed.clear();
-    const auto  ox = reader.header().origin_x;
-    const auto  oy = reader.header().origin_y;
-    const auto* lb = reader.labels(z);
-    // labels are stored roughly in input order; draw by importance (rank asc)
-    auto order = std::vector<uint32_t>(z.label_count);
-    for(auto i = uint32_t(0); i < z.label_count; i += 1) {
-        order[i] = i;
-    }
-    std::sort(order.begin(), order.end(), [&](const uint32_t a, const uint32_t b) { return lb[a].rank < lb[b].rank; });
+    // deterministic priority: rank, then the string itself (stable across frames)
+    std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) {
+        return a.rank != b.rank ? a.rank < b.rank : a.name < b.name;
+    });
 
-    for(const auto i : order) {
-        const auto& la = lb[i];
-        const auto  mx = reader.merc_x(la.x);
-        const auto  my = reader.merc_y(la.y);
-        if(!vis.intersects(mx, my, mx, my)) {
+    placed.clear();
+    auto count = 0;
+    names.clear();
+
+    for(const auto& c : cands) {
+        if(count >= max_labels) {
+            break;
+        }
+        if(c.str[0] == '\0') {
             continue;
         }
-        const auto sp = t.project_i(la.x, la.y, ox, oy, nmap::kCoordUnit);
-        if(sp.x < -40 || sp.x > w + 40 || sp.y < -20 || sp.y > h + 20) {
+        // the same text again nearby (a road split across tiles): skip
+        auto dup = false;
+        for(const auto& p : names) {
+            if(p.name == c.name && std::fabs(p.x - c.x) < 160 && std::fabs(p.y - c.y) < 120) {
+                dup = true;
+                break;
+            }
+        }
+        if(dup) {
             continue;
         }
-        const auto* name = reader.str(la.name_ref);
-        if(name[0] == 0) {
+        const auto st = label_style(c.kind, level);
+        auto       tw = 0, th = 0;
+        text->measure(st.font, c.str, &tw, &th);
+        if(tw <= 0) {
             continue;
         }
-        const auto size = la.rank <= 1 ? FontSize::sm : FontSize::xs;
-        auto       tw   = 0;
-        auto       th   = 0;
-        text->measure(size, name, &tw, &th);
-        if(tw == 0) {
+        const auto shield  = c.kind == LabelKind::road_ref;
+        const auto station = c.kind == LabelKind::station;
+        const auto padx    = shield ? 4.f : 1.f;
+        const auto bw      = tw + padx * 2;
+        const auto bh      = shield ? th * 0.85f + 2 : th * 0.85f;
+        // text box: centred on the point; stations put the text above a dot
+        auto bx = c.x - bw / 2;
+        auto by = station ? c.y - 5 - bh : c.y - bh / 2;
+        auto box = Box{bx - 2, by - 1, bx + bw + 2, by + bh + 1};
+        if(station) {
+            box.y1 = c.y + 5;
+        }
+        if(box.x0 < clip_x0 || box.y0 < clip_y0 || box.x1 > clip_x1 || box.y1 > clip_y1) {
             continue;
         }
-        const auto cx   = sp.x;
-        const auto top  = sp.y - th - 3.f; // place above the point
-        const auto minx = cx - tw / 2.f - 2;
-        const auto maxx = cx + tw / 2.f + 2;
-        const auto miny = top - 1;
-        const auto maxy = top + th + 1;
-        auto       hit  = false;
+        auto hit = false;
         for(const auto& p : placed) {
-            if(!(maxx < p.minx || minx > p.maxx || maxy < p.miny || miny > p.maxy)) {
+            if(!(box.x1 < p.x0 || box.x0 > p.x1 || box.y1 < p.y0 || box.y0 > p.y1)) {
                 hit = true;
                 break;
             }
@@ -233,35 +449,123 @@ auto TileMap::draw_labels(const Renderer& r, const nmap::ZoomHeader& z, const ma
         if(hit) {
             continue;
         }
-        placed.push_back(PlacedLabel{minx, miny, maxx, maxy});
-        // dark pill behind the text for contrast on the map
-        r.fill_rect(minx, miny, maxx - minx, maxy - miny, Color{6, 10, 20, 200});
-        // station marker dot
-        const auto tc = la.kind == uint8_t(nmap::LabelKind::station) ? Color{120, 200, 255} : Color{236, 242, 250};
-        text->draw(size, name, cx, top, Align::center, tc);
+        placed.push_back(box);
+        names.push_back(PlacedName{c.name, c.x, c.y});
+        count += 1;
+
+        // text_y: TextCache draws from the top of the line box; glyphs sit a
+        // bit low in Noto's line box, so centre on 0.85*height
+        const auto ty = by - th * 0.08f + (shield ? 1.f : 0.f);
+        if(shield) {
+            const auto bg = shield_col(c.sub);
+            r.fill_rect(bx - 1, by - 1, bw + 2, bh + 2, mix(bg, Color{255, 255, 255}, 0.35f));
+            r.fill_rect(bx, by, bw, bh, bg);
+            text->draw(st.font, c.str, bx + bw / 2, ty, Align::center, st.text);
+            continue;
+        }
+        if(station) {
+            r.fill_rect(c.x - 4, c.y - 4, 8, 8, halo_col);
+            r.fill_rect(c.x - 2.5f, c.y - 2.5f, 5, 5, st.text);
+        }
+        const auto cx = bx + bw / 2;
+        // 1px dark halo (8 directions) keeps text readable over roads
+        static constexpr float off[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+        for(const auto& o : off) {
+            text->draw(st.font, c.str, cx + o[0], ty + o[1], Align::center, halo_col);
+        }
+        text->draw(st.font, c.str, cx, ty, Align::center, st.text);
     }
+    last.labels = count;
 }
 
 auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const int h) -> void {
-    // background = sea everywhere; land polygons paint over it
-    r.fill_rect(0, 0, float(w), float(h), Color{col_sea.r * 255, col_sea.g * 255, col_sea.b * 255, 255});
+    const auto t0 = SDL_GetTicksNS();
+    last          = FrameStats();
+    r.fill_rect(0, 0, float(w), float(h), land_col);
     if(!reader.is_open()) {
         return;
     }
 
-    const auto anchor_y = view.north_up ? h * 0.5f : h * 0.62f;
-    const auto t        = mapns::ViewTransform::make(view.center, view.zoom_mpp, view.heading_deg,
-                                                     view.north_up, w * 0.5f, anchor_y);
-    const auto vis      = mapns::visible_rect(t, float(w), float(h), 48.f);
-    const auto zi       = reader.pick_zoom(view.zoom_mpp);
-    const auto& z       = reader.zoom(zi);
+    const auto vt  = transform(view, w, h);
+    const auto lvl = reader.pick_level(view.zoom_mpp);
+    const auto& L  = reader.level(lvl);
+    last.level     = int(lvl);
 
-    SDL_SetRenderDrawBlendMode(r.sdl(), SDL_BLENDMODE_BLEND);
+    // cull to the clip rect if one is set (the enlarge panel), else the canvas
+    clip_x0 = 0;
+    clip_y0 = 0;
+    clip_x1 = float(w);
+    clip_y1 = float(h);
+    if(SDL_RenderClipEnabled(r.sdl())) {
+        auto cr = SDL_Rect();
+        if(SDL_GetRenderClipRect(r.sdl(), &cr)) {
+            clip_x0 = float(cr.x);
+            clip_y0 = float(cr.y);
+            clip_x1 = float(cr.x + cr.w);
+            clip_y1 = float(cr.y + cr.h);
+        }
+    }
 
-    draw_areas(r, z, t, vis, int(nmap::AreaKind::land), col_land);
-    draw_areas(r, z, t, vis, int(nmap::AreaKind::water), col_water);
-    draw_lines(r, z, t, vis);
-    draw_roads(r, z, t, vis, true);  // casing
-    draw_roads(r, z, t, vis, false); // fill
-    draw_labels(r, z, t, vis, w, h);
+    // tiles intersecting the (rotated) view, with a margin for stroke width
+    const auto margin = 16.f;
+    const auto vr     = mapns::visible_rect(vt, w, h, margin);
+    const auto S      = L.tile_size;
+    const auto c0     = std::max<int64_t>(0, int64_t(std::floor((vr.minx - L.grid_x0) / S)));
+    const auto c1     = std::min<int64_t>(int64_t(L.cols) - 1, int64_t(std::floor((vr.maxx - L.grid_x0) / S)));
+    const auto r0     = std::max<int64_t>(0, int64_t(std::floor((vr.miny - L.grid_y0) / S)));
+    const auto r1     = std::min<int64_t>(int64_t(L.rows) - 1, int64_t(std::floor((vr.maxy - L.grid_y0) / S)));
+    const auto u      = S / nmap::tile_extent;
+    const auto k      = u / vt.mpp;
+    vis.clear();
+    for(auto row = r0; row <= r1; row += 1) {
+        for(auto col = c0; col <= c1; col += 1) {
+            const auto tv = reader.tile(L, col, row);
+            if(tv.empty()) {
+                continue;
+            }
+            // only tiles whose rotated footprint touches the viewport
+            const auto o  = vt.project(mapns::MercPt{L.grid_x0 + col * S, L.grid_y0 + row * S});
+            auto       v  = VisTile{tv, o.x, o.y, float(vt.cos_h * k), float(-vt.sin_h * k), float(-vt.sin_h * k), float(-vt.cos_h * k)};
+            const auto e  = float(nmap::tile_extent);
+            const auto xs = std::array<float, 4>{v.ox, v.ox + e * v.xx, v.ox + e * v.yx, v.ox + e * (v.xx + v.yx)};
+            const auto ys = std::array<float, 4>{v.oy, v.oy + e * v.xy, v.oy + e * v.yy, v.oy + e * (v.xy + v.yy)};
+            if(*std::max_element(xs.begin(), xs.end()) < clip_x0 - margin || *std::min_element(xs.begin(), xs.end()) > clip_x1 + margin ||
+               *std::max_element(ys.begin(), ys.end()) < clip_y0 - margin || *std::min_element(ys.begin(), ys.end()) > clip_y1 + margin) {
+                continue;
+            }
+            vis.push_back(v);
+        }
+    }
+    last.tiles = int(vis.size());
+
+    // water
+    const auto wc = water_col.fcolor();
+    for(const auto& v : vis) {
+        for(auto i = uint32_t(0); i < v.t.hdr->area_count; i += 1) {
+            const auto& a = v.t.areas[i];
+            if(a.kind != uint8_t(nmap::AreaKind::water)) {
+                continue;
+            }
+            const auto* const p = v.t.pts + a.first;
+            for(auto j = uint32_t(0); j + 2 < a.count; j += 3) {
+                if(vbuf.size() + 3 > flush_verts) {
+                    flush(r);
+                }
+                for(auto m = 0u; m < 3; m += 1) {
+                    const auto q = p[j + m];
+                    vbuf.push_back(SDL_Vertex{{v.ox + q.x * v.xx + q.y * v.yx, v.oy + q.x * v.xy + q.y * v.yy}, wc, {0, 0}});
+                }
+            }
+        }
+    }
+    flush(r);
+
+    for(auto pass = 0; pass < pass_count; pass += 1) {
+        draw_lines_pass(r, pass, view.zoom_mpp);
+    }
+
+    if(text != nullptr && labels_on) {
+        draw_labels(r, int(lvl));
+    }
+    last.draw_ns = SDL_GetTicksNS() - t0;
 }

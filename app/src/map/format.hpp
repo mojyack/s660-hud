@@ -1,53 +1,61 @@
 #pragma once
 #include <cstdint>
 
-// On-disk format for the ".nmap" map tile file. Designed to be mmap'd and used
-// without parsing: fixed-size little-endian records, all cross-references are
-// byte offsets (for the top-level directory) or element indices into typed
-// pools. The host (aarch64 / x86) is little-endian; the writer asserts that.
+// On-disk format of the ".nmap" map file (version 2). Designed to be mmap'd and
+// used in place: fixed-size little-endian records, 64-bit byte offsets from the
+// start of the file, no pointers, no varints. Full description: FORMAT.md.
 //
-// Full layout and rationale: src/map/FORMAT.md.
+// Structure:
+//   FileHeader
+//   LevelHeader[level_count]        one per level of detail (selected by m/px)
+//   per level: TileEntry[cols*rows] a regular grid in mercator meters
+//   per non-empty tile: a tile blob (TileHeader + records + int16 points)
+//   string blob                     NUL-terminated UTF-8, referenced by offset
 //
-// Coordinates: stored as int32 "units" relative to the file origin (mercator
-// meters min-corner). One unit = kCoordUnit meters (0.1 m), so the whole of
-// Japan fits in int32 with 0.1 m precision. Convert with:
-//   merc = origin + value * kCoordUnit.
+// Coordinates inside a tile are int16 in [0, kTileExtent] relative to the
+// tile's south-west corner (x east, y NORTH); one unit = tile_size/kTileExtent
+// mercator meters. Geometry is pre-projected (spherical web mercator),
+// pre-simplified per level and pre-clipped to tiles (lines are split at tile
+// edges, area triangles are clipped to the tile), so a renderer only has to
+// visit the tiles in view.
 
 namespace nmap {
 
-constexpr uint32_t kMagic     = 0x50414d4e; // 'N''M''A''P' little-endian
-constexpr uint32_t kVersion   = 1;
-constexpr double   kCoordUnit = 0.1; // meters per stored coordinate unit
+constexpr uint32_t magic       = 0x50414d4e; // "NMAP" little-endian
+constexpr uint32_t version     = 2;
+constexpr int32_t  tile_extent = 16384;      // tile edge in stored units
+constexpr uint32_t no_string   = 0xffffffffu;
 
-// ---- categories ----
-enum class RoadKind : uint8_t {
-    motorway = 0,
-    trunk,
-    primary,
-    secondary,
+// ---- feature kinds ----
+// Line kinds double as draw order (higher draws later / on top within a pass).
+enum class LineKind : uint8_t {
+    river = 0,   // waterway=river/canal centerline
+    rail,        // railway=rail/light_rail/narrow_gauge/subway(above ground)
+    service,     // highway=service
+    minor,       // unclassified/residential/living_street/road
     tertiary,
-    residential, // unclassified / residential / living_street
-    service,
+    secondary,
+    primary,
+    trunk,
+    motorway,
     count,
 };
 
-enum class RoadFlag : uint8_t {
-    oneway = 1 << 0,
-    tunnel = 1 << 1,
-    bridge = 1 << 2,
-    toll   = 1 << 3,
-    link   = 1 << 4, // ramp / *_link
+constexpr auto is_road(const LineKind k) -> bool {
+    return k >= LineKind::service && k <= LineKind::motorway;
+}
+
+enum LineFlag : uint8_t {
+    line_oneway = 1 << 0,
+    line_tunnel = 1 << 1,
+    line_bridge = 1 << 2,
+    line_toll   = 1 << 3,
+    line_link   = 1 << 4, // *_link (ramps)
 };
 
 enum class AreaKind : uint8_t {
-    land = 0,  // filled coastline rings (drawn over the sea-colored background)
-    water = 1, // lakes, reservoirs, riverbanks
-    count,
-};
-
-enum class LineKind : uint8_t {
-    river = 0,
-    rail  = 1,
+    water = 0, // sea (water polygons) + lakes/reservoirs/riverbanks
+    park,      // reserved (not generated in beta1)
     count,
 };
 
@@ -55,95 +63,100 @@ enum class LabelKind : uint8_t {
     city = 0,
     town,
     village,
-    suburb,
+    suburb,       // suburb / quarter / neighbourhood
     station,
+    road_ref,     // route number, drawn in a shield ("56")
+    road_name,    // street / expressway name
     count,
 };
 
-// ---- records (all little-endian, tightly packed) ----
+// ---- records (all little-endian, packed, 4-byte aligned sizes) ----
 #pragma pack(push, 1)
 
-struct Point32 {
-    int32_t x;
-    int32_t y;
-};
-
-struct BBox32 {
-    int32_t minx, miny, maxx, maxy;
-};
-
 struct FileHeader {
-    uint32_t magic;       // kMagic
-    uint32_t version;     // kVersion
-    double   origin_x;    // mercator meters, min corner (x)
-    double   origin_y;    // mercator meters, min corner (y)
-    double   span_x;      // mercator extent
-    double   span_y;
-    uint32_t zoom_count;  // number of ZoomHeader records
-    uint32_t zoom_off;    // byte offset to ZoomHeader[zoom_count]
-    uint32_t string_off;  // byte offset to the string blob (NUL-separated utf8)
-    uint32_t string_len;  // length of the string blob in bytes
-    uint32_t reserved[2];
+    uint32_t magic;        // nmap::magic
+    uint32_t version;      // nmap::version
+    uint32_t header_size;  // sizeof(FileHeader)
+    uint32_t level_count;
+    uint64_t level_off;    // -> LevelHeader[level_count]
+    uint64_t string_off;   // -> string blob
+    uint64_t string_len;
+    double   minx, miny, maxx, maxy; // data extent, mercator meters
+    uint64_t reserved[3];
 };
 
-// One level of detail. Selected when the view's ground m/px is in [min_mpp, max_mpp).
-struct ZoomHeader {
+// One level of detail, used when the view's ground m/px is in [min_mpp, max_mpp).
+struct LevelHeader {
     float    min_mpp;
-    float    max_mpp; // last level: large sentinel (1e9)
-
-    uint32_t pt_off, pt_count;     // Point32 pool (road / line geometry)
-    uint32_t tri_off, tri_count;   // Point32 pool (area triangles: 3 verts each)
-    uint32_t road_off, road_count; // Road[]
-    uint32_t area_off, area_count; // Area[]
-    uint32_t line_off, line_count; // Line[]
-    uint32_t label_off, label_count; // Label[]
+    float    max_mpp;      // last level: 1e9
+    double   tile_size;    // mercator meters per tile edge
+    double   grid_x0;      // mercator x of column 0's west edge
+    double   grid_y0;      // mercator y of row 0's south edge
+    uint32_t cols;
+    uint32_t rows;
+    uint64_t index_off;    // -> TileEntry[rows*cols], row-major, row 0 = south
+    uint32_t tile_count;   // non-empty tiles (informational)
+    uint32_t reserved[3];
 };
 
-struct Road {
-    uint8_t  kind;      // RoadKind
-    uint8_t  flags;     // RoadFlag bitmask
-    uint16_t lanes;     // 0 = unknown
-    uint32_t name_ref;  // byte offset into string blob, 0xFFFFFFFF = none
-    uint32_t pt_first;  // first index into ZoomHeader.pt pool
-    uint32_t pt_count;  // number of points
-    BBox32   bbox;
+struct TileEntry {
+    uint64_t off;  // byte offset of the tile blob (0 = empty tile)
+    uint32_t size; // blob size in bytes
+    uint32_t reserved;
 };
 
-struct Area {
-    uint8_t  kind;      // AreaKind
-    uint8_t  pad[3];
-    uint32_t tri_first; // first index into ZoomHeader.tri pool
-    uint32_t tri_count; // number of vertices (multiple of 3)
-    BBox32   bbox;
-};
-
-struct Line {
-    uint8_t  kind;      // LineKind
-    uint8_t  flags;
-    uint16_t pad;
-    uint32_t name_ref;
-    uint32_t pt_first;
+// tile blob = TileHeader, AreaRec[], LineRec[], LabelRec[], Pt16[]
+struct TileHeader {
+    uint32_t area_count;
+    uint32_t line_count;
+    uint32_t label_count;
     uint32_t pt_count;
-    BBox32   bbox;
 };
 
-struct Label {
-    uint8_t  kind;      // LabelKind
-    uint8_t  rank;      // 0 = most important
-    uint16_t pad;
-    uint32_t name_ref;
-    int32_t  x;
-    int32_t  y;
+// triangle list: pt[first .. first+count), count % 3 == 0
+struct AreaRec {
+    uint8_t  kind; // AreaKind
+    uint8_t  pad[3];
+    uint32_t first;
+    uint32_t count;
+};
+
+// polyline pt[first .. first+count), count >= 2. Sorted by kind in a tile.
+struct LineRec {
+    uint8_t  kind;  // LineKind
+    uint8_t  flags; // LineFlag bits
+    uint8_t  lanes; // 0 = unknown
+    uint8_t  layer; // OSM layer + 8 (8 = ground), clamped to 0..15
+    uint32_t name;  // string offset or no_string
+    uint32_t ref;   // string offset or no_string
+    uint32_t first;
+    uint32_t count;
+};
+
+struct LabelRec {
+    uint8_t  kind; // LabelKind
+    uint8_t  rank; // 0 = most important; renderer places low ranks first
+    int16_t  x;
+    int16_t  y;
+    uint8_t  sub;  // road_ref / road_name: LineKind of the road; else 0
+    uint8_t  pad;
+    uint32_t name; // string offset
+};
+
+struct Pt16 {
+    int16_t x;
+    int16_t y;
 };
 
 #pragma pack(pop)
 
-static_assert(sizeof(Point32) == 8);
-static_assert(sizeof(FileHeader) == 64);
-static_assert(sizeof(ZoomHeader) == 56);
-static_assert(sizeof(Road) == 32);
-static_assert(sizeof(Area) == 28);
-static_assert(sizeof(Line) == 32);
-static_assert(sizeof(Label) == 16);
+static_assert(sizeof(FileHeader) == 96);
+static_assert(sizeof(LevelHeader) == 64);
+static_assert(sizeof(TileEntry) == 16);
+static_assert(sizeof(TileHeader) == 16);
+static_assert(sizeof(AreaRec) == 12);
+static_assert(sizeof(LineRec) == 20);
+static_assert(sizeof(LabelRec) == 12);
+static_assert(sizeof(Pt16) == 4);
 
 } // namespace nmap

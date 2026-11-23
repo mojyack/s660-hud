@@ -18,10 +18,10 @@ index 4f4933722..557f6ab68 100644
  
    oneof has_options {
 diff --git a/src/sif/autocost.cc b/src/sif/autocost.cc
-index 0ef473af4..e60d5ef29 100644
+index 0ef473af4..77db550bd 100644
 --- a/src/sif/autocost.cc
 +++ b/src/sif/autocost.cc
-@@ -54,6 +54,30 @@ constexpr float kTaxiFactor = 0.85f;
+@@ -54,6 +54,33 @@ constexpr float kTaxiFactor = 0.85f;
  // Do not avoid alleys by default
  constexpr float kDefaultAlleyFactor = 1.0f;
  
@@ -35,6 +35,9 @@ index 0ef473af4..e60d5ef29 100644
 +// where straightness = (15 - curvature) / 15. With winding_factor = 1 a
 +// perfectly straight road costs 2.5x and a maximally curvy road 1x.
 +constexpr float kWindingStraightPenalty = 1.5f;
++// edges at or above this road density (0-15) are treated as urban (not winding).
++// Same threshold as kCurvatureUrbanDensity used by the motorcycle costing.
++constexpr uint32_t kWindingMaxDensity = 7;
 +// wide_factor: additive penalties, scaled by wide_factor (multi-lane roads of
 +// class secondary or above get no penalty at all):
 +constexpr float kWideNarrowPenalty = 0.3f; // lanecount() <= 1 (also untagged roads)
@@ -52,7 +55,7 @@ index 0ef473af4..e60d5ef29 100644
  // How much to favor turn channels
  constexpr float kTurnChannelFactor = 0.6f;
  
-@@ -67,6 +91,8 @@ constexpr float kLeftSideTurnCosts[] = {kTCStraight,         kTCSlight,  kTCUnfa
+@@ -67,6 +94,8 @@ constexpr float kLeftSideTurnCosts[] = {kTCStraight,         kTCSlight,  kTCUnfa
  
  // Valid ranges and defaults
  constexpr ranged_default_t<float> kAlleyFactorRange{kMinFactor, kDefaultAlleyFactor, kMaxFactor};
@@ -61,7 +64,7 @@ index 0ef473af4..e60d5ef29 100644
  constexpr ranged_default_t<float> kUseHighwaysRange{0, kDefaultUseHighways, 1.0f};
  constexpr ranged_default_t<float> kUseTollsRange{0, kDefaultUseTolls, 1.0f};
  constexpr ranged_default_t<uint32_t> kProbabilityRange{0, kDefaultRestrictionProbability, 100};
-@@ -344,6 +370,8 @@ public:
+@@ -344,6 +373,8 @@ public:
    float alley_factor_;   // Avoid alleys factor.
    float toll_factor_;    // Factor applied when road has a toll
    float surface_factor_; // How much the surface factors are applied.
@@ -70,7 +73,7 @@ index 0ef473af4..e60d5ef29 100644
  
    // Vehicle attributes (used for special restrictions and costing)
    float height_; // Vehicle height in meters
-@@ -390,6 +418,10 @@ AutoCost::AutoCost(const Costing& costing, uint32_t access_mask)
+@@ -390,6 +421,10 @@ AutoCost::AutoCost(const Costing& costing, uint32_t access_mask)
    toll_factor_ = use_tolls < 0.5f ? (4.0f - 8 * use_tolls) : // ranges from 4 to 0
                       (0.5f - use_tolls) * 0.03f;             // ranges from 0 to -0.015
  
@@ -81,19 +84,27 @@ index 0ef473af4..e60d5ef29 100644
    include_hot_ = costing_options.include_hot();
    include_hov2_ = costing_options.include_hov2();
    include_hov3_ = costing_options.include_hov3();
-@@ -560,6 +592,30 @@ Cost AutoCost::EdgeCost(const baldr::DirectedEdge* edge,
+@@ -560,6 +595,38 @@ Cost AutoCost::EdgeCost(const baldr::DirectedEdge* edge,
      factor *= closure_factor_;
    }
  
 +  // s660-hud fork: winding preference. curvature() is 0 (straight) .. 15 (very
-+  // curvy). Straight roads are made more expensive (curvy ones stay at 1x).
-+  // Links, roundabouts, intersection-internal edges and non-road uses are
-+  // neutral (their curvature is meaningless).
-+  if (winding_factor_ > 0.0f && edge->use() == Use::kRoad && !edge->link() &&
-+      !edge->roundabout() && !edge->internal()) {
++  // curvy; average radius < 100 m). Straight roads are made more expensive,
++  // curvy ones stay at 1x. Only rural through roads (trunk .. unclassified,
++  // density() < kWindingMaxDensity) count as curvy: in the Matsuyama test data
++  // urban grids and residential/farm lanes also score high because of short,
++  // jagged edges, and we do not want to be routed through them. Everything else
++  // (links, roundabouts, internal edges, residential, service, urban edges) is
++  // charged like a perfectly straight road.
++  if (winding_factor_ > 0.0f) {
++    uint32_t curvature = 0;
++    if (edge->use() == Use::kRoad && !edge->link() && !edge->roundabout() && !edge->internal() &&
++        edge->classification() <= baldr::RoadClass::kUnclassified &&
++        edge->density() < kWindingMaxDensity) {
++      curvature = edge->curvature();
++    }
 +    const float straightness =
-+        static_cast<float>(baldr::kMaxCurvatureFactor - edge->curvature()) /
-+        baldr::kMaxCurvatureFactor;
++        static_cast<float>(baldr::kMaxCurvatureFactor - curvature) / baldr::kMaxCurvatureFactor;
 +    factor *= 1.0f + winding_factor_ * kWindingStraightPenalty * straightness * straightness;
 +  }
 +
@@ -112,7 +123,7 @@ index 0ef473af4..e60d5ef29 100644
    // base cost before the factor is a linear combination of time vs distance, depending on which
    // one the user thinks is more important to them
    return Cost((sec * inv_distance_factor_ + edge->length() * distance_factor_) * factor, sec);
-@@ -719,6 +775,8 @@ void ParseAutoCostOptions(const rapidjson::Document& doc,
+@@ -719,6 +786,8 @@ void ParseAutoCostOptions(const rapidjson::Document& doc,
    JSON_PBF_RANGED_DEFAULT(co, kAlleyFactorRange, json, "/alley_factor", alley_factor, warnings);
    JSON_PBF_RANGED_DEFAULT(co, kUseHighwaysRange, json, "/use_highways", use_highways, warnings);
    JSON_PBF_RANGED_DEFAULT(co, kUseTollsRange, json, "/use_tolls", use_tolls, warnings);

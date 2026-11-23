@@ -17,6 +17,7 @@
 
 #include "colors.hpp"
 #include "log.hpp"
+#include "map/renderer.hpp"
 #include "presets.hpp"
 
 namespace {
@@ -174,7 +175,7 @@ auto App::init(const Options& o) -> bool {
     }
 
     sound.init(!opts.headless);
-    map = std::make_unique<PlaceholderMap>();
+    open_map();
     router.start(std::make_unique<StubRouter>());
 
     if(opts.speed != 1) {
@@ -200,6 +201,39 @@ auto App::init(const Options& o) -> bool {
              opts.headless ? "headless" : "windowed", drv != nullptr ? drv : "?",
              rname != nullptr ? rname : "?", canvas_w, canvas_h);
     return true;
+}
+
+// map file: $NAV_MAP, else <data>/map/shikoku.nmap, else the first *.nmap in
+// <data>/map. Falls back to the placeholder grid when none can be opened.
+auto App::open_map() -> void {
+    namespace fs = std::filesystem;
+    auto path = std::string();
+    if(const auto* const env = std::getenv("NAV_MAP"); env != nullptr && env[0] != '\0') {
+        path = env;
+    } else {
+        const auto dir = fs::path(opts.data_dir) / "map";
+        path           = (dir / "shikoku.nmap").string();
+        auto ec        = std::error_code();
+        if(!fs::exists(path, ec) && fs::is_directory(dir, ec)) {
+            for(const auto& e : fs::directory_iterator(dir, ec)) {
+                if(e.path().extension() == ".nmap") {
+                    path = e.path().string();
+                    break;
+                }
+            }
+        }
+    }
+    auto tiles = std::make_unique<TileMap>();
+    if(tiles->open(path)) {
+        tiles->set_text(&text);
+        const auto sw = tiles->extent_sw();
+        const auto ne = tiles->extent_ne();
+        LOG_INFO(logger, "map: {} (lat {:.3f}..{:.3f}, lon {:.3f}..{:.3f})", path, sw.lat, ne.lat, sw.lon, ne.lon);
+        map = std::move(tiles);
+    } else {
+        LOG_WARN(logger, "map: {}; using the placeholder grid (build tiles with scripts/build-maptiles.sh)", tiles->error());
+        map = std::make_unique<PlaceholderMap>();
+    }
 }
 
 auto App::create_window() -> bool {
@@ -408,7 +442,9 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     if(panel) {
         view.anchor_x = canvas_w * 0.75f;
     }
+    auto map_t0 = SDL_GetTicksNS();
     map->draw(*renderer, view, canvas_w, canvas_h);
+    auto map_ns = SDL_GetTicksNS() - map_t0;
     draw_route(view, canvas_w, canvas_h, false);
     // car marker: heading-up points up, north-up rotates the marker only (§2-5)
     draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), north_up ? last_fix.heading : 0.0);
@@ -426,13 +462,17 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
         auto pv     = MapView{pt, approach, ui_state.next_is_highway ? 4.0 : 1.5, north_up};
         pv.anchor_x = rect.x + rect.w / 2;
         pv.anchor_y = rect.y + rect.h * 0.55f;
+        map_t0 = SDL_GetTicksNS();
         map->draw(*renderer, pv, canvas_w, canvas_h);
+        map_ns += SDL_GetTicksNS() - map_t0;
         draw_route(pv, canvas_w, canvas_h, true);
         draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos),
                  north_up ? last_fix.heading : last_fix.heading - approach);
     };
     ui.draw(*renderer, text, ui_state, canvas_w, canvas_h, draw_panel_map);
     text.frame_end();
+    stat_map_ns += map_ns;
+    stat_map_max_ns = std::max(stat_map_max_ns, map_ns);
 }
 
 auto App::save_png(const std::string& path) -> void {
@@ -537,11 +577,13 @@ auto App::update_stats(const uint64_t frame_ns) -> void {
     if(elapsed >= 1'000'000'000ull) {
         const auto fps = stat_frames * 1e9 / double(elapsed);
         const auto avg = double(elapsed) / stat_frames / 1e6;
-        LOG_INFO(logger, "stats: {:.1f} fps, avg {:.2f} ms, max {:.2f} ms (sim t={:.1f})",
-                 fps, avg, stat_max_ns / 1e6, clock.now());
-        stat_wall0  = now;
-        stat_frames = 0;
-        stat_max_ns = 0;
+        LOG_INFO(logger, "stats: {:.1f} fps, avg {:.2f} ms, max {:.2f} ms; map draw avg {:.2f} ms, max {:.2f} ms (sim t={:.1f})",
+                 fps, avg, stat_max_ns / 1e6, stat_map_ns / 1e6 / stat_frames, stat_map_max_ns / 1e6, clock.now());
+        stat_wall0      = now;
+        stat_frames     = 0;
+        stat_max_ns     = 0;
+        stat_map_ns     = 0;
+        stat_map_max_ns = 0;
     }
 }
 

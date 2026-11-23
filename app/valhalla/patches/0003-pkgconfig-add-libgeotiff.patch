@@ -1,0 +1,14 @@
+diff --git a/cmake/ValhallaPkgConfig.cmake b/cmake/ValhallaPkgConfig.cmake
+index 50ac33df3..1374906c1 100644
+--- a/cmake/ValhallaPkgConfig.cmake
++++ b/cmake/ValhallaPkgConfig.cmake
+@@ -34,7 +34,8 @@ function(configure_valhalla_pc)
+     list(APPEND REQUIRES libprime_server)
+   endif()
+   if(ENABLE_GEOTIFF)
+-    list(APPEND REQUIRES_PRIVATE libtiff-4)
++    # s660-hud nav fork: isochrone_serializer.cc also calls libgeotiff (GTIF*)
++    list(APPEND REQUIRES_PRIVATE libtiff-4 libgeotiff)
+   endif()
+   if(ENABLE_LZ4)
+     list(APPEND REQUIRES_PRIVATE liblz4)

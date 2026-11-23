@@ -100,6 +100,8 @@ class App {
     uint64_t stat_wall0   = 0;
     uint64_t stat_max_ns  = 0;
     long     stat_frames  = 0;
+    uint64_t stat_map_ns     = 0; // map->draw time (main + panel) summed over the window
+    uint64_t stat_map_max_ns = 0;
 
     auto step(double real_dt) -> void;
     auto record_frame() -> void;
@@ -107,6 +109,7 @@ class App {
     auto draw_car(SDL_FPoint at, double rot_deg) -> void;
     auto update_stats(uint64_t frame_ns) -> void;
     auto create_window() -> bool;
+    auto open_map() -> void;
     auto load_script(const std::string& path) -> void;
     auto dispatch_script(double sim_time) -> void;
     auto handle_key(const std::string& key) -> void;
