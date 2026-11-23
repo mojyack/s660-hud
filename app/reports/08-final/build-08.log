@@ -1,0 +1,51 @@
+The Meson build system
+Version: 1.12.1
+Source dir: /home/mojyack/build/s660-hud/nav
+Build dir: /home/mojyack/build/s660-hud/nav/build-08
+Build type: native build
+Project name: s660-nav
+Project version: 0.1.0
+C++ compiler for the host machine: c++ (gcc 16.1.1 "c++ (GCC) 16.1.1 20260430")
+C++ linker for the host machine: c++ ld.bfd 2.46.0
+Host machine cpu family: aarch64
+Host machine cpu: aarch64
+Found pkg-config: YES (/usr/bin/pkg-config) 3.0.11
+Run-time dependency sdl3 found: YES 3.4.20
+Run-time dependency sdl3-ttf found: YES 3.2.2
+Found CMake: /usr/bin/cmake (4.5.1)
+Run-time dependency libvalhalla found: NO  (tried pkg-config and cmake)
+Library valhalla found: YES
+Run-time dependency protobuf found: YES 36.1.0
+Run-time dependency zlib found: YES 1.4
+Run-time dependency liblz4 found: YES 1.11.1
+Run-time dependency libtiff-4 found: YES 4.7.2
+Run-time dependency libgeotiff found: YES 1.7.4
+Run-time dependency threads found: YES
+Build targets in project: 1
+
+s660-nav 0.1.0
+
+  User defined options
+    buildtype: debugoptimized
+
+Found ninja-1.13.2 at /usr/bin/ninja
+Generating targets:   0%|          | 0/1 eta ?                                              Writing build.ninja:   0%|          | 0/36 eta ?                                                ninja: Entering directory `build-08'
+[1/10] Compiling C++ object s660-nav.p/src_ui.cpp.o
+[2/10] Compiling C++ object s660-nav.p/src_main.cpp.o
+[3/10] Compiling C++ object s660-nav.p/src_router.cpp.o
+[4/10] Compiling C++ object s660-nav.p/src_sound.cpp.o
+[5/10] Compiling C++ object s660-nav.p/src_route_tracker.cpp.o
+[6/10] Compiling C++ object s660-nav.p/src_app.cpp.o
+[7/10] Compiling C++ object s660-nav.p/src_dummy_gnss.cpp.o
+[8/10] Compiling C++ object s660-nav.p/src_map_renderer.cpp.o
+[9/10] Compiling C++ object s660-nav.p/src_valhalla_router.cpp.o
+In file included from ../third_party/prefix/include/valhalla/baldr/graphtile.h:13,
+                 from ../third_party/prefix/include/valhalla/baldr/graphreader.h:4,
+                 from ../third_party/prefix/include/valhalla/tyr/actor.h:4,
+                 from ../src/valhalla_router.cpp:14:
+../third_party/prefix/include/valhalla/baldr/graphtileheader.h: In member function 'valhalla::midgard::PointLL valhalla::baldr::GraphTileHeader::base_ll() const':
+../third_party/prefix/include/valhalla/baldr/graphtileheader.h:168:36: note: parameter passing for argument of type 'valhalla::midgard::GeoPoint<double>' when C++17 is enabled changed to match C++14 in GCC 10.1
+  168 |   midgard::PointLL base_ll() const {
+      |                                    ^
+[10/10] Linking target s660-nav
+( meson setup build-08 --buildtype=debugoptimized && ninja -C build-08 -j3; )  108.95s user 4.78s system 219% cpu 51.915 total

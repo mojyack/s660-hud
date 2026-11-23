@@ -1,0 +1,17 @@
+0:00:005 [nav] [0mINFO App::init @ src/app.cpp:149 data dir: data[0m
+0:00:005 [nav] [0mINFO App::init @ src/app.cpp:174 preset 'toll': Matsuyama-shi sta. -> Kochi sta. (toll: expressway / no toll: R33)[0m
+0:00:005 [nav] [0mINFO App::init @ src/app.cpp:193 headless: SDL_VIDEO_DRIVER=offscreen[0m
+0:00:128 [nav] [0mINFO Sound::init @ src/sound.cpp:86 sound: headless, no audio device[0m
+0:00:128 [nav] [0mINFO App::open_map @ src/app.cpp:300 map: data/map/shikoku.nmap (lat 32.550..34.600, lon 131.960..134.880)[0m
+0:00:128 [nav] [0mINFO App::init @ src/app.cpp:229 router: valhalla (data/valhalla/valhalla.json)[0m
+0:00:128 [nav] [0mINFO App::request_route @ src/app.cpp:371 route request #1: toll=true wind=false wide=false[0m
+0:00:128 [nav] [0mINFO App::init @ src/app.cpp:268 init done: headless mode, video=offscreen, renderer=opengl, canvas 480x272[0m
+0:00:128 [nav] [0mINFO App::run @ src/app.cpp:1149 headless run: fps=30, max_sim_time=60s[0m
+0:00:143 [nav] [0mINFO ValhallaRouter::ensure_actor @ src/valhalla_router.cpp:207 valhalla: loaded data/valhalla/valhalla.json in 0.02s (extract data/valhalla/tiles.tar)[0m
+0:00:560 [nav] [0mINFO ValhallaRouter::solve @ src/valhalla_router.cpp:409 route #1: 153.8km 7296s, solved in 0.43s (toll=true wind=false wide=false; toll 144.3km, 16 maneuvers, 2473 points)[0m
+0:00:566 [nav] [0mINFO App::poll_router @ src/app.cpp:389 route ready: 153.8 km, 7296 s, 16 maneuvers[0m
+0:00:577 [nav] [0mINFO App::log_guidance @ src/app.cpp:508 GUIDE prenotice maneuver=#1 type=turn/left dist=257m t=0.00[0m
+0:00:577 [nav] [0mINFO Sound::play @ src/sound.cpp:105 SE prenotice t=0.00[0m
+0:00:577 [nav] [0mINFO App::step @ src/app.cpp:1058 PANEL open maneuver=#1 dist=257m t=0.00[0m
+0:00:942 [nav] [0mINFO App::step @ src/app.cpp:1112 shot: reports/08-final/cond-toll-toll.png[0m
+0:00:943 [nav] [0mINFO App::run @ src/app.cpp:1235 run finished at sim t=0.63, 77 frames[0m

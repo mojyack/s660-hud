@@ -1,0 +1,3 @@
+ninja: Entering directory `build-08-asan'
+[1/2] Compiling C++ object s660-nav.p/src_app.cpp.o
+[2/2] Linking target s660-nav

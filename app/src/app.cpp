@@ -147,6 +147,10 @@ auto App::init(const Options& o) -> bool {
     opts = o;
     opts.data_dir = resolve_data_dir(opts.data_dir);
     LOG_INFO(logger, "data dir: {}", opts.data_dir);
+    if(!opts.record_dir.empty()) {
+        auto ec = std::error_code();
+        std::filesystem::create_directories(opts.record_dir, ec); // --record DIR may not exist yet
+    }
 
     // ETA clock: local wall time at start; headless uses a fixed 12:00 so
     // recordings are reproducible

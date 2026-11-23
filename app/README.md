@@ -1,0 +1,212 @@
+# s660-nav — S660 センターディスプレイ用カーナビ（β1）
+
+HONDA S660 の HU（センターディスプレイ）に HDMI で映すためのカーナビ。β1 は Raspberry Pi 5 上で、
+**四国の OSM データ・オフライン・ダミー GNSS** で一通り動くところまで。
+
+## β1 でできること
+- 四国の OSM から作った自前の地図タイル（`.nmap`）を、480×272 の論理キャンバスに描画する（SDL3 の renderer と `SDL_RenderGeometry` だけ。GLES2 相当）
+- Valhalla（フォーク、ライブラリとして組み込み）で経路探索。探索条件 3 種類（有料道路 / ワインディング優先 / 広い道優先）を独立にオン・オフ
+- ダミー GNSS が経路に沿って走り（制限速度、カーブ・右左折の手前で減速）、地図が追従する。速度に応じて縮尺が滑らかに変わる
+- ヘディングアップ / ノースアップ（文字は常に正立）
+- 情報帯（次の案内の矢印・距離、残り距離、到着予定、車速）と、案内地点への接近時に左半分に開く拡大パネル（拡大図、大きな矢印、カウントダウン、交差点名・路線番号・道路名・方面）
+- SE（予告 / 直前 / 通過 / リルート / 到着。合成音）
+- 経路外の検出（30 m × 3 秒）と自動リルート、到着の検出
+- 画面なしの検証モード（`--headless`、`--record`、`--script`、`--stats`）
+
+β1 に**含まない**もの: Web UI・共有 URL・実 GNSS（UART）・HUD 画面との統合・Zero 2W での確認・日本全域（パイプラインは対応済み、未実行）。
+
+## ディレクトリ構成
+```
+nav/
+  README.md            このファイル
+  DECISIONS.md         β1 の判断記録（マスター）
+  meson.build          アプリ（s660-nav）。C++23、既定 buildtype=debugoptimized
+  submodules.txt       submod で取り込む依存（cutil, cutil-macros）
+  src/                 アプリのソース
+    main.cpp, args.hpp       入口・起動オプション
+    app.*                    メインループ、キー操作、スクリプト、録画、縮尺・向き、ログ
+    ui.*                     情報帯、拡大パネル、矢印アイコン、路線番号の盾、通知
+    map/                     地図タイル（format.hpp, FORMAT.md, tile_reader.hpp, renderer.*, projection.hpp）
+    render/                  描画の部品（太線・三角形・GeomBatch、TextCache = SDL3_ttf）
+    valhalla_router.*        Router の Valhalla 実装（libvalhalla を静的リンク）
+    router.*                 Router インターフェース、ワーカースレッド（RouterService）、StubRouter
+    dummy_gnss.*             PositionSource のダミー実装、D キーの迂回路の計画
+    route_tracker.*          スナップ、残り距離、経路外判定、案内イベント
+    sound.*                  SE の合成と再生
+    presets.hpp              デモルート 4 本
+  tools/
+    maptile/             OSM → .nmap の変換ツール（libosmium + GDAL、独立した meson プロジェクト）
+    mapview/             .nmap を 1 枚の PNG に描く確認ツール（--bench で描画時間）
+    routecmp/            同じ 2 点を探索条件ごとに比べる表を出すツール
+    verify/              β1 の総合検証で使ったスクリプト（run.sh, check_log.py）
+  valhalla/            Valhalla のフォーク: UPSTREAM_COMMIT、patches/、build.sh、build-tiles.sh、
+                       valhalla.json.in、default_speeds_japan.json、test/
+  scripts/             データ生成（README.md に手順）: build-osmium.sh, extract-region.sh,
+                       build-maptiles.sh, find-pois.sh, regions/
+  data/                生成物（git に入れない）: src/japan-latest.osm.pbf, shikoku.osm.pbf,
+                       valhalla/, map/shikoku.nmap, water/
+  third_party/         osmium-tool、valhalla のソースとビルド、prefix/（git に入れない）
+  reports/             各タスクの報告と検証の成果物（PNG、ログ）
+  tasks/               ワーカーへの指示書
+```
+
+## ビルド
+
+### 1. 依存パッケージ（Arch Linux ARM）
+```sh
+doas pacman -S --needed meson ninja cmake boost protobuf lz4 curl sqlite libspatialite geos luajit \
+    gdal rapidjson libosmium protozero sdl3 sdl3_ttf freetype2 noto-fonts-cjk ffmpeg python time
+```
+`osmium-tool` は pacman に無いので `scripts/build-osmium.sh` でソースからビルドする（データ生成にだけ使う）。
+
+### 2. submod（cutil など）
+```sh
+cd nav
+~/build/submod/submod clone        # submodules.txt -> submodules/（src/util, src/macros はそこへのリンク）
+```
+
+### 3. Valhalla（フォーク）
+```sh
+./valhalla/build.sh                # 約 32 分（-j2）、コンパイラ 1 プロセス最大 1.5GB
+```
+- upstream の commit を `valhalla/UPSTREAM_COMMIT` に固定し、`valhalla/patches/*.patch`（4 本）を当てて `third_party/valhalla` でビルド、`third_party/prefix` にインストールする（静的ライブラリ `libvalhalla.a`、`valhalla_build_tiles` など）。
+  - 0001: spatialite の CLI が無くても cmake を通す / 0002: AutoCost に `winding_factor`・`wide_factor` を追加 / 0003: .pc に libgeotiff / 0004: maxspeed タグの速度を既定速度表で上書きしない
+- 何度実行しても同じ結果（適用済みのパッチ・ビルド済みならスキップ）。`JOBS`・`BUILD_TYPE` を環境変数で変えられる。メモリ不足に注意（`-j3` まで）。
+
+### 4. アプリ
+```sh
+meson setup build && ninja -C build -j3       # 約 1 分。実行ファイル build/s660-nav（約 22MB）
+# ASan / UBSan
+meson setup build-asan -Db_sanitize=address,undefined -Db_lundef=false && ninja -C build-asan -j2
+```
+libvalhalla は `third_party/prefix` から自動で見つける。既定の buildtype は `debugoptimized`（debug の -O0 は地図描画が 20 ms かかり、性能を表さない）。
+
+確認用ツール:
+```sh
+meson setup tools/routecmp/build tools/routecmp && ninja -C tools/routecmp/build
+meson setup tools/mapview/build tools/mapview && ninja -C tools/mapview/build
+```
+
+## データの生成
+詳細は `scripts/README.md`。四国の場合の所要時間（Pi 5）:
+
+| 段階 | コマンド | 時間 | 最大メモリ | 出力 |
+|---|---|---|---|---|
+| 1. ダウンロード | `curl -C - -L -o data/src/japan-latest.osm.pbf https://download.geofabrik.de/asia/japan/japan-latest.osm.pbf` | 回線次第 | — | 2.6 GB |
+| 2. 切り出し | `sh scripts/build-osmium.sh && sh scripts/extract-region.sh data/src/japan-latest.osm.pbf shikoku` | 2 分 40 秒 | 4.0 GB | `data/shikoku.osm.pbf` 95 MB |
+| 3. 経路探索タイル | `CONCURRENCY=2 sh valhalla/build-tiles.sh data/shikoku.osm.pbf data/valhalla` | 1 分 38 秒 | 673 MB | `data/valhalla/tiles.tar` 152 MiB（+ 同じ内容の `tiles/`） |
+| 4. 地図タイル | `sh scripts/build-maptiles.sh` | 20 秒（初回は海のポリゴン約 900MB のダウンロード） | 414 MiB | `data/map/shikoku.nmap` 73 MiB |
+
+アプリは `--data DIR`（既定 `data`。無ければ実行ファイルの `../data`）から `valhalla/valhalla.json`（+ `tiles.tar`）と `map/shikoku.nmap`（環境変数 `NAV_MAP` で差し替え）を読む。どちらも無ければ、スタブの経路・格子の地図で動く。
+
+### 日本全域に広げるとき（未実行）
+- `sh scripts/extract-region.sh data/src/japan-latest.osm.pbf japan` で `data/japan.osm.pbf`（入力へのリンク）を作り、3・4 をその PBF で実行する。
+- Valhalla のタイル生成はおよそ 20 倍の時間とメモリになる見込み（`CONCURRENCY` を下げる。8GB + swap で足りるかは未確認）。
+- 地図タイルの変換ツールは全地物をメモリに持つ。ノード位置は `INDEX=sparse_file_array,data/map/nodes.idx` でディスクに逃がせるが、地物そのもので数 GB になる見込み。収まらなければ、レベルごとにディスクへ書き出す作りへ変える必要がある。
+- `default_speeds_japan.json` は日本向けなのでそのまま使える。admin DB は作っていない（左側通行は正しく入る。`valhalla/build-tiles.sh` の冒頭を参照）。
+- アプリは `map/shikoku.nmap` が無ければ `map/*.nmap` の最初の 1 つを開く（`NAV_MAP` で指定してもよい）。
+
+## 実行
+
+### 画面の出し方
+内部では常に 480×272 の論理キャンバスに描く。出力に合わせて拡大する:
+
+| 接続先 | 起動 | 表示 |
+|---|---|---|
+| S660 の HU（HDMI、720×480、HU 側を「ワイド」設定） | `--hu` | 全画面で 720×480 に引き伸ばす（既存の `hud -f` と同じ）。HU がパネル 480×272 に縮小する |
+| PC モニタ | `--fullscreen` | 全画面、縦横比を保って整数倍（1920×1080 なら 3 倍 = 1440×816、周りは黒） |
+| ウィンドウ（sway など） | （指定なし） | 960×544 のウィンドウ、サイズ変更可、整数倍 |
+
+**sway なし（KMSDRM）で起動する**:
+```sh
+cat /sys/class/drm/card*-HDMI-A-*/status        # connected になっている出力があるか（HU は HDMI-A-2 で確認済み）
+SDL_VIDEO_DRIVER=kmsdrm ./build/s660-nav --hu --preset city          # HU
+SDL_VIDEO_DRIVER=kmsdrm ./build/s660-nav --fullscreen --preset city  # PC モニタ
+```
+- `/dev/dri/card*` へのアクセス権が要る。ローカルのコンソールにログインしていれば logind が ACL を付ける（いまのこのホストはその状態）。SSH から起動するなら `doas usermod -aG video $USER`（再ログインが要る）。
+- 他のプロセス（sway、`host/hud/hud` など）が DRM master を持っていると開けない。先に止める。
+- KMSDRM では、SDL は接続された出力の現在のモード（HU なら 720×480@60）で全画面になる。キーボードは USB キーボードをつなぐ（`Q` / `Esc` で終了）。
+- 開けないときは、要求したドライバ・接続されている DRM 出力・対処を ERROR で出して終了する（例: `connected DRM outputs: none (is HDMI plugged in?)`）。
+
+**sway の中で起動する**: `SDL_VIDEO_DRIVER=wayland ./build/s660-nav --preset city`（全画面なら `--hu` か `--fullscreen`、または sway の `fullscreen` コマンド）。
+
+**オーディオ（HDMI 音声）**: SE は SDL3 の既定の再生デバイスに出す。HU は HDMI 音声を鳴らすことを確認済み。
+- 起動時のログ `sound: audio device opened (48000 Hz)` / `sound: no audio device (...), continuing silent` で状態が分かる。デバイスが無くても落ちない。
+- HDMI をつないでいない今のこのホストは `/proc/asound/cards` が空（`--sound-test` は「no audio device」で終了）。HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認し、`./build/s660-nav --sound-test` で 5 種類の音を鳴らす。
+- 既定のデバイスが HDMI にならないときは、SDL のドライバを `SDL_AUDIO_DRIVER=alsa`（または `pipewire`）で選び、ALSA なら `~/.asoundrc` の `defaults.pcm.card` を vc4hdmi のカード番号にする。
+- `--dump-se DIR` で 5 つの SE を WAV（48kHz mono 16bit）に書き出せる。
+
+### キー操作（`--script` でも同じ名前を使う）
+| キー | 動作 |
+|---|---|
+| `H` | ヘディングアップ / ノースアップの切り替え（既定はヘディングアップ） |
+| `1` | 有料道路の使用 / 不使用（切り替えると現在地から再探索） |
+| `2` | ワインディング優先 オン / オフ（同上） |
+| `3` | 広い道優先 オン / オフ（同上） |
+| `F` | 早送り ×1 → ×4 → ×16 |
+| `P` | 一時停止 / 再開 |
+| `D` | 経路外へ逸脱（次の右左折を曲がり損ねて直進する。リルートの確認用） |
+| `S` | スクリーンショット（カレントディレクトリに `screenshot-<日時>.png`。画面なしでは `shot-t<秒>.png`、`--record` 中はその中） |
+| `Q` / `Esc` | 終了 |
+
+右上の状態表示: `進行↑`/`N↑`（向き）、`有料`・`曲`・`広`（オンの条件が明るい）、`×4`/`×16`、`停止中`。
+
+### 起動オプション
+| オプション | 意味 |
+|---|---|
+| `--hu` / `--fullscreen` / `--headless` | 表示モード（上記）。`--headless` は画面なし（offscreen + OpenGL、音なし） |
+| `--from lat,lon --to lat,lon` | 出発地・目的地（WGS84） |
+| `--preset NAME` | デモルート（下記） |
+| `--cond LIST` | 最初の探索条件（プリセットの既定を上書き）: `toll`/`notoll`、`winding`/`nowinding`、`wide`/`nowide` をカンマ区切り |
+| `--overview` / `--overview-box lat1,lon1,lat2,lon2` | 経路全体（または指定範囲）が入るノースアップの表示（経路の比較用） |
+| `--shot PATH` | 経路が出たら 1 枚 PNG を保存して終了 |
+| `--speed N` | 最初の早送り（1 / 4 / 16） |
+| `--max-sim-time SEC` | シミュレーション時刻 SEC 秒で終了（省略時は画面ありなら無制限、画面なしは 60 秒。長いルートは 9000 程度に） |
+| `--fps N` | 画面なしのシミュレーションのフレームレート（既定 30） |
+| `--record DIR` / `--record-every N` | N フレームごとに `DIR/frame-NNNNNN.png`（既定 30。最後のフレームは必ず保存） |
+| `--script FILE` | 時刻つきのキー操作 |
+| `--stats` | 1 秒ごとのフレーム時間の統計と、33 ms を超えたフレームの内訳 |
+| `--font PATH` / `--font-bold PATH` / `--data DIR` | フォント（既定 Noto Sans CJK JP）、データディレクトリ |
+| `--sound-test` / `--dump-se DIR` | SE を鳴らして終了 / WAV に書き出して終了 |
+
+環境変数: `SDL_VIDEO_DRIVER`（`kmsdrm` / `wayland`）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_DRIVE_LOG=<秒>`（走行の状態を一定間隔で出す）、`NAV_GNSS_NOISE=<σ m>`（GNSS にノイズ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）、`NAV_ICON_SHEET=<png>`（矢印アイコンの一覧を書き出す）。
+
+### プリセット（デモルート）
+座標はすべて四国の PBF の OSM 地物から取った（`scripts/find-pois.sh`、オンラインのジオコーダは使っていない）。
+
+| 名前 | 出発 → 到着 | 既定の条件 | 見どころ |
+|---|---|---|---|
+| `city` | 伊予鉄 松山市駅（node 3598694803）→ 道後温泉本館（way 235751036） | なし | 3.9 km、右左折 9 回。`3`（広い道）で国道 11 号経由に変わる |
+| `toll` | 松山市駅 → JR 高知駅（node 11576325257） | 有料可 | 有料可で松山道・高知道（154 km、2:02）、`1` で有料回避 → 国道 33 号（120 km、2:20） |
+| `winding` | JR 伊予西条駅（node 8599386263）→ 道の駅 天空の郷さんさん（area 1251062182） | ワインディング オン | 山越え（72 km、曲がり具合 609 deg/km）。`2` で切ると松山道経由 |
+| `wide` | 伊予鉄 三津駅（node 3634554436）→ 余戸駅（node 3637536523） | 広い道 オン | 国道 196 号・56 号の多車線道路（10.5 km）。`3` で切ると県道（8.6 km） |
+
+## 画面なしの検証モード
+```sh
+./build/s660-nav --headless --preset city --speed 16 --max-sim-time 9000                 # 到着の 2 秒後に終了
+./build/s660-nav --headless --preset toll --speed 4 --record /tmp/rec --record-every 75 --script s.txt
+NAV_FPS_CAP=30 ./build/s660-nav --headless --preset city --max-sim-time 9000 --stats     # 実時間（×1）の性能
+./build/s660-nav --headless --preset toll --cond notoll --overview-box 33.48,132.73,34.02,133.72 --shot toll-notoll.png
+```
+- 画面なしの 1 フレームは `早送り倍率 / fps` 秒のシミュレーション時刻。探索中はシミュレーション時刻を止める（最大 30 秒）ので、同じ入力なら通常ビルドでも ASan でも同じ時刻に同じイベントが出る。ETA の時計は 12:00 起点に固定。
+- `--script` の形式: 1 行に `<シミュレーション秒> <キー>`、`#` 以降はコメント。キーは `H 1 2 3 F P D S Q Esc`。
+  ```
+  # city で逸脱 → リルート、途中からノースアップ
+  30 D
+  120 H
+  ```
+- ログ（INFO は stdout、WARN/ERROR は stderr。色を消すには `sed 's/\x1b\[[0-9;]*m//g'`）:
+  `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
+- `python3 -I tools/verify/check_log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`reports/06-drive/guide_table.py LOG` は maneuver ごとの表を出す。
+- PNG を 2×2 に並べる: `ffmpeg -i a.png -i b.png -i c.png -i d.png -filter_complex "[0][1][2][3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0" out.png`
+
+## 既知の問題
+- **実機（HU・PC モニタ）での表示・vsync・HDMI 音声は未確認**（このホストは HDMI 未接続で検証した）。
+- 地図のレベル 1（4〜10 m/px）は粗い側で頂点が多すぎるので、縮尺を 6.5〜10.5 m/px に留めないようにして避けている（`DECISIONS.md` #21）。Zero 2W の前にタイル側の間引きが必要。
+- 実時間（×1、offscreen で 30fps に制限）で平均 30 fps を保つが、ランプや高速の入口で縮尺が変わる途中に、GPU 待ちで 40〜94 ms のフレームがまれに出る（toll の 1300 秒で 26 フレーム）。
+- 交差点名は、Valhalla に無い一般道では地図の信号機の名前（40 m 以内）から引いているので、近くの別の交差点の名前を拾うことがある。方面看板は OSM にほぼ無い。
+- 拡大パネルは案内地点を 20 m 過ぎるまで「0m」で開いている。
+- 「ワインディング + 広い道」を両方オンにすると長距離では高速に戻る（`DECISIONS.md` #16）。
+- 地図データの範囲外は陸の色で塗られる（四国全体を表示したときに端が見える。`DECISIONS.md` #13）。
+- 到着の判定は目的地の約 25 m 手前なので、到着表示の時点ではまだ減速中の車速（20〜30 km/h）が出ている。
+- 実 GNSS・Web UI などは β2 以降（`var/nav-roadmap.md`）。

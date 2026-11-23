@@ -13,9 +13,9 @@
         |
 [2] 領域の切り出し      shikoku.osm.pbf             (osmium extract, 四国)
         |
-        +--> [3] 経路探索タイル  data/valhalla/      (Valhalla, 後続タスク)
+        +--> [3] 経路探索タイル  data/valhalla/      (Valhalla)
         |
-        +--> [4] 地図描画タイル  data/tiles/         (自前の変換ツール, 後続タスク)
+        +--> [4] 地図描画タイル  data/map/*.nmap     (自前の変換ツール)
 ```
 
 ## [1] ダウンロード
@@ -30,7 +30,7 @@ curl -C - -L -o nav/data/src/japan-latest.osm.pbf \
 
 `curl -C -` で中断からの再開ができる。
 
-## [2] 領域の切り出し（このタスクの範囲）
+## [2] 領域の切り出し
 
 `osmium extract` で四国を切り出す。osmium-tool は pacman に無いのでソースからビルドする。
 
@@ -68,10 +68,43 @@ sh nav/scripts/find-pois.sh            # 既定の入力: nav/data/shikoku.osm.p
 駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `nav/data/pois.geojson` に書き出し、
 デモルートの候補（名前と座標）を表示する（`pick_pois.py`）。オフラインで動く。
 
-## [3] 経路探索タイル（後続タスク: Valhalla）
+## [3] 経路探索タイル（Valhalla）
 
-（Valhalla のフォークで `data/shikoku.osm.pbf` からタイルを生成する手順を後で追記）
+前提: `nav/valhalla/build.sh` で Valhalla のフォークをビルド済み（約 32 分。`third_party/prefix/bin/valhalla_build_tiles` ができる）。
 
-## [4] 地図描画タイル（後続タスク: 自前の変換ツール）
+```sh
+CONCURRENCY=2 sh nav/valhalla/build-tiles.sh nav/data/shikoku.osm.pbf nav/data/valhalla
+```
 
-（libosmium ベースの変換ツールで `data/shikoku.osm.pbf` から描画用タイルを生成する手順を後で追記）
+- 出力: `data/valhalla/valhalla.json`（`valhalla/valhalla.json.in` から生成）、`tiles/`、`tiles.tar`（アプリはこちらを mmap する）、`build-tiles-time.log`。
+- 四国: **1 分 38 秒、最大 RSS 673 MB、`tiles.tar` 152 MiB**（221 タイル）。
+- 道路の既定速度は日本向けの `valhalla/default_speeds_japan.json`（環境変数 `DEFAULT_SPEEDS` で差し替え）。maxspeed タグがあればタグを優先する（パッチ 0004）。
+- admin / timezone の DB は作らない。`use_admin_db: true` のまま DB が無いと全ノードが左側通行になり、日本では正しい（**false にしないこと**）。
+- `service_limits.max_distance_disable_hierarchy_culling` を 300 km にしてある（ワインディング優先で `disable_hierarchy_pruning` を使うため。四国内は収まる）。
+- Valhalla のビルドと同時に走らせない（メモリ）。日本全域ではおよそ 20 倍の時間・メモリになる見込みで、`CONCURRENCY` を下げる。
+
+## [4] 地図描画タイル（自前の変換ツール `tools/maptile`）
+
+```sh
+sh nav/scripts/build-maptiles.sh                                  # data/shikoku.osm.pbf -> data/map/shikoku.nmap
+sh nav/scripts/build-maptiles.sh nav/data/foo.osm.pbf foo         # 別の範囲 -> data/map/foo.nmap
+FORCE=1 sh nav/scripts/build-maptiles.sh                          # 強制的に作り直す
+```
+
+1. `tools/maptile` をビルド（meson、libosmium + GDAL）
+2. 初回だけ海のポリゴン（osmdata.openstreetmap.de の `water-polygons-split-4326`、約 900 MB の zip）を `data/water/dl/` にダウンロード
+3. 入力 PBF のヘッダの bbox で海のポリゴンを切り出す（`ogr2ogr` → `data/water/<name>-water.shp`）
+4. `maptile` で `.nmap` を生成（一時ファイルに書いてから rename）
+
+- 四国: **約 20 秒、最大 RSS 414 MiB、`shikoku.nmap` 73 MiB**（ラベル 9,059 個。ログは `logs/maptile-<name>.log`）。
+- 形式は `src/map/FORMAT.md`。ズーム 5 レベル（0–4 / 4–10 / 10–30 / 30–120 / 120– m/px）、座標は Web メルカトルで事前に投影・簡略化・量子化。
+- 日本全域: 変換ツールは全地物をメモリに持つので数 GB になる見込み。ノード位置は `INDEX=sparse_file_array,data/map/nodes.idx` でディスクに逃がせる。8 GB に収まるかは未確認。
+- 確認: `tools/mapview/build/mapview --map data/map/shikoku.nmap --center 33.836,132.763 --mpp 3 --out out.png`
+
+## まとめ（四国、Pi 5）
+
+| 段階 | 時間 | 最大メモリ | 出力 |
+|---|---|---|---|
+| [2] 切り出し | 2 分 40 秒 | 4.0 GB | 95 MB |
+| [3] Valhalla タイル | 1 分 38 秒 | 673 MB | 152 MiB |
+| [4] 地図タイル | 20 秒 | 414 MiB | 73 MiB |

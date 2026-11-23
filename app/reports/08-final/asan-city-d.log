@@ -1,0 +1,94 @@
+0:00:020 [nav] INFO App::init @ src/app.cpp:149 data dir: data
+0:00:021 [nav] INFO App::init @ src/app.cpp:178 preset 'city': Matsuyama-shi sta. -> Dogo onsen honkan (city turns)
+0:00:021 [nav] INFO App::init @ src/app.cpp:197 headless: SDL_VIDEO_DRIVER=offscreen
+0:00:181 [nav] INFO Sound::init @ src/sound.cpp:86 sound: headless, no audio device
+0:00:181 [nav] INFO App::open_map @ src/app.cpp:304 map: data/map/shikoku.nmap (lat 32.550..34.600, lon 131.960..134.880)
+0:00:181 [nav] INFO App::init @ src/app.cpp:233 router: valhalla (data/valhalla/valhalla.json)
+0:00:181 [nav] INFO App::init @ src/app.cpp:244 initial speed x4
+0:00:181 [nav] INFO App::request_route @ src/app.cpp:375 route request #1: toll=true wind=false wide=false
+0:00:182 [nav] INFO App::load_script @ src/app.cpp:423 script reports/08-final/script-city-d.txt: 2 entries
+0:00:182 [nav] INFO App::init @ src/app.cpp:272 init done: headless mode, video=offscreen, renderer=opengl, canvas 480x272
+0:00:182 [nav] INFO App::run @ src/app.cpp:1153 headless run: fps=30, max_sim_time=9000s
+0:00:228 [nav] INFO ValhallaRouter::ensure_actor @ src/valhalla_router.cpp:207 valhalla: loaded data/valhalla/valhalla.json in 0.05s (extract data/valhalla/tiles.tar)
+0:01:254 [nav] INFO ValhallaRouter::solve @ src/valhalla_router.cpp:409 route #1: 3.9km 415s, solved in 1.07s (toll=true wind=false wide=false; toll 0.0km, 11 maneuvers, 168 points)
+0:01:257 [nav] INFO App::poll_router @ src/app.cpp:393 route ready: 3.9 km, 415 s, 11 maneuvers
+0:01:258 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE prenotice maneuver=#1 type=turn/left dist=213m t=0.00
+0:01:258 [nav] INFO Sound::play @ src/sound.cpp:105 SE prenotice t=0.00
+0:01:258 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#1 dist=213m t=0.00
+0:03:222 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#1 type=turn/left dist=100m t=16.40
+0:03:222 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=16.40
+0:04:729 [nav] INFO App::dispatch_script @ src/app.cpp:429 script @ t=30.00: key D
+0:04:767 [nav] INFO ValhallaRouter::ensure_actor @ src/valhalla_router.cpp:207 valhalla: loaded data/valhalla/valhalla.json in 0.04s (extract data/valhalla/tiles.tar)
+0:04:798 [nav] INFO ValhallaRouter::solve @ src/valhalla_router.cpp:409 route #0: 0.8km 123s, solved in 0.07s (toll=true wind=false wide=false, heading 3; toll 0.0km, 7 maneuvers, 38 points)
+0:04:819 [nav] INFO ValhallaRouter::solve @ src/valhalla_router.cpp:409 route #0: 0.3km 51s, solved in 0.02s (toll=true wind=false wide=false, heading 3; toll 0.0km, 4 maneuvers, 19 points)
+0:04:844 [nav] INFO ValhallaRouter::solve @ src/valhalla_router.cpp:409 route #0: 0.5km 81s, solved in 0.02s (toll=true wind=false wide=false, heading 3; toll 0.0km, 6 maneuvers, 21 points)
+0:04:869 [nav] INFO ValhallaRouter::solve @ src/valhalla_router.cpp:409 route #0: 0.7km 97s, solved in 0.02s (toll=true wind=false wide=false, heading 3; toll 0.0km, 4 maneuvers, 31 points)
+0:04:870 [nav] INFO App::deviate @ src/app.cpp:498 DEVIATE maneuver=#2 type=turn/right how=straight-25 dist=151m detour=669m planned in 0.140s t=30.13
+0:05:105 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE pass maneuver=#1 type=turn/left dist=-21m t=32.27
+0:05:105 [nav] INFO Sound::play @ src/sound.cpp:105 SE pass t=32.27
+0:05:105 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#2 dist=135m t=32.27
+0:05:274 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE prenotice maneuver=#2 type=turn/right dist=122m t=33.87
+0:05:274 [nav] INFO Sound::play @ src/sound.cpp:105 SE prenotice t=33.87
+0:05:573 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#2 type=turn/right dist=100m t=36.53
+0:05:573 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=36.53
+0:07:354 [nav] INFO App::step @ src/app.cpp:1064 PANEL close maneuver=#2 t=51.87
+0:07:723 [nav] INFO App::log_guidance @ src/app.cpp:520 REROUTE reason=offroute t=54.93 off=52m
+0:07:723 [nav] INFO Sound::play @ src/sound.cpp:105 SE reroute t=54.93
+0:07:723 [nav] INFO App::step @ src/app.cpp:1048 reroute from 33.83729,132.76401 heading 1
+0:07:723 [nav] INFO App::request_route @ src/app.cpp:375 route request #2: toll=true wind=false wide=false heading=1
+0:07:777 [nav] INFO ValhallaRouter::solve @ src/valhalla_router.cpp:409 route #2: 3.4km 349s, solved in 0.05s (toll=true wind=false wide=false, heading 1; toll 0.0km, 9 maneuvers, 142 points)
+0:07:779 [nav] INFO App::poll_router @ src/app.cpp:393 route ready: 3.4 km, 349 s, 9 maneuvers
+0:07:780 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE prenotice maneuver=#1 type=turn/right dist=233m t=54.93
+0:07:780 [nav] INFO Sound::play @ src/sound.cpp:105 SE prenotice t=54.93
+0:07:780 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#1 dist=233m t=54.93
+0:09:805 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#1 type=turn/right dist=100m t=74.13
+0:09:805 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=74.13
+0:11:439 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE pass maneuver=#1 type=turn/right dist=-20m t=92.00
+0:11:439 [nav] INFO Sound::play @ src/sound.cpp:105 SE pass t=92.00
+0:11:439 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#2 type=turn/slight_left dist=34m t=92.00
+0:11:439 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=92.00
+0:11:439 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#2 dist=34m t=92.00
+0:12:125 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE pass maneuver=#2 type=turn/slight_left dist=-21m t=98.13
+0:12:125 [nav] INFO Sound::play @ src/sound.cpp:105 SE pass t=98.13
+0:12:125 [nav] INFO App::step @ src/app.cpp:1064 PANEL close maneuver=#2 t=98.13
+0:14:989 [nav] INFO App::dispatch_script @ src/app.cpp:429 script @ t=120.00: key H
+0:14:989 [nav] INFO App::handle_key @ src/app.cpp:448 key H: north-up
+0:24:535 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE prenotice maneuver=#3 type=turn/left dist=299m t=167.07
+0:24:535 [nav] INFO Sound::play @ src/sound.cpp:105 SE prenotice t=167.07
+0:24:535 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#3 dist=299m t=167.07
+0:27:352 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#3 type=turn/left dist=99m t=183.07
+0:27:353 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=183.07
+0:29:105 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE pass maneuver=#3 type=turn/left dist=-21m t=196.13
+0:29:105 [nav] INFO Sound::play @ src/sound.cpp:105 SE pass t=196.13
+0:29:105 [nav] INFO App::step @ src/app.cpp:1064 PANEL close maneuver=#3 t=196.13
+0:32:304 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE prenotice maneuver=#4 type=turn/right dist=299m t=224.27
+0:32:304 [nav] INFO Sound::play @ src/sound.cpp:105 SE prenotice t=224.27
+0:32:304 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#4 dist=299m t=224.27
+0:34:179 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#4 type=turn/right dist=99m t=242.27
+0:34:179 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=242.27
+0:35:336 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE pass maneuver=#4 type=turn/right dist=-21m t=255.87
+0:35:336 [nav] INFO Sound::play @ src/sound.cpp:105 SE pass t=255.87
+0:35:336 [nav] INFO App::step @ src/app.cpp:1064 PANEL close maneuver=#4 t=255.87
+0:43:890 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE prenotice maneuver=#5 type=turn/slight_right dist=299m t=318.67
+0:43:890 [nav] INFO Sound::play @ src/sound.cpp:105 SE prenotice t=318.67
+0:43:890 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#5 dist=299m t=318.67
+0:46:096 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#5 type=turn/slight_right dist=99m t=336.67
+0:46:096 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=336.67
+0:47:400 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE pass maneuver=#5 type=turn/slight_right dist=-21m t=348.80
+0:47:400 [nav] INFO Sound::play @ src/sound.cpp:105 SE pass t=348.80
+0:47:400 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#6 type=turn/left dist=96m t=348.80
+0:47:400 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=348.80
+0:47:400 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#6 dist=96m t=348.80
+0:48:539 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE pass maneuver=#6 type=turn/left dist=-20m t=362.00
+0:48:539 [nav] INFO Sound::play @ src/sound.cpp:105 SE pass t=362.00
+0:48:539 [nav] INFO App::step @ src/app.cpp:1062 PANEL open maneuver=#7 dist=189m t=362.00
+0:48:690 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE prenotice maneuver=#7 type=turn/slight_right dist=174m t=363.60
+0:48:690 [nav] INFO Sound::play @ src/sound.cpp:105 SE prenotice t=363.60
+0:49:386 [nav] INFO App::log_guidance @ src/app.cpp:512 GUIDE imminent maneuver=#7 type=turn/slight_right dist=100m t=370.27
+0:49:386 [nav] INFO Sound::play @ src/sound.cpp:105 SE imminent t=370.27
+0:50:281 [nav] INFO App::log_guidance @ src/app.cpp:517 ARRIVE t=379.60 dist_to_dest=24.4m
+0:50:281 [nav] INFO Sound::play @ src/sound.cpp:105 SE arrive t=379.60
+0:50:281 [nav] INFO App::step @ src/app.cpp:1056 arrived at t=379.60
+0:50:281 [nav] INFO App::step @ src/app.cpp:1064 PANEL close maneuver=#7 t=379.60
+0:50:535 [nav] INFO App::run @ src/app.cpp:1203 stopping 2s after arrival
+0:50:549 [nav] INFO App::run @ src/app.cpp:1239 run finished at sim t=381.73, 2937 frames
