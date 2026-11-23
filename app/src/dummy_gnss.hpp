@@ -80,8 +80,9 @@ class DummyGnss final : public PositionSource {
 
         auto       seg = size_t(0);
         const auto p   = geo::point_at_length(path, along, &seg);
-        const auto nxt = path[std::min(seg + 1, path.size() - 1)];
-        auto       hd  = geo::bearing_deg(p, nxt);
+        // heading of the current segment (stays valid at the very end, where
+        // p coincides with the last vertex)
+        const auto hd = geo::bearing_deg(path[seg], path[std::min(seg + 1, path.size() - 1)]);
 
         auto out = p;
         if(deviating) {

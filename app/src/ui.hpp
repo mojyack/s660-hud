@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 
 #include "nav_types.hpp"
@@ -36,12 +37,27 @@ struct UiState {
 
 class Ui {
   public:
-    // draw the overlay into the (0,0,w,h) logical rect
-    auto draw(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
+    static constexpr auto band_h = 38.f; // info band height (bottom of the canvas)
+
+    // is the left-half enlarge panel shown for this state?
+    static auto panel_open(const UiState& s) -> bool {
+        return s.approaching && s.has_route && !s.arrived;
+    }
+    // left-half panel rect, and the enlarged-map viewport inside it
+    static auto panel_rect(int w, int h) -> SDL_FRect;
+    static auto panel_map_rect(int w, int h) -> SDL_FRect;
+
+    // Draw the overlay into the (0,0,w,h) logical rect, on top of the main map.
+    // When the panel is open, `draw_panel_map(rect)` is called after the panel
+    // background and before its frame/arrow/text, with a clip rect already set to
+    // `rect`; the app draws the enlarged map + route there (may be empty).
+    auto draw(const Renderer& r, TextCache& text, const UiState& s, int w, int h,
+              const std::function<void(SDL_FRect)>& draw_panel_map = {}) -> void;
 
   private:
     auto draw_info_band(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
-    auto draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
+    auto draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s, int w, int h,
+                            const std::function<void(SDL_FRect)>& draw_panel_map) -> void;
     auto draw_status_chips(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
 };
 

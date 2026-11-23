@@ -17,54 +17,73 @@
 struct MapView {
     LatLon center;              // where the camera looks (own vehicle)
     double heading_deg = 0;     // vehicle heading, deg (north=0, cw)
-    double zoom_mpp    = 6.0;   // meters per logical pixel at the center
+    double zoom_mpp    = 6.0;   // ground meters per logical pixel at the center
     bool   north_up    = false; // false = heading-up (§2-5)
+    // screen position (logical px) that `center` maps to. <0 = default:
+    // x = w/2, y = h/2 (north-up) or h*0.62 (heading-up, car low on screen).
+    // The app moves it to the right half while the enlarge panel is open, and
+    // to the panel centre for the enlarged view (drawn under a clip rect).
+    float anchor_x = -1;
+    float anchor_y = -1;
+
+    auto anchor(const int w, const int h) const -> SDL_FPoint {
+        return SDL_FPoint{anchor_x >= 0 ? anchor_x : w * 0.5f,
+                          anchor_y >= 0 ? anchor_y : (north_up ? h * 0.5f : h * 0.62f)};
+    }
 };
 
 class MapRenderer {
   public:
-    // draw the map filling the (0,0,w,h) logical rect
+    // draw the map covering the (0,0,w,h) logical rect (the caller may set a
+    // clip rect to confine it, e.g. the enlarge panel). Use view.anchor(w, h)
+    // as the screen position of view.center.
     virtual auto draw(const Renderer& r, const MapView& view, int w, int h) -> void = 0;
-    virtual ~MapRenderer()                                                          = default;
+
+    // lat/lon -> logical screen px under `view`; the app uses it to draw the
+    // route overlay and markers on top of the map. The default is a local
+    // tangent-plane approximation (good to well under a pixel across the
+    // screen); a mercator-based renderer should override it so overlays line up
+    // exactly with its geometry.
+    virtual auto project(const MapView& view, const int w, const int h, const LatLon p) const -> SDL_FPoint {
+        const auto a   = view.anchor(w, h);
+        const auto e   = (p.lon - view.center.lon) * geo::deg2rad * geo::earth_radius_m * std::cos(view.center.lat * geo::deg2rad);
+        const auto n   = (p.lat - view.center.lat) * geo::deg2rad * geo::earth_radius_m;
+        const auto th  = view.north_up ? 0.0 : view.heading_deg * geo::deg2rad;
+        const auto rgt = e * std::cos(th) - n * std::sin(th);
+        const auto up  = e * std::sin(th) + n * std::cos(th);
+        return SDL_FPoint{a.x + float(rgt / view.zoom_mpp), a.y - float(up / view.zoom_mpp)};
+    }
+
+    virtual ~MapRenderer() = default;
 };
 
-// Skeleton stand-in for the real tile renderer.
+// Skeleton stand-in for the real tile renderer: dark navy gradient plus a
+// world-fixed grid (every ~40px, snapped to a round ground distance) projected
+// with project(), so it scrolls/rotates exactly like the route overlay.
 class PlaceholderMap final : public MapRenderer {
   public:
     auto draw(const Renderer& r, const MapView& view, const int w, const int h) -> void override {
-        // dark navy vertical gradient, same tones as the HUD
         r.vgrad(0, 0, float(w), float(h), colors::bg0, colors::bg1);
 
-        // a faint grid that scrolls with the camera and rotates in heading-up mode,
-        // just so motion is visible before real tiles exist.
-        const auto cx   = w / 2.f;
-        const auto cy   = north_up_center(view, h);
-        const auto rot  = view.north_up ? 0.0 : -view.heading_deg * geo::deg2rad;
-        const auto cs   = std::cos(rot);
-        const auto sn   = std::sin(rot);
-        const auto step = 40.f; // logical px between grid lines
-        // offset the grid by the camera position so it appears to move
-        const auto ox = std::fmod(float(view.center.lon * 111320.0 / view.zoom_mpp), step);
-        const auto oy = std::fmod(float(view.center.lat * 111320.0 / view.zoom_mpp), step);
-        const auto reach = float(w + h);
-        for(auto gx = -reach; gx <= reach; gx += step) {
-            draw_rot_line(r, cx, cy, cs, sn, gx - ox, -reach, gx - ox, reach);
+        const auto m_per_deg_lat = geo::deg2rad * geo::earth_radius_m;
+        const auto m_per_deg_lon = m_per_deg_lat * std::cos(view.center.lat * geo::deg2rad);
+        const auto step_m        = std::pow(2.0, std::round(std::log2(40.0 * view.zoom_mpp)));
+        const auto reach_m       = (w + h) * view.zoom_mpp;
+        const auto n             = int(reach_m / step_m) + 1;
+        const auto dlat          = step_m / m_per_deg_lat;
+        const auto dlon          = step_m / m_per_deg_lon;
+        const auto lat0          = std::floor(view.center.lat / dlat) * dlat;
+        const auto lon0          = std::floor(view.center.lon / dlon) * dlon;
+        for(auto i = -n; i <= n; i += 1) {
+            // meridian-like line (constant lon) and parallel-like line (constant lat)
+            const auto lon = lon0 + i * dlon;
+            const auto lat = lat0 + i * dlat;
+            const auto a   = project(view, w, h, LatLon{lat0 - n * dlat, lon});
+            const auto b   = project(view, w, h, LatLon{lat0 + n * dlat, lon});
+            const auto c   = project(view, w, h, LatLon{lat, lon0 - n * dlon});
+            const auto d   = project(view, w, h, LatLon{lat, lon0 + n * dlon});
+            r.line(a.x, a.y, b.x, b.y, 2.f, colors::grid);
+            r.line(c.x, c.y, d.x, d.y, 2.f, colors::grid);
         }
-        for(auto gy = -reach; gy <= reach; gy += step) {
-            draw_rot_line(r, cx, cy, cs, sn, -reach, gy - oy, reach, gy - oy);
-        }
-    }
-
-  private:
-    static auto north_up_center(const MapView& view, const int h) -> float {
-        // heading-up puts the vehicle lower on screen (more road ahead, §2-5)
-        return view.north_up ? h / 2.f : h * 0.62f;
-    }
-
-    static auto draw_rot_line(const Renderer& r, const float cx, const float cy, const double cs, const double sn,
-                              const float x0, const float y0, const float x1, const float y1) -> void {
-        const auto rx = [&](const float x, const float y) { return cx + float(x * cs - y * sn); };
-        const auto ry = [&](const float x, const float y) { return cy + float(x * sn + y * cs); };
-        r.line(rx(x0, y0), ry(x0, y0), rx(x1, y1), ry(x1, y1), 1.5f, colors::dim);
     }
 };

@@ -5,12 +5,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
+#include <unistd.h>
 
 #include "colors.hpp"
 #include "log.hpp"
@@ -19,12 +22,37 @@
 namespace {
 constexpr auto default_font = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
 constexpr auto default_bold = "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc";
-constexpr auto eta_base_sod = 12.0 * 3600.0; // ETA clock starts at 12:00 (sim)
 
-// meters-per-pixel from speed: tighter zoom in town, wider on the open road (§3).
+// ground meters-per-pixel from speed: tighter zoom in town, wider on the open
+// road (§3). The app eases toward this target (SmoothZoom) so it never jumps.
 auto zoom_for_speed(const double mps) -> double {
     const auto kmh = mps * 3.6;
     return std::max(3.0, std::min(14.0, 3.0 + kmh * 0.09));
+}
+
+auto exe_dir() -> std::string {
+    auto buf = std::array<char, 4096>();
+    const auto n = readlink("/proc/self/exe", buf.data(), buf.size() - 1);
+    if(n <= 0) {
+        return ".";
+    }
+    auto path = std::string(buf.data(), size_t(n));
+    const auto slash = path.rfind('/');
+    return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+}
+
+// --data: absolute, or relative to the cwd if it exists there, else relative
+// to the executable's parent (so build-*/s660-nav finds nav/data from anywhere)
+auto resolve_data_dir(const std::string& dir) -> std::string {
+    namespace fs = std::filesystem;
+    if(dir.empty() || dir.front() == '/' || fs::is_directory(dir)) {
+        return dir;
+    }
+    const auto alt = fs::path(exe_dir()) / ".." / dir;
+    if(fs::is_directory(alt)) {
+        return fs::weakly_canonical(alt).string();
+    }
+    return dir;
 }
 
 auto key_name_from_sdl(const SDL_Keycode k) -> std::string {
@@ -55,8 +83,44 @@ auto key_name_from_sdl(const SDL_Keycode k) -> std::string {
 }
 } // namespace
 
+// Log why no display could be opened, in plain words: which SDL video driver
+// was requested and whether any DRM connector (HDMI) reports a display.
+// (outside the anonymous namespace on purpose: cutil's LOG_* macros parse the
+// function name at compile time, and "{anonymous}::" breaks that under ASan)
+static auto explain_display_failure() -> void {
+    namespace fs     = std::filesystem;
+    const auto* drv  = std::getenv("SDL_VIDEO_DRIVER");
+    auto connected   = std::string();
+    auto ec          = std::error_code();
+    for(const auto& e : fs::directory_iterator("/sys/class/drm", ec)) {
+        auto in     = std::ifstream(e.path() / "status");
+        auto status = std::string();
+        if(in >> status && status == "connected") {
+            connected += (connected.empty() ? "" : ", ") + e.path().filename().string();
+        }
+    }
+    LOG_ERROR(logger, "no usable display. SDL_VIDEO_DRIVER={}; connected DRM outputs: {}",
+              drv != nullptr ? drv : "(unset: auto)", connected.empty() ? "none (is HDMI plugged in?)" : connected);
+    LOG_ERROR(logger, "hint: without a compositor run 'SDL_VIDEO_DRIVER=kmsdrm s660-nav --hu' with HDMI connected "
+                      "(user needs access to /dev/dri, e.g. the 'video' group); inside sway use "
+                      "SDL_VIDEO_DRIVER=wayland; with no display at all use --headless");
+}
+
 auto App::init(const Options& o) -> bool {
     opts = o;
+    opts.data_dir = resolve_data_dir(opts.data_dir);
+    LOG_INFO(logger, "data dir: {}", opts.data_dir);
+
+    // ETA clock: local wall time at start; headless uses a fixed 12:00 so
+    // recordings are reproducible
+    if(opts.headless) {
+        eta_base_sod = 12.0 * 3600.0;
+    } else {
+        const auto now = std::time(nullptr);
+        auto       tmv = std::tm{};
+        localtime_r(&now, &tmv);
+        eta_base_sod = tmv.tm_hour * 3600.0 + tmv.tm_min * 60.0 + tmv.tm_sec;
+    }
 
     // resolve the route endpoints (preset or explicit)
     auto from = LatLon{34.0, 133.5}; // somewhere in Shikoku, until set
@@ -89,9 +153,8 @@ auto App::init(const Options& o) -> bool {
     }
 
     if(!SDL_Init(SDL_INIT_VIDEO)) {
-        LOG_ERROR(logger, "SDL_Init failed: {}", SDL_GetError());
-        LOG_ERROR(logger, "hint: with SDL_VIDEO_DRIVER=kmsdrm an HDMI display must be connected; "
-                          "for a desktop set SDL_VIDEO_DRIVER=wayland, or use --headless");
+        LOG_ERROR(logger, "SDL_Init(video) failed: {}", SDL_GetError());
+        explain_display_failure();
         return false;
     }
     if(!TTF_Init()) {
@@ -104,7 +167,7 @@ auto App::init(const Options& o) -> bool {
 
     renderer = std::make_unique<Renderer>(sdl);
     const auto reg  = opts.font.empty() ? default_font : opts.font.c_str();
-    const auto bold = opts.font.empty() ? default_bold : opts.font.c_str();
+    const auto bold = !opts.font_bold.empty() ? opts.font_bold.c_str() : opts.font.empty() ? default_bold : opts.font.c_str();
     if(!text.init(sdl, reg, bold)) {
         LOG_ERROR(logger, "font init failed (regular={}, bold={}): {}", reg, bold, SDL_GetError());
         return false;
@@ -131,9 +194,11 @@ auto App::init(const Options& o) -> bool {
         load_script(opts.script);
     }
 
-    LOG_INFO(logger, "init done: {} mode, driver={}, canvas {}x{}",
-             opts.headless ? "headless" : "windowed",
-             SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?", canvas_w, canvas_h);
+    const auto* const drv  = SDL_GetCurrentVideoDriver();
+    const auto* const rname = SDL_GetRendererName(sdl);
+    LOG_INFO(logger, "init done: {} mode, video={}, renderer={}, canvas {}x{}",
+             opts.headless ? "headless" : "windowed", drv != nullptr ? drv : "?",
+             rname != nullptr ? rname : "?", canvas_w, canvas_h);
     return true;
 }
 
@@ -156,8 +221,11 @@ auto App::create_window() -> bool {
     }
     if(!SDL_CreateWindowAndRenderer("s660-nav", ww, wh, flags, &window, &sdl)) {
         LOG_ERROR(logger, "create window/renderer failed: {}", SDL_GetError());
-        LOG_ERROR(logger, "hint: no display? use --headless, or set SDL_VIDEO_DRIVER (kmsdrm needs HDMI connected)");
+        explain_display_failure();
         return false;
+    }
+    if(opts.hu || opts.fullscreen) {
+        SDL_HideCursor();
     }
     SDL_SetRenderVSync(sdl, opts.headless ? 0 : 1);
     SDL_SetRenderLogicalPresentation(sdl, canvas_w, canvas_h, pres);
@@ -282,24 +350,88 @@ auto App::build_ui_state(const TrackState& track) const -> UiState {
     return s;
 }
 
-auto App::render(const UiState& ui_state, const MapView& view) -> void {
+auto App::draw_route(const MapView& view, const int w, const int h, const bool emphasis) -> void {
+    const auto& shape = current_route.shape;
+    if(!tracker.active() || shape.size() < 2) {
+        return;
+    }
+    // project once, then draw casing + fill so the route reads on any background
+    route_px.clear();
+    for(const auto& p : shape) {
+        route_px.push_back(map->project(view, w, h, p));
+    }
+    // cull segments entirely off one side of the canvas (routes can have
+    // thousands of points; only a few dozen are on screen)
+    constexpr auto mg  = 16.f;
+    const auto     off = [&](const SDL_FPoint a, const SDL_FPoint b) {
+        return (a.x < -mg && b.x < -mg) || (a.y < -mg && b.y < -mg) ||
+               (a.x > w + mg && b.x > w + mg) || (a.y > h + mg && b.y > h + mg);
+    };
+    const auto wfill = emphasis ? 7.f : 5.f;
+    for(const auto pass : {0, 1}) {
+        const auto wd  = pass == 0 ? wfill + 3 : wfill;
+        const auto col = pass == 0 ? colors::route_casing : (emphasis ? colors::route_hi : colors::route);
+        for(auto i = size_t(1); i < route_px.size(); i += 1) {
+            const auto a = route_px[i - 1];
+            const auto b = route_px[i];
+            if(off(a, b)) {
+                continue;
+            }
+            renderer->line(a.x, a.y, b.x, b.y, wd, col);
+            // joint disc at the segment start, to round off corners
+            renderer->arc(a.x, a.y, 0, wd / 2, 0, 360, col);
+        }
+    }
+}
+
+auto App::draw_car(const SDL_FPoint at, const double rot_deg) -> void {
+    const auto ang = rot_deg * geo::deg2rad;
+    const auto ca  = float(std::cos(ang));
+    const auto sa  = float(std::sin(ang));
+    const auto rot = [&](const float x, const float y) {
+        return SDL_FPoint{at.x + x * ca - y * sa, at.y + x * sa + y * ca};
+    };
+    // dark outline then the marker, so it stays visible on top of the route
+    renderer->triangle(rot(0, -13), rot(-9, 10), rot(9, 10), colors::bg1);
+    renderer->triangle(rot(0, -10), rot(-7, 8), rot(7, 8), colors::car);
+}
+
+auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     SDL_SetRenderDrawColor(sdl, colors::bg1.r, colors::bg1.g, colors::bg1.b, 255);
     SDL_RenderClear(sdl);
 
+    const auto panel = Ui::panel_open(ui_state);
+
+    // main map: follows the vehicle; while the panel is open its anchor moves
+    // into the right half so the car stays visible
+    auto view = MapView{last_fix.pos, last_fix.heading, zoom.current(), north_up};
+    if(panel) {
+        view.anchor_x = canvas_w * 0.75f;
+    }
     map->draw(*renderer, view, canvas_w, canvas_h);
+    draw_route(view, canvas_w, canvas_h, false);
+    // car marker: heading-up points up, north-up rotates the marker only (§2-5)
+    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), north_up ? last_fix.heading : 0.0);
 
-    // own-vehicle marker (small arrow); heading-up points up, north-up rotates
-    const auto vx = canvas_w / 2.f;
-    const auto vy = view.north_up ? canvas_h / 2.f : canvas_h * 0.62f;
-    const auto ang = (view.north_up ? view.heading_deg : 0.0) * geo::deg2rad;
-    const auto ca  = std::cos(ang);
-    const auto sa  = std::sin(ang);
-    const auto rot = [&](const float x, const float y) {
-        return SDL_FPoint{vx + float(x * ca - y * sa), vy + float(x * sa + y * ca)};
+    // enlarged view around the next maneuver point (§2-6)
+    const auto draw_panel_map = [&](const SDL_FRect rect) {
+        const auto& m = current_route.maneuvers;
+        if(track.next_maneuver >= m.size() || current_route.shape.empty()) {
+            return;
+        }
+        const auto  idx = std::min(m[track.next_maneuver].shape_index, current_route.shape.size() - 1);
+        const auto  pt  = current_route.shape[idx];
+        // heading-up: approach direction points up; north-up: north up
+        const auto approach = idx > 0 ? geo::bearing_deg(current_route.shape[idx - 1], pt) : last_fix.heading;
+        auto pv     = MapView{pt, approach, ui_state.next_is_highway ? 4.0 : 1.5, north_up};
+        pv.anchor_x = rect.x + rect.w / 2;
+        pv.anchor_y = rect.y + rect.h * 0.55f;
+        map->draw(*renderer, pv, canvas_w, canvas_h);
+        draw_route(pv, canvas_w, canvas_h, true);
+        draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos),
+                 north_up ? last_fix.heading : last_fix.heading - approach);
     };
-    renderer->triangle(rot(0, -10), rot(-7, 8), rot(7, 8), colors::car);
-
-    ui.draw(*renderer, text, ui_state, canvas_w, canvas_h);
+    ui.draw(*renderer, text, ui_state, canvas_w, canvas_h, draw_panel_map);
     text.frame_end();
 }
 
@@ -321,12 +453,25 @@ auto App::screenshot(const std::string& dir) -> void {
     localtime_r(&now, &tmv);
     auto name = std::array<char, 64>();
     std::strftime(name.data(), name.size(), "screenshot-%Y%m%d-%H%M%S.png", &tmv);
-    const auto path = (dir.empty() ? std::string(".") : dir) + "/" + name.data();
+    // several shots within the same second get a -N suffix instead of overwriting
+    const auto base = (dir.empty() ? std::string(".") : dir) + "/" + std::string(name.data(), std::strlen(name.data()) - 4);
+    auto       path = base + ".png";
+    for(auto n = 1; std::filesystem::exists(path); n += 1) {
+        path = base + "-" + std::to_string(n) + ".png";
+    }
     save_png(path);
     LOG_INFO(logger, "screenshot: {}", path);
 }
 
-auto App::step() -> void {
+auto App::record_frame() -> void {
+    auto name = std::array<char, 64>();
+    std::snprintf(name.data(), name.size(), "/frame-%06ld.png", record_no);
+    save_png(opts.record_dir + name.data());
+    record_no += 1;
+    last_recorded = frame_no;
+}
+
+auto App::step(const double real_dt) -> void {
     const auto now = clock.now();
     dispatch_script(clock.sched()); // schedule time, so a scripted resume is never stranded
     poll_router();
@@ -361,14 +506,12 @@ auto App::step() -> void {
         LOG_INFO(logger, "arrived at t={:.2f}", now);
     }
 
+    zoom.update(zoom_for_speed(last_fix.speed), real_dt);
     const auto ui_state = build_ui_state(track);
-    const auto view     = MapView{last_fix.pos, last_fix.heading, zoom_for_speed(last_fix.speed), north_up};
-    render(ui_state, view);
+    render(ui_state, track);
 
     if(!opts.record_dir.empty() && opts.record_every > 0 && (frame_no % opts.record_every) == 0) {
-        auto name = std::array<char, 64>();
-        std::snprintf(name.data(), name.size(), "/frame-%06ld.png", frame_no / opts.record_every);
-        save_png(opts.record_dir + name.data());
+        record_frame();
     }
     if(pending_shot) {
         screenshot(opts.record_dir);
@@ -408,7 +551,7 @@ auto App::run() -> int {
         while(running) {
             const auto t0 = SDL_GetTicksNS();
             clock.advance_fixed(opts.fps);
-            step();
+            step(1.0 / opts.fps);
             update_stats(SDL_GetTicksNS() - t0);
             // cap on schedule time so a paused sim still terminates
             if(opts.max_sim_time > 0 && clock.sched() >= opts.max_sim_time) {
@@ -441,12 +584,16 @@ auto App::run() -> int {
                 dt = 0.1;
             }
             clock.advance_realtime(dt);
-            step();
+            step(dt);
             update_stats(SDL_GetTicksNS() - now);
             if(opts.max_sim_time > 0 && clock.sched() >= opts.max_sim_time) {
                 running = false;
             }
         }
+    }
+    // always keep the final frame in a recording (e.g. the arrival screen)
+    if(!opts.record_dir.empty() && frame_no > 0 && last_recorded != frame_no - 1) {
+        record_frame();
     }
     LOG_INFO(logger, "run finished at sim t={:.2f}, {} frames", clock.now(), frame_no);
     return 0;

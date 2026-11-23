@@ -21,8 +21,9 @@ auto tone(std::vector<float>& buf, const int rate, const double at, const double
     }
     for(auto i = size_t(0); i < n; i += 1) {
         const auto t   = double(i) / rate;
-        const auto atk = std::min(1.0, t / 0.005); // 5 ms attack
-        const auto env = atk * std::exp(-decay * t);
+        const auto atk = std::min(1.0, t / 0.005);                 // 5 ms attack
+        const auto rel = std::min(1.0, double(n - 1 - i) / rate / 0.015); // 15 ms release, ends at 0 (no click)
+        const auto env = atk * rel * std::exp(-decay * t);
         const auto s   = std::sin(pi2 * freq * t);
         const auto sq  = s >= 0 ? 1.0 : -1.0;
         const auto v   = (s * (1.0 - square_mix) + sq * square_mix) * env * amp;

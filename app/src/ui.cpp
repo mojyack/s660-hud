@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 #include "colors.hpp"
 
@@ -75,96 +76,128 @@ auto draw_turn_arrow(const Renderer& r, const float cx, const float cy, const fl
     r.triangle(tip, {bx + nx * hw, by + ny * hw}, {bx - nx * hw, by - ny * hw}, col);
 }
 
-auto Ui::draw(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
-    if(s.approaching && s.has_route && !s.arrived) {
-        draw_enlarge_panel(r, text, s, w, h);
+auto Ui::panel_rect(const int w, const int h) -> SDL_FRect {
+    return SDL_FRect{0, 0, w / 2.f, float(h) - band_h};
+}
+
+auto Ui::panel_map_rect(const int w, const int h) -> SDL_FRect {
+    const auto p = panel_rect(w, h);
+    return SDL_FRect{4, 4, p.w - 8, 132};
+}
+
+auto Ui::draw(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h,
+              const std::function<void(SDL_FRect)>& draw_panel_map) -> void {
+    if(panel_open(s)) {
+        draw_enlarge_panel(r, text, s, w, h, draw_panel_map);
     }
     draw_info_band(r, text, s, w, h);
     draw_status_chips(r, text, s, w, h);
 
     if(s.arrived) {
-        const auto bw = 160.f;
-        const auto bh = 48.f;
+        const auto bw = 180.f;
+        const auto bh = 52.f;
         const auto bx = (w - bw) / 2;
-        const auto by = (h - bh) / 2 - 10;
+        const auto by = (h - band_h - bh) / 2;
         r.fill_rect(bx, by, bw, bh, colors::band_bg);
-        r.line(bx, by, bx + bw, by, 2, colors::green);
-        r.line(bx, by + bh, bx + bw, by + bh, 2, colors::green);
-        text.draw(FontSize::lg, "到着しました", w / 2.f, by + 10, Align::center, colors::green);
+        r.line(bx, by + 1, bx + bw, by + 1, 2, colors::green);
+        r.line(bx, by + bh - 1, bx + bw, by + bh - 1, 2, colors::green);
+        text.draw(FontSize::lg, "到着しました", w / 2.f, by + 5, Align::center, colors::green);
     }
     if(s.routing) {
-        text.draw(FontSize::sm, "探索中...", 6, 4, Align::left, colors::cyan);
+        const auto x = panel_open(s) ? w / 2.f + 6 : 6.f;
+        text.draw(FontSize::sm, "探索中...", x, 4, Align::left, colors::cyan);
     }
 }
 
 auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
-    const auto bh = 34.f;
-    const auto by = h - bh;
-    r.fill_rect(0, by, float(w), bh, colors::band_bg);
-    r.line(0, by, float(w), by, 2, colors::dim);
+    const auto by = h - band_h;
+    r.fill_rect(0, by, float(w), band_h, colors::band_bg);
+    r.line(0, by + 1, float(w), by + 1, 2, colors::dim);
+
+    // label (xs) followed by a value (md), sharing a visual baseline
+    const auto pair = [&](const float x, const std::string& label, const std::string& value) {
+        auto lw = 0;
+        auto lh = 0;
+        text.measure(FontSize::xs, label, &lw, &lh);
+        text.draw(FontSize::xs, label, x, by + 13, Align::left, colors::sub);
+        text.draw(FontSize::md, value, x + lw + 4, by + 5, Align::left, colors::txt);
+    };
 
     if(!s.has_route) {
-        text.draw(FontSize::sm, "ルートなし  (--from/--to または --preset)", 8, by + 9, Align::left, colors::sub);
-        // still show speed on the right
+        text.draw(FontSize::sm, "ルートなし", 10, by + 9, Align::left, colors::sub);
     } else {
         // left: next maneuver arrow + distance
-        draw_turn_arrow(r, 20, by + bh / 2, 26, s.next_dir, colors::arrow);
-        text.draw(FontSize::md, fmt_distance(s.dist_to_next_m), 40, by + 6, Align::left, colors::txt);
-
-        // center: remaining distance + ETA
-        text.draw(FontSize::xs, "残り", w / 2.f - 70, by + 3, Align::left, colors::sub);
-        text.draw(FontSize::sm, fmt_distance(s.remaining_m), w / 2.f - 70, by + 15, Align::left, colors::txt);
-        text.draw(FontSize::xs, "到着", w / 2.f + 6, by + 3, Align::left, colors::sub);
-        text.draw(FontSize::sm, fmt_clock(s.eta_clock_sec), w / 2.f + 6, by + 15, Align::left, colors::txt);
+        draw_turn_arrow(r, 20, by + band_h / 2 + 1, 28, s.next_dir, colors::arrow);
+        text.draw(FontSize::md, fmt_distance(s.dist_to_next_m), 40, by + 5, Align::left, colors::txt);
+        // centre: remaining distance + ETA
+        pair(136, "残り", fmt_distance(s.remaining_m));
+        pair(254, "到着", fmt_clock(s.eta_clock_sec));
     }
 
     // right: speed
     auto spd = std::array<char, 16>();
     std::snprintf(spd.data(), spd.size(), "%d", int(std::round(s.speed_mps * 3.6)));
-    text.draw(FontSize::lg, spd.data(), w - 42.f, by + 2, Align::right, colors::txt);
-    text.draw(FontSize::xs, "km/h", w - 4.f, by + 16, Align::right, colors::sub);
+    text.draw(FontSize::lg, spd.data(), w - 42.f, by - 1, Align::right, colors::txt);
+    text.draw(FontSize::xs, "km/h", w - 4.f, by + 15, Align::right, colors::sub);
 }
 
-auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
-    const auto pw = w / 2.f;
-    const auto ph = float(h) - 34;
-    r.fill_rect(0, 0, pw, ph, colors::panel_bg);
-    r.line(pw, 0, pw, ph, 2, colors::route); // divider
+auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h,
+                            const std::function<void(SDL_FRect)>& draw_panel_map) -> void {
+    const auto p = panel_rect(w, h);
+    const auto m = panel_map_rect(w, h);
+    r.fill_rect(p.x, p.y, p.w, p.h, colors::panel_bg);
 
-    // big arrow
-    draw_turn_arrow(r, pw / 2, 70, 90, s.next_dir, colors::arrow);
+    // enlarged map around the maneuver point (drawn by the app)
+    if(draw_panel_map) {
+        const auto clip = SDL_Rect{int(m.x), int(m.y), int(m.w), int(m.h)};
+        r.clip(&clip);
+        draw_panel_map(m);
+        r.clip(nullptr);
+    } else {
+        r.fill_rect(m.x, m.y, m.w, m.h, colors::panel_fg);
+    }
+    // frame of the map viewport
+    r.line(m.x, m.y, m.x + m.w, m.y, 2, colors::dim);
+    r.line(m.x, m.y + m.h, m.x + m.w, m.y + m.h, 2, colors::dim);
+    r.line(m.x, m.y, m.x, m.y + m.h, 2, colors::dim);
+    r.line(m.x + m.w, m.y, m.x + m.w, m.y + m.h, 2, colors::dim);
 
-    // countdown distance
-    text.draw(FontSize::lg, fmt_distance(s.dist_to_next_m), pw / 2, 120, Align::center, colors::txt);
+    // big turn arrow in a backing box at the map's top-left
+    const auto ab = 58.f;
+    r.fill_rect(m.x + 4, m.y + 4, ab, ab, colors::band_bg);
+    draw_turn_arrow(r, m.x + 4 + ab / 2, m.y + 4 + ab / 2 + 2, 50, s.next_dir, colors::arrow);
+    if(s.next_is_highway) {
+        text.draw(FontSize::xs, "高速", m.x + m.w - 6, m.y + 4, Align::right, colors::orange);
+    }
 
-    // road / direction name
+    // countdown distance, road / direction name
+    const auto tx = p.x + 10;
+    text.draw(FontSize::lg, fmt_distance(s.dist_to_next_m), tx, m.y + m.h + 2, Align::left, colors::txt);
     if(!s.next_road.empty()) {
-        text.draw(FontSize::md, s.next_road, pw / 2, 158, Align::center, colors::txt);
+        text.draw(FontSize::md, s.next_road, tx, m.y + m.h + 40, Align::left, colors::txt);
     }
     if(!s.next_toward.empty()) {
-        text.draw(FontSize::sm, s.next_toward + " 方面", pw / 2, 188, Align::center, colors::sub);
+        text.draw(FontSize::sm, s.next_toward + " 方面", tx, m.y + m.h + 68, Align::left, colors::sub);
     }
-    if(s.next_is_highway) {
-        text.draw(FontSize::xs, "高速", 8, 8, Align::left, colors::orange);
-    }
+
+    // divider between the panel and the live map on the right
+    r.line(p.w - 1, 0, p.w - 1, p.h, 2, colors::route);
 }
 
 auto Ui::draw_status_chips(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
-    (void)r;
     (void)h;
-    // top-right: search conditions + fast-forward + pause
-    auto       x    = float(w) - 6;
-    const auto y    = 4.f;
+    // top-right: heading mode, search conditions, fast-forward, pause
+    // laid out right-to-left; collected first so a backing strip can go under them
+    struct Chip {
+        std::string label;
+        bool        on;
+    };
+    auto chips = std::vector<Chip>();
     const auto chip = [&](const std::string& label, const bool on) {
-        const auto col = on ? colors::cyan : colors::dim;
-        text.draw(FontSize::xs, label, x, y, Align::right, col);
-        auto wpx = 0;
-        auto hpx = 0;
-        text.measure(FontSize::xs, label, &wpx, &hpx);
-        x -= wpx + 8;
+        chips.push_back({label, on});
     };
     if(s.paused) {
-        chip("P", true);
+        chip("停止中", true);
     }
     if(s.speed_mult > 1.5) {
         auto b = std::array<char, 8>();
@@ -175,4 +208,20 @@ auto Ui::draw_status_chips(const Renderer& r, TextCache& text, const UiState& s,
     chip("曲", s.winding);
     chip("有料", s.use_tolls);
     chip(s.north_up ? "N↑" : "進↑", true);
+
+    auto widths = std::vector<int>();
+    auto total  = 0.f;
+    for(const auto& c : chips) {
+        auto wpx = 0;
+        auto hpx = 0;
+        text.measure(FontSize::xs, c.label, &wpx, &hpx);
+        widths.push_back(wpx);
+        total += wpx + 8;
+    }
+    r.fill_rect(float(w) - total - 6, 0, total + 6, 24, colors::band_bg);
+    auto x = float(w) - 6;
+    for(auto i = size_t(0); i < chips.size(); i += 1) {
+        text.draw(FontSize::xs, chips[i].label, x, 2, Align::right, chips[i].on ? colors::cyan : colors::off);
+        x -= widths[i] + 8;
+    }
 }

@@ -33,7 +33,7 @@ struct Options {
 
     // assets
     std::string font;      // --font PATH (regular)
-    std::string font_bold; // (bold; derived from --font dir or default)
+    std::string font_bold; // --font-bold PATH (default: --font if given, else Noto Sans CJK Bold)
     std::string data_dir = "data"; // --data DIR
 
     // sound
@@ -85,7 +85,8 @@ inline auto print_usage(const char* const argv0) -> void {
                  "  --script FILE        feed timed key presses: '<sim_sec> <key>' per line\n"
                  "\n"
                  "assets:\n"
-                 "  --font PATH          regular font (default: Noto Sans CJK JP)\n"
+                 "  --font PATH          regular font (default: Noto Sans CJK JP Regular)\n"
+                 "  --font-bold PATH     bold font (default: --font if given, else Noto Sans CJK JP Bold)\n"
                  "  --data DIR           data directory (default: data)\n"
                  "\n"
                  "sound:\n"
@@ -198,6 +199,13 @@ inline auto parse_args(const int argc, char* const* const argv) -> std::optional
                 return std::nullopt;
             }
             opts.font = v;
+            i += 1;
+        } else if(a == "--font-bold") {
+            const auto v = need(i);
+            if(v == nullptr) {
+                return std::nullopt;
+            }
+            opts.font_bold = v;
             i += 1;
         } else if(a == "--data") {
             const auto v = need(i);

@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
@@ -21,6 +22,28 @@
 // β1 components, and runs the main loop in either windowed (real-time) or
 // headless (fixed-step, offscreen) mode. Later tasks swap the stubs
 // (StubRouter, PlaceholderMap) for the real thing; the wiring here does not change.
+// eases the map scale toward a target (exponential, ~1.5 s time constant, in
+// log space so zooming in and out feel the same). Driven by real frame time so
+// fast-forward doesn't make it jumpy.
+class SmoothZoom {
+  private:
+    double mpp = -1;
+
+  public:
+    auto update(const double target, const double dt) -> void {
+        if(mpp <= 0) {
+            mpp = target;
+            return;
+        }
+        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / 1.5);
+        mpp          = std::exp(std::log(mpp) + (std::log(target) - std::log(mpp)) * k);
+    }
+
+    auto current() const -> double {
+        return mpp > 0 ? mpp : 6.0;
+    }
+};
+
 class App {
   public:
     static constexpr auto canvas_w = 480;
@@ -62,10 +85,14 @@ class App {
     bool   running     = true;
     bool   pending_shot = false;
     double arrived_at  = -1; // sim time of arrival (headless stops ~2s later)
+    double eta_base_sod = 0; // seconds-of-day the sim clock's t=0 corresponds to
+    SmoothZoom zoom;
+    std::vector<SDL_FPoint> route_px; // scratch: projected route
 
     // recording / script
     long                                 frame_no = 0;
-    long                                 shot_no  = 0;
+    long                                 record_no     = 0;
+    long                                 last_recorded = -1;
     std::vector<std::pair<double, std::string>> script;
     size_t                               script_idx = 0;
 
@@ -74,7 +101,10 @@ class App {
     uint64_t stat_max_ns  = 0;
     long     stat_frames  = 0;
 
-    auto step() -> void;
+    auto step(double real_dt) -> void;
+    auto record_frame() -> void;
+    auto draw_route(const MapView& view, int w, int h, bool emphasis) -> void;
+    auto draw_car(SDL_FPoint at, double rot_deg) -> void;
     auto update_stats(uint64_t frame_ns) -> void;
     auto create_window() -> bool;
     auto load_script(const std::string& path) -> void;
@@ -83,7 +113,7 @@ class App {
     auto request_route(LatLon from) -> void;
     auto poll_router() -> void;
     auto build_ui_state(const TrackState& track) const -> UiState;
-    auto render(const UiState& ui_state, const MapView& view) -> void;
+    auto render(const UiState& ui_state, const TrackState& track) -> void;
     auto save_png(const std::string& path) -> void;
     auto screenshot(const std::string& dir) -> void;
 };
