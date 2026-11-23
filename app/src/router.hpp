@@ -8,8 +8,8 @@
 
 #include "nav_types.hpp"
 
-// Route search. β1 plugs in libvalhalla (task 02's fork); the skeleton ships a
-// StubRouter that returns a straight line so the rest of the pipeline runs. The
+// Route search. The app uses ValhallaRouter (valhalla_router.hpp, libvalhalla);
+// StubRouter (an L-shaped fake route) remains for tests without tiles. The
 // search itself must not block the render loop (§2-3), so it always goes through
 // RouterService, which runs the Router on a worker thread and hands the Route
 // back to the main loop via poll().
@@ -52,7 +52,9 @@ class RouterService {
     auto stop() -> void;
 
     // submit a search; returns the request id. Supersedes any not-yet-started one.
-    auto request(LatLon from, LatLon to, SearchOptions opts) -> uint64_t;
+    // heading: current direction of travel at `from` (reroutes), so the route
+    // does not start with a U-turn.
+    auto request(LatLon from, LatLon to, SearchOptions opts, std::optional<double> heading = std::nullopt) -> uint64_t;
 
     // pick up a finished route for the latest request, if any. Non-blocking.
     auto poll() -> std::optional<Route>;

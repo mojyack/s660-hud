@@ -1,0 +1,18 @@
+diff --git a/src/mjolnir/speed_assigner.h b/src/mjolnir/speed_assigner.h
+index 526d5cbd9..4bdcef7f6 100644
+--- a/src/mjolnir/speed_assigner.h
++++ b/src/mjolnir/speed_assigner.h
+@@ -257,7 +257,12 @@ public:
+                    const std::string& state_code) const {
+ 
+     // See if we can get a valid speed loaded from configuration
+-    auto configured_speed = FromConfig(directededge, density, country_code, state_code);
++    // s660-hud: a speed from an OSM maxspeed tag wins over the configured
++    // defaults (the config only fills in untagged roads)
++    auto configured_speed =
++        directededge.speed_type() == valhalla::baldr::SpeedType::kTagged
++            ? kUnconfiguredSpeed
++            : FromConfig(directededge, density, country_code, state_code);
+     if (configured_speed != kUnconfiguredSpeed) {
+       if (configured_speed > valhalla::baldr::kMaxAssumedSpeed) {
+         LOG_DEBUG("SpeedAssigner exceeded maximum speed: " + std::to_string(configured_speed));

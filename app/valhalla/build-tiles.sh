@@ -42,6 +42,10 @@ export PATH="$PREFIX_DIR/bin:$PATH"
 export LD_LIBRARY_PATH="$PREFIX_DIR/lib:${LD_LIBRARY_PATH:-}"
 
 CONCURRENCY="${CONCURRENCY:-2}"
+# default speeds for roads without a maxspeed tag (Japan; task 05). Valhalla's
+# built-in defaults are US-like (rural trunk 90 km/h), which made mountain
+# national roads look faster than the expressways.
+DEFAULT_SPEEDS="${DEFAULT_SPEEDS:-$SCRIPT_DIR/default_speeds_japan.json}"
 
 mkdir -p "$OUTDIR"
 OUTDIR=$(cd "$OUTDIR" && pwd)
@@ -59,6 +63,7 @@ if [ -f "$SCRIPT_DIR/valhalla.json.in" ]; then
         -e "s#@CONCURRENCY@#$CONCURRENCY#g" \
         -e "s#@ADMIN_DB@#$OUTDIR/admin.sqlite#g" \
         -e "s#@TZ_DB@#$OUTDIR/tz.sqlite#g" \
+        -e "s#@DEFAULT_SPEEDS@#$DEFAULT_SPEEDS#g" \
         "$SCRIPT_DIR/valhalla.json.in" > "$CONFIG"
 else
     valhalla_build_config \

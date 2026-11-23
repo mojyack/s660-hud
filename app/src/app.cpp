@@ -8,6 +8,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <sstream>
 
@@ -19,6 +20,7 @@
 #include "log.hpp"
 #include "map/renderer.hpp"
 #include "presets.hpp"
+#include "valhalla_router.hpp"
 
 namespace {
 constexpr auto default_font = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
@@ -134,6 +136,7 @@ auto App::init(const Options& o) -> bool {
         from      = p->from;
         dest      = p->to;
         have_dest = true;
+        options   = p->options;
         LOG_INFO(logger, "preset '{}': {}", p->name, p->desc);
     }
     if(opts.from) {
@@ -142,6 +145,9 @@ auto App::init(const Options& o) -> bool {
     if(opts.to) {
         dest      = *opts.to;
         have_dest = true;
+    }
+    if(!opts.cond.empty() && !apply_cond(opts.cond)) {
+        return false;
     }
     if(opts.from && !opts.to && opts.preset.empty()) {
         LOG_WARN(logger, "--from without --to: no route will be searched");
@@ -176,7 +182,18 @@ auto App::init(const Options& o) -> bool {
 
     sound.init(!opts.headless);
     open_map();
-    router.start(std::make_unique<StubRouter>());
+    {
+        // Valhalla tiles: <data>/valhalla/valhalla.json (task 05). Without them
+        // fall back to the stub so the rest of the app still runs.
+        const auto cfg = (std::filesystem::path(opts.data_dir) / "valhalla" / "valhalla.json").string();
+        if(std::filesystem::exists(cfg)) {
+            LOG_INFO(logger, "router: valhalla ({})", cfg);
+            router.start(std::make_unique<ValhallaRouter>(cfg));
+        } else {
+            LOG_WARN(logger, "router: {} not found, using the stub router (build tiles with valhalla/build-tiles.sh)", cfg);
+            router.start(std::make_unique<StubRouter>());
+        }
+    }
 
     if(opts.speed != 1) {
         LOG_INFO(logger, "initial speed x{}", clock.set_speed(opts.speed));
@@ -268,13 +285,38 @@ auto App::create_window() -> bool {
     return true;
 }
 
-auto App::request_route(const LatLon from) -> void {
+auto App::apply_cond(const std::string& list) -> bool {
+    auto ss  = std::istringstream(list);
+    auto tok = std::string();
+    while(std::getline(ss, tok, ',')) {
+        if(tok == "toll") {
+            options.use_tolls = true;
+        } else if(tok == "notoll") {
+            options.use_tolls = false;
+        } else if(tok == "winding") {
+            options.winding = true;
+        } else if(tok == "nowinding") {
+            options.winding = false;
+        } else if(tok == "wide") {
+            options.wide = true;
+        } else if(tok == "nowide") {
+            options.wide = false;
+        } else if(!tok.empty()) {
+            LOG_ERROR(logger, "--cond: unknown condition '{}'", tok);
+            return false;
+        }
+    }
+    return true;
+}
+
+auto App::request_route(const LatLon from, const std::optional<double> heading) -> void {
     if(!have_dest) {
         return;
     }
-    req_id  = router.request(from, dest, options);
+    req_id  = router.request(from, dest, options, heading);
     routing = true;
-    LOG_INFO(logger, "route request #{}: toll={} wind={} wide={}", req_id, options.use_tolls, options.winding, options.wide);
+    LOG_INFO(logger, "route request #{}: toll={} wind={} wide={}{}", req_id, options.use_tolls, options.winding, options.wide,
+             heading ? std::format(" heading={:.0f}", *heading) : std::string());
 }
 
 auto App::poll_router() -> void {
@@ -283,10 +325,18 @@ auto App::poll_router() -> void {
         return;
     }
     routing = false;
-    LOG_INFO(logger, "route ready: {:.1f} km, {} maneuvers", route->length_m / 1000.0, route->maneuvers.size());
-    current_route = *route;
-    gnss.set_route(route->shape);
-    tracker.set_route(*route);
+    if(!route->error.empty() || route->empty()) {
+        // keep driving the previous route (if any); just tell the user
+        route_error    = route->error.empty() ? std::string("empty route") : route->error;
+        route_error_at = real_time;
+        LOG_WARN(logger, "route #{} failed: {}", route->id, route_error);
+        return;
+    }
+    route_error.clear();
+    LOG_INFO(logger, "route ready: {:.1f} km, {:.0f} s, {} maneuvers", route->length_m / 1000.0, route->duration_s, route->maneuvers.size());
+    current_route = std::move(*route);
+    gnss.set_route(current_route.shape, current_route.speed_mps);
+    tracker.set_route(current_route);
     arrived_at = -1;
 }
 
@@ -323,21 +373,28 @@ auto App::dispatch_script(const double sim_time) -> void {
 }
 
 auto App::handle_key(const std::string& key) -> void {
+    // re-search from where we are: keep the direction of travel once moving
+    const auto moving_heading = [this]() -> std::optional<double> {
+        if(last_fix.valid && last_fix.speed > 1.0 && tracker.active()) {
+            return last_fix.heading;
+        }
+        return std::nullopt;
+    };
     if(key == "H") {
         north_up = !north_up;
         LOG_INFO(logger, "key H: {}", north_up ? "north-up" : "heading-up");
     } else if(key == "1") {
         options.use_tolls = !options.use_tolls;
         LOG_INFO(logger, "key 1: use_tolls={}", options.use_tolls);
-        request_route(last_fix.pos);
+        request_route(last_fix.pos, moving_heading());
     } else if(key == "2") {
         options.winding = !options.winding;
         LOG_INFO(logger, "key 2: winding={}", options.winding);
-        request_route(last_fix.pos);
+        request_route(last_fix.pos, moving_heading());
     } else if(key == "3") {
         options.wide = !options.wide;
         LOG_INFO(logger, "key 3: wide={}", options.wide);
-        request_route(last_fix.pos);
+        request_route(last_fix.pos, moving_heading());
     } else if(key == "F") {
         LOG_INFO(logger, "key F: fast-forward x{}", clock.cycle_speed());
     } else if(key == "P") {
@@ -430,6 +487,70 @@ auto App::draw_car(const SDL_FPoint at, const double rot_deg) -> void {
     renderer->triangle(rot(0, -10), rot(-7, 8), rot(7, 8), colors::car);
 }
 
+// --overview: north-up, scaled so the whole route (or --overview-box) fits
+// above the info band, so screenshots of different search conditions line up
+auto App::overview_view() const -> MapView {
+    auto lo = LatLon{90, 180};
+    auto hi = LatLon{-90, -180};
+    const auto add = [&](const LatLon p) {
+        lo.lat = std::min(lo.lat, p.lat);
+        lo.lon = std::min(lo.lon, p.lon);
+        hi.lat = std::max(hi.lat, p.lat);
+        hi.lon = std::max(hi.lon, p.lon);
+    };
+    if(opts.overview_box) {
+        add(opts.overview_box->first);
+        add(opts.overview_box->second);
+    } else if(current_route.shape.size() >= 2) {
+        for(const auto& p : current_route.shape) {
+            add(p);
+        }
+    } else {
+        add(last_fix.pos);
+        add(dest);
+    }
+    const auto center = LatLon{(lo.lat + hi.lat) / 2, (lo.lon + hi.lon) / 2};
+    const auto dx     = (hi.lon - lo.lon) * 111320.0 * std::cos(center.lat * geo::deg2rad);
+    const auto dy     = (hi.lat - lo.lat) * 110540.0;
+    constexpr auto margin = 16.f;
+    const auto top    = 26.f; // status line
+    const auto avail_w = canvas_w - 2 * margin;
+    const auto avail_h = canvas_h - Ui::band_h - top - margin - 20.f; // + the summary line
+    const auto mpp    = std::max({dx / avail_w, dy / avail_h, 2.0});
+    auto       v      = MapView{center, 0.0, mpp, true};
+    v.anchor_x        = canvas_w / 2.f;
+    v.anchor_y        = top + avail_h / 2.f;
+    return v;
+}
+
+auto App::draw_overview_overlay() -> void {
+    const auto view = overview_view();
+    // start / goal markers
+    if(current_route.shape.size() >= 2) {
+        const auto a = map->project(view, canvas_w, canvas_h, current_route.shape.front());
+        const auto b = map->project(view, canvas_w, canvas_h, current_route.shape.back());
+        renderer->arc(a.x, a.y, 0, 7, 0, 360, colors::bg1);
+        renderer->arc(a.x, a.y, 0, 5, 0, 360, colors::green);
+        renderer->arc(b.x, b.y, 0, 7, 0, 360, colors::bg1);
+        renderer->arc(b.x, b.y, 0, 5, 0, 360, colors::red);
+    }
+    if(current_route.shape.size() < 2) {
+        return;
+    }
+    // summary line: distance, time, toll, search conditions
+    const auto& r   = current_route;
+    const auto  min = int(r.duration_s / 60 + 0.5);
+    const auto  line = std::format("{:.1f}km {}:{:02d}  有料{}  [{}{}{}]", r.length_m / 1000.0, min / 60, min % 60,
+                                   r.toll_m > 0 ? std::format("{:.1f}km", r.toll_m / 1000.0) : std::string("なし"),
+                                   r.options.use_tolls ? "有料可" : "有料回避", r.options.winding ? " 曲" : "", r.options.wide ? " 広" : "");
+    auto tw = 0, th = 0;
+    text.measure(FontSize::sm, line, &tw, &th);
+    // just above the info band (the top-left corner is where routes often start)
+    const auto y = canvas_h - Ui::band_h - th - 8.f;
+    renderer->fill_rect(2, y - 2, tw + 10.f, th + 6.f, colors::band_bg);
+    text.draw(FontSize::sm, line, 7, y, Align::left, colors::txt);
+}
+
 auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     SDL_SetRenderDrawColor(sdl, colors::bg1.r, colors::bg1.g, colors::bg1.b, 255);
     SDL_RenderClear(sdl);
@@ -438,8 +559,8 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
 
     // main map: follows the vehicle; while the panel is open its anchor moves
     // into the right half so the car stays visible
-    auto view = MapView{last_fix.pos, last_fix.heading, zoom.current(), north_up};
-    if(panel) {
+    auto view = opts.overview ? overview_view() : MapView{last_fix.pos, last_fix.heading, zoom.current(), north_up};
+    if(panel && !opts.overview) {
         view.anchor_x = canvas_w * 0.75f;
     }
     auto map_t0 = SDL_GetTicksNS();
@@ -447,7 +568,7 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     auto map_ns = SDL_GetTicksNS() - map_t0;
     draw_route(view, canvas_w, canvas_h, false);
     // car marker: heading-up points up, north-up rotates the marker only (§2-5)
-    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), north_up ? last_fix.heading : 0.0);
+    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), (north_up || opts.overview) ? last_fix.heading : 0.0);
 
     // enlarged view around the next maneuver point (§2-6)
     const auto draw_panel_map = [&](const SDL_FRect rect) {
@@ -469,7 +590,25 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
         draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos),
                  north_up ? last_fix.heading : last_fix.heading - approach);
     };
-    ui.draw(*renderer, text, ui_state, canvas_w, canvas_h, draw_panel_map);
+    if(opts.overview) {
+        auto us        = ui_state;
+        us.approaching = false; // no enlarge panel over the overview
+        ui.draw(*renderer, text, us, canvas_w, canvas_h, draw_panel_map);
+        draw_overview_overlay();
+    } else {
+        ui.draw(*renderer, text, ui_state, canvas_w, canvas_h, draw_panel_map);
+    }
+    // a failed search: short notice for a few seconds (details are in the log)
+    if(!route_error.empty() && real_time - route_error_at < 6.0) {
+        const auto msg = std::string("経路が見つかりません");
+        auto       tw = 0, th = 0;
+        text.measure(FontSize::md, msg, &tw, &th);
+        const auto bx = (canvas_w - tw) / 2.f - 10;
+        const auto by = 40.f;
+        renderer->fill_rect(bx, by, tw + 20.f, th + 10.f, colors::band_bg);
+        renderer->line(bx, by + 1, bx + tw + 20.f, by + 1, 2, colors::red);
+        text.draw(FontSize::md, msg, canvas_w / 2.f, by + 5, Align::center, colors::orange);
+    }
     text.frame_end();
     stat_map_ns += map_ns;
     stat_map_max_ns = std::max(stat_map_max_ns, map_ns);
@@ -512,6 +651,7 @@ auto App::record_frame() -> void {
 }
 
 auto App::step(const double real_dt) -> void {
+    real_time += real_dt;
     const auto now = clock.now();
     dispatch_script(clock.sched()); // schedule time, so a scripted resume is never stranded
     poll_router();
@@ -537,7 +677,7 @@ auto App::step(const double real_dt) -> void {
         case GuidanceKind::reroute:
             sound.play(Se::reroute, now);
             LOG_INFO(logger, "reroute from {:.5f},{:.5f}", last_fix.pos.lat, last_fix.pos.lon);
-            request_route(last_fix.pos);
+            request_route(last_fix.pos, last_fix.heading);
             break;
         }
     }
@@ -556,6 +696,13 @@ auto App::step(const double real_dt) -> void {
     if(pending_shot) {
         screenshot(opts.record_dir);
         pending_shot = false;
+    }
+    // --shot: one frame once the first search has finished (route or failure)
+    // (after a few frames, so the map's per-frame label budget has filled in)
+    if(!opts.shot.empty() && !routing && (tracker.active() || !route_error.empty() || !have_dest) && ++shot_frames >= 20) {
+        save_png(opts.shot);
+        LOG_INFO(logger, "shot: {}", opts.shot);
+        running = false;
     }
     if(!opts.headless) {
         SDL_RenderPresent(sdl);

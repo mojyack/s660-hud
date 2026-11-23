@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <utility>
 #include <string_view>
 
 #include "geo.hpp"
@@ -25,6 +26,13 @@ struct Options {
     std::optional<LatLon> from;   // --from lat,lon
     std::optional<LatLon> to;     // --to lat,lon
     std::string           preset; // --preset NAME
+    std::string           cond;   // --cond LIST: initial search conditions, overriding the
+                                  // preset's ("toll,notoll,winding,nowinding,wide,nowide")
+
+    // overview / one-shot screenshots (task 05: route comparison)
+    bool        overview = false;   // --overview: north-up, scaled to fit the whole route
+    std::optional<std::pair<LatLon, LatLon>> overview_box; // --overview-box lat,lon,lat,lon (fixed extent)
+    std::string shot;               // --shot PATH: once the route is solved, save one frame and exit
 
     // simulation
     double speed        = 1;  // --speed N (initial fast-forward x1/x4/x16, nearest)
@@ -73,6 +81,11 @@ inline auto print_usage(const char* const argv0) -> void {
                  "  --from lat,lon       start position (WGS84 degrees)\n"
                  "  --to lat,lon         destination\n"
                  "  --preset NAME        use a built-in demo route (see below)\n"
+                 "  --cond LIST          initial search conditions (comma separated, override the preset):\n"
+                 "                       toll|notoll, winding|nowinding, wide|nowide\n"
+                 "  --overview           north-up view fitted to the whole route (route comparison)\n"
+                 "  --overview-box a,b,c,d  fixed overview extent: lat1,lon1,lat2,lon2\n"
+                 "  --shot PATH          save one frame as PNG once the route is solved, then exit\n"
                  "\n"
                  "simulation:\n"
                  "  --speed N            initial fast-forward (1, 4 or 16; nearest)\n"
@@ -150,6 +163,33 @@ inline auto parse_args(const int argc, char* const* const argv) -> std::optional
                 return std::nullopt;
             }
             opts.preset = v;
+            i += 1;
+        } else if(a == "--cond" || a == "--shot") {
+            const auto v = need(i);
+            if(v == nullptr) {
+                return std::nullopt;
+            }
+            (a == "--cond" ? opts.cond : opts.shot) = v;
+            i += 1;
+        } else if(a == "--overview") {
+            opts.overview = true;
+        } else if(a == "--overview-box") {
+            const auto v = need(i);
+            if(v == nullptr) {
+                return std::nullopt;
+            }
+            const auto sv = std::string_view(v);
+            // lat1,lon1,lat2,lon2: split at the second comma
+            const auto c1 = sv.find(',');
+            const auto c2 = c1 == std::string_view::npos ? c1 : sv.find(',', c1 + 1);
+            const auto a1 = c2 == std::string_view::npos ? std::nullopt : parse_latlon(sv.substr(0, c2));
+            const auto a2 = c2 == std::string_view::npos ? std::nullopt : parse_latlon(sv.substr(c2 + 1));
+            if(!a1 || !a2) {
+                std::fprintf(stderr, "error: bad --overview-box: %s\n", v);
+                return std::nullopt;
+            }
+            opts.overview_box = std::pair{*a1, *a2};
+            opts.overview     = true;
             i += 1;
         } else if(a == "--record") {
             const auto v = need(i);

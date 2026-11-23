@@ -11,6 +11,7 @@
     "lru_mem_cache_hard_control": false,
     "use_simple_mem_cache": false,
     "concurrency": @CONCURRENCY@,
+    "default_speeds_config": "@DEFAULT_SPEEDS@",
     "tile_dir": "@TILE_DIR@",
     "tile_extract": "@TILE_EXTRACT@",
     "traffic_extract": "",

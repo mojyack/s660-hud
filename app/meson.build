@@ -2,7 +2,7 @@ project(
     's660-nav',
     'cpp',
     version: '0.1.0',
-    default_options: ['warning_level=3', 'werror=false', 'cpp_std=c++23'],
+    default_options: ['warning_level=3', 'werror=false', 'cpp_std=c++23', 'buildtype=debugoptimized'],
     meson_version: '>=1.1',
 )
 
@@ -12,6 +12,38 @@ add_project_arguments('-Wno-missing-field-initializers', language: 'cpp')
 deps = [
     dependency('sdl3'),
     dependency('sdl3-ttf'),
+]
+
+# libvalhalla (task 02's fork, a static archive installed into
+# third_party/prefix by valhalla/build.sh). Found via pkg-config when
+# PKG_CONFIG_PATH points at third_party/prefix/lib/pkgconfig, otherwise
+# straight from the prefix. Its Requires.private are not used on purpose
+# (static: true would also link libstdc++.a); the shared libraries the
+# archive needs for tyr::actor_t are listed explicitly (02 report §7).
+valhalla_prefix = meson.current_source_dir() / 'third_party' / 'prefix'
+valhalla_dep = dependency('libvalhalla', required: false)
+if not valhalla_dep.found()
+    valhalla_dep = declare_dependency(
+        dependencies: meson.get_compiler('cpp').find_library(
+            'valhalla',
+            dirs: valhalla_prefix / 'lib',
+            static: true,
+        ),
+        include_directories: include_directories(
+            'third_party/prefix/include',
+            'third_party/prefix/include/valhalla/third_party',
+            is_system: true,
+        ),
+    )
+endif
+deps += [
+    valhalla_dep,
+    dependency('protobuf'),
+    dependency('zlib'),
+    dependency('liblz4'),
+    dependency('libtiff-4'),
+    dependency('libgeotiff'),
+    dependency('threads'),
 ]
 
 # cutil / cutil-macros are header-only, pulled in via the src/util and src/macros
@@ -26,6 +58,7 @@ executable(
         'src/ui.cpp',
         'src/sound.cpp',
         'src/router.cpp',
+        'src/valhalla_router.cpp',
         'src/map/renderer.cpp',
     ),
     dependencies: deps,

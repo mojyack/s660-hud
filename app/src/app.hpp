@@ -78,6 +78,10 @@ class App {
     bool          have_dest = false;
     bool          routing   = false;
     uint64_t      req_id    = 0;
+    std::string   route_error;          // last failed search (shown briefly)
+    double        route_error_at = -1;  // real-time seconds when it failed
+    double        real_time      = 0;   // accumulated real frame time
+    int           shot_frames    = 0;   // --shot: frames rendered since the search finished
 
     // live state
     Fix    last_fix;
@@ -113,7 +117,10 @@ class App {
     auto load_script(const std::string& path) -> void;
     auto dispatch_script(double sim_time) -> void;
     auto handle_key(const std::string& key) -> void;
-    auto request_route(LatLon from) -> void;
+    auto request_route(LatLon from, std::optional<double> heading = std::nullopt) -> void;
+    auto apply_cond(const std::string& list) -> bool;
+    auto overview_view() const -> MapView;
+    auto draw_overview_overlay() -> void;
     auto poll_router() -> void;
     auto build_ui_state(const TrackState& track) const -> UiState;
     auto render(const UiState& ui_state, const TrackState& track) -> void;

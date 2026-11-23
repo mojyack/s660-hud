@@ -20,11 +20,15 @@ class DummyGnss final : public PositionSource {
     bool                deviating  = false;
     double              deviate_off = 0;   // lateral offset while deviating (deg)
     LatLon              fallback{34.0, 133.0};
+    std::vector<float>  speeds;          // per shape point target speed (task 05: Route::speed_mps)
+    size_t              cur_seg = 0;     // segment of the last sample
 
   public:
     // feed the active route shape; resets progress to the start
-    auto set_route(const std::vector<LatLon>& shape) -> void {
+    auto set_route(const std::vector<LatLon>& shape, const std::vector<float>& speed_mps = {}) -> void {
         path      = shape;
+        speeds    = speed_mps.size() == shape.size() ? speed_mps : std::vector<float>();
+        cur_seg   = 0;
         total_len = geo::polyline_length_m(path);
         along     = 0;
         deviating = false;
@@ -45,6 +49,7 @@ class DummyGnss final : public PositionSource {
 
     auto reset_progress() -> void {
         along       = 0;
+        cur_seg     = 0;
         deviating   = false;
         deviate_off = 0;
     }
@@ -71,8 +76,10 @@ class DummyGnss final : public PositionSource {
 
         const auto dt = sim_time - last_time;
         last_time     = sim_time;
+        // task 05: drive at the route's per-stretch speed when known (still a stub)
+        const auto v = cur_seg < speeds.size() ? double(speeds[cur_seg]) : cruise_mps;
         if(dt > 0 && dt < 10) {
-            along += cruise_mps * dt;
+            along += v * dt;
         }
         if(along > total_len) {
             along = total_len;
@@ -80,6 +87,7 @@ class DummyGnss final : public PositionSource {
 
         auto       seg = size_t(0);
         const auto p   = geo::point_at_length(path, along, &seg);
+        cur_seg        = seg;
         // heading of the current segment (stays valid at the very end, where
         // p coincides with the last vertex)
         const auto hd = geo::bearing_deg(path[seg], path[std::min(seg + 1, path.size() - 1)]);
@@ -95,7 +103,7 @@ class DummyGnss final : public PositionSource {
 
         fix.pos     = out;
         fix.heading = hd;
-        fix.speed   = cruise_mps;
+        fix.speed   = v;
         fix.valid   = true;
         return fix;
     }

@@ -7,6 +7,7 @@
 auto StubRouter::solve(const RouteRequest& req) -> Route {
     auto route    = Route{};
     route.options = req.options;
+    route.id      = req.id;
 
     // An L-shaped route: north/south along the start meridian to the goal's
     // latitude, then east/west to the goal, densified every ~8 points per leg.
@@ -22,6 +23,7 @@ auto StubRouter::solve(const RouteRequest& req) -> Route {
     }
     route.length_m   = geo::polyline_length_m(route.shape);
     route.duration_s = route.length_m / 13.9; // ~50 km/h
+    route.speed_mps.assign(route.shape.size(), 13.9f);
 
     // turn direction from the change of bearing at the corner
     const auto b_in  = geo::bearing_deg(req.from, corner);
@@ -79,11 +81,11 @@ auto RouterService::stop() -> void {
     }
 }
 
-auto RouterService::request(const LatLon from, const LatLon to, const SearchOptions opts) -> uint64_t {
+auto RouterService::request(const LatLon from, const LatLon to, const SearchOptions opts, const std::optional<double> heading) -> uint64_t {
     const auto id = latest_id.fetch_add(1) + 1;
     {
         auto lock = std::unique_lock(mtx);
-        pending   = RouteRequest{from, to, opts, id};
+        pending   = RouteRequest{from, to, opts, heading, id};
     }
     cv.notify_one();
     return id;

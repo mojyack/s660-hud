@@ -3,27 +3,36 @@
 #include <string_view>
 
 #include "geo.hpp"
+#include "nav_types.hpp"
 
-// Demo routes (§5 of the master prompt / task 03 §2). The coordinates here are
-// ROUGH PLACEHOLDERS in Shikoku, good enough for the skeleton to run end to end;
-// the master replaces them with points looked up from the Shikoku PBF (station /
-// place names). No personal/home coordinates are used.
+// Demo routes (§5 of the master prompt). Endpoints are OSM features picked
+// from the Shikoku PBF by task 01 (scripts/find-pois.sh, reports/01-data.md);
+// no online geocoder, no personal places. Chosen in task 05 with
+// tools/routecmp so that each search condition visibly changes the route
+// (comparison tables: reports/05-router.md).
 struct Preset {
     std::string_view name;
     std::string_view desc;
     LatLon           from;
     LatLon           to;
+    SearchOptions    options = {}; // initial search conditions (keys 1/2/3 toggle them)
 };
 
 inline constexpr Preset presets[] = {
-    // 松山市街 → 道後温泉（市街地の右左折が多い）
-    {"city", "Matsuyama city -> Dogo onsen (city turns)", {33.8392, 132.7650}, {33.8517, 132.7866}},
-    // 松山市内 → 高知市内（有料道路あり/なしで経路が変わる）
-    {"toll", "Matsuyama -> Kochi (toll on/off differs)", {33.8392, 132.7650}, {33.5597, 133.5311}},
-    // 西条 → 久万高原（山間部: ワインディング優先の例）
-    {"winding", "Saijo -> Kumakogen (winding example)", {33.9192, 133.1810}, {33.6560, 132.9050}},
-    // 高松市街（広い道優先で細道を避ける例）
-    {"wide", "Takamatsu city (wide-road example)", {34.3401, 134.0466}, {34.3160, 134.0470}},
+    // 松山市駅 (n3598694803) -> 道後温泉本館 (w235751036): 3.9 km of city turns
+    {"city", "Matsuyama-shi sta. -> Dogo onsen honkan (city turns)", {33.835633, 132.761567}, {33.852064, 132.786433}},
+    // 松山市駅 -> JR 高知駅 (n11576325257): 154 km on the Matsuyama/Kochi expressways
+    // with tolls, 120 km over R33 without (key 1)
+    {"toll", "Matsuyama-shi sta. -> Kochi sta. (toll: expressway / no toll: R33)", {33.835633, 132.761567}, {33.567207, 133.543489}},
+    // JR 伊予西条駅 (n8599386263) -> 道の駅 天空の郷さんさん (a1251062182, 久万高原町):
+    // expressway via Matsuyama normally; winding takes the mountain roads (黒森峠).
+    // Starts with winding on (key 2 turns it off)
+    {"winding", "Iyo-Saijo sta. -> Michi-no-eki Kuma (winding: mountain pass)", {33.912416, 133.187577}, {33.661507, 132.898321},
+     SearchOptions{.use_tolls = true, .winding = true, .wide = false}},
+    // 伊予鉄 三津駅 (n3634554436, Matsuyama) -> 余戸駅 (n3637536523): prefectural roads normally; wide takes
+    // the multi-lane national road. Starts with wide on (key 3 turns it off)
+    {"wide", "Mitsu sta. -> Yogo sta., Matsuyama (wide: multi-lane roads)", {33.863838, 132.719728}, {33.816035, 132.733663},
+     SearchOptions{.use_tolls = true, .winding = false, .wide = true}},
 };
 
 inline auto find_preset(const std::string_view name) -> std::optional<Preset> {
