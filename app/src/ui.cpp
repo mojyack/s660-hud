@@ -319,9 +319,83 @@ auto Ui::panel_map_rect(const int w, const int h) -> SDL_FRect {
     return SDL_FRect{0, 0, p.w - 2, panel_map_h};
 }
 
-auto Ui::panel_arrow_rect(const int w, const int h) -> SDL_FRect {
+namespace {
+// does the maneuver lead off to the left (as the icon draws it)?
+auto turns_left(const UiState& s) -> bool {
+    switch(s.next_type) {
+    case ManeuverType::exit:
+        return is_left(s.next_dir) || s.next_dir == TurnDir::none || s.next_dir == TurnDir::straight;
+    case ManeuverType::roundabout: {
+        const auto td = ((s.next_turn_degree % 360) + 360) % 360;
+        return td > 180;
+    }
+    case ManeuverType::turn:
+        if(s.next_dir == TurnDir::uturn) {
+            const auto td = ((s.next_turn_degree % 360) + 360) % 360;
+            return td > 180 && td < 360;
+        }
+        return is_left(s.next_dir);
+    default:
+        return is_left(s.next_dir);
+    }
+}
+
+// the arrow box: in the corner the app found the route covers less (north-up,
+// curved ramps), else on the side away from the turn
+auto box_on_right(const UiState& s) -> bool {
+    return s.panel_box_side != 0 ? s.panel_box_side > 0 : turns_left(s);
+}
+
+// a short description when Valhalla gives no junction / road / direction name
+auto maneuver_phrase(const UiState& s) -> std::string {
+    const auto side = is_left(s.next_dir) ? "左" : is_right(s.next_dir) ? "右" : "";
+    switch(s.next_type) {
+    case ManeuverType::exit:
+        return std::string("出口 ") + (*side != 0 ? side : "左") + "方向";
+    case ManeuverType::fork:
+        return *side != 0 ? std::string("分岐 ") + side + "方向" : std::string("分岐 直進");
+    case ManeuverType::merge:
+        return "合流";
+    case ManeuverType::roundabout:
+        return "ロータリー";
+    case ManeuverType::destination:
+        return "目的地";
+    default:
+        break;
+    }
+    switch(s.next_dir) {
+    case TurnDir::slight_left:
+        return "左方向";
+    case TurnDir::left:
+        return "左折";
+    case TurnDir::sharp_left:
+        return "左後方";
+    case TurnDir::slight_right:
+        return "右方向";
+    case TurnDir::right:
+        return "右折";
+    case TurnDir::sharp_right:
+        return "右後方";
+    case TurnDir::uturn:
+        return "Uターン";
+    default:
+        return "直進";
+    }
+}
+} // namespace
+
+auto Ui::panel_arrow_rect(const UiState& s, const int w, const int h) -> SDL_FRect {
     const auto m = panel_map_rect(w, h);
-    return SDL_FRect{m.x + 4, m.y + 4, 72, 72};
+    const auto x = box_on_right(s) ? m.x + m.w - 76 : m.x + 4;
+    return SDL_FRect{x, m.y + 4, 72, 72};
+}
+
+// under the arrow box, so the other corner stays clear for the route / car
+auto Ui::panel_tag_rect(const UiState& s, const int w, const int h) -> SDL_FRect {
+    const auto a  = panel_arrow_rect(s, w, h);
+    const auto tw = 34.f;
+    const auto x  = box_on_right(s) ? a.x + a.w - tw : a.x;
+    return SDL_FRect{x, a.y + a.h + 3, tw, 19};
 }
 
 auto Ui::chrome_rects(const UiState& s, const int w, const int h) const -> std::vector<SDL_FRect> {
@@ -331,12 +405,12 @@ auto Ui::chrome_rects(const UiState& s, const int w, const int h) const -> std::
     if(panel_open(s)) {
         v.push_back(panel_rect(w, h));
     }
-    if(s.routing || s.rerouting || s.off_route || !s.error.empty()) {
+    if(s.routing || s.rerouting || s.off_route || s.rerouted || !s.error.empty()) {
         const auto cx = panel_open(s) ? w * 0.75f : w * 0.5f;
-        v.push_back({cx - 90, status_h + 2, 180, 30});
+        v.push_back({cx - 110, status_h + 2, 220, 30});
     }
     if(s.arrived) {
-        v.push_back({w / 2.f - 125, (h - band_h) / 2 - 30, 250, 60});
+        v.push_back({w / 2.f - 125, status_h + 8, 250, 60});
     }
     return v;
 }
@@ -352,6 +426,7 @@ auto Ui::draw(const Renderer& r, TextCache& text, const UiState& s, const int w,
 }
 
 auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
+    (void)h;
     // one pill under the status strip, centred over the live map
     auto msg = std::string();
     auto col = colors::cyan;
@@ -365,6 +440,9 @@ auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, cons
     } else if(s.off_route) {
         msg = "ルートを外れました";
         col = colors::orange;
+    } else if(s.rerouted) {
+        msg = "新しいルートで案内します";
+        col = colors::green;
     }
     if(!msg.empty()) {
         const auto cx = panel_open(s) ? w * 0.75f : w * 0.5f;
@@ -382,7 +460,8 @@ auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, cons
         const auto bw  = tw + 70;
         const auto bh  = 56.f;
         const auto bx  = (w - bw) / 2;
-        const auto by  = (h - band_h - bh) / 2;
+        // high on the map: the car sits at 0.74 (heading-up) or the middle (north-up) of the map area
+        const auto by  = status_h + 10;
         r.fill_rect(bx, by, bw, bh, colors::band_bg);
         r.fill_rect(bx, by, bw, 3, colors::green);
         r.fill_rect(bx, by + bh - 3, bw, 3, colors::green);
@@ -410,9 +489,11 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
         text.draw(FontSize::sm, "目的地に到着", 10, text_top(FontSize::sm, cy), Align::left, colors::green);
     } else {
         // left: next maneuver icon + distance
-        draw_maneuver_icon(batch, 16, cy, 26, s.next_type, s.next_dir, s.next_turn_degree);
+        // (off the route the next maneuver's distance means nothing: greyed out)
+        draw_maneuver_icon(batch, 16, cy, 26, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route);
         batch.flush(r);
-        text.draw(FontSize::md, fmt_distance(s.dist_to_next_m), 34, text_top(FontSize::md, cy), Align::left, colors::txt);
+        text.draw(FontSize::md, s.off_route ? std::string("--") : fmt_distance(s.dist_to_next_m), 34, text_top(FontSize::md, cy), Align::left,
+                  s.off_route ? colors::sub : colors::txt);
         // centre: remaining distance + ETA
         pair(128, "残り", fmt_distance(s.remaining_m));
         pair(248, "到着", fmt_clock(s.eta_clock_sec));
@@ -443,14 +524,14 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s
     r.fill_rect(m.x, m.y + m.h - 2, m.w, 2, colors::dim);
 
     // big maneuver icon at the map's top-left
-    const auto ab = panel_arrow_rect(w, h);
+    const auto ab = panel_arrow_rect(s, w, h);
     r.fill_rect(ab.x, ab.y, ab.w, ab.h, colors::band_bg);
     draw_maneuver_icon(batch, ab.x + ab.w / 2, ab.y + ab.h / 2, 64, s.next_type, s.next_dir, s.next_turn_degree);
     batch.flush(r);
     if(s.next_is_highway) {
-        const auto lw = float(text.width(FontSize::xs, "高速"));
-        r.fill_rect(m.x + m.w - lw - 10, m.y + 4, lw + 8, 19, colors::band_bg);
-        text.draw(FontSize::xs, "高速", m.x + m.w - 6, text_top(FontSize::xs, m.y + 13), Align::right, colors::orange);
+        const auto tg = panel_tag_rect(s, w, h);
+        r.fill_rect(tg.x, tg.y, tg.w, tg.h, colors::band_bg);
+        text.draw(FontSize::xs, "高速", tg.x + tg.w / 2, text_top(FontSize::xs, tg.y + tg.h / 2), Align::center, colors::orange);
     }
 
     // row 1: countdown distance + bar
@@ -499,11 +580,17 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s
         } else {
             name_line(r3, s.next_ref, s.next_road, FontSize::sm, colors::sub);
         }
-    } else {
+    } else if(!s.next_road.empty() || !s.next_ref.empty()) {
         name_line(r2, s.next_ref, s.next_road, FontSize::md, colors::txt);
         if(!s.next_toward.empty()) {
             name_line(r3, "", s.next_toward + " 方面", FontSize::sm, colors::sub);
         }
+    } else if(!s.next_toward.empty()) {
+        name_line(r2, "", s.next_toward + " 方面", FontSize::md, colors::txt);
+        name_line(r3, "", maneuver_phrase(s), FontSize::sm, colors::sub);
+    } else {
+        // nothing named: say what to do
+        name_line(r2, "", maneuver_phrase(s), FontSize::md, colors::txt);
     }
     (void)tmax;
 

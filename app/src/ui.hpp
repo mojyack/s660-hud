@@ -20,6 +20,7 @@ struct UiState {
     bool routing     = false; // a search is running
     bool rerouting   = false; // ... because we left the route
     bool off_route   = false; // away from the route (no search yet)
+    bool rerouted    = false; // a reroute has just delivered a new route
     bool north_up    = false;
     bool paused      = false;
     double speed_mult = 1;
@@ -34,6 +35,7 @@ struct UiState {
     std::string  next_ref;      // its route number ("56", "E11")
     std::string  next_toward;   // 方面
     std::string  next_junction; // 交差点名 / JCT name
+    int          panel_box_side = 0; // top corner of the panel map for the big arrow: -1 left, +1 right, 0 = by the turn direction
 
     double remaining_m   = 0;
     double eta_clock_sec = -1; // seconds since midnight, or <0 if unknown
@@ -60,8 +62,11 @@ class Ui {
     // left-half panel rect, and the enlarged-map viewport inside it
     static auto panel_rect(int w, int h) -> SDL_FRect;
     static auto panel_map_rect(int w, int h) -> SDL_FRect;
-    // big arrow box (inside the panel map; the map keeps labels out of it)
-    static auto panel_arrow_rect(int w, int h) -> SDL_FRect;
+    // big arrow box (inside the panel map; the map keeps labels out of it).
+    // In the top corner away from the turn, so it does not hide the road taken.
+    static auto panel_arrow_rect(const UiState& s, int w, int h) -> SDL_FRect;
+    // the small "高速" tag in the other top corner of the panel map
+    static auto panel_tag_rect(const UiState& s, int w, int h) -> SDL_FRect;
 
     // screen rects covered by the chrome for this state (status strip as of
     // the last draw, info band, panel, notices): the map places no labels there

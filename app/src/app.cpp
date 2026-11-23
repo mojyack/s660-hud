@@ -50,6 +50,19 @@ auto zoom_for_speed(const double mps) -> double {
 
 // enlarge panel scale: fit the car and the point (the point sits ~88 px above
 // the bottom of the panel map), within a range per road type
+// The map's level 1 ([4,10) m/px) carries every residential street; near its
+// coarse end a city view holds ~200k vertices (Matsuyama at 9.5 m/px, against
+// 20k on level 2 at 10.5), which the Pi's GPU cannot draw in 33 ms. A target
+// inside (6.5, 10.5) goes to the nearer edge, so the view only passes through
+// that band while zooming (~1 s) and never rests in it.
+auto avoid_dense_band(const double mpp) -> double {
+    constexpr auto lo = 6.5, hi = 10.5;
+    if(mpp <= lo || mpp >= hi) {
+        return mpp;
+    }
+    return mpp < std::sqrt(lo * hi) ? lo : hi;
+}
+
 auto panel_mpp(const double dist_m, const bool highway) -> double {
     return highway ? std::clamp(dist_m / 76.0, 3.0, 13.0) : std::clamp(dist_m / 76.0, 1.3, 4.0);
 }
@@ -543,7 +556,13 @@ auto App::build_ui_state(const TrackState& track) -> UiState {
         s.approaching    = track.approaching;
         s.arrived        = track.arrived;
         s.rerouting      = track.rerouting;
-        s.off_route      = !track.on_route && !track.arrived;
+        // away from the route already before the tracker's 3 s confirmation:
+        // tell the user at once, and close the panel (its countdown would sit at 0m)
+        s.off_route      = (!track.on_route || track.off_route_m > RouteTracker::off_dist_m) && !track.arrived;
+        if(s.off_route) {
+            s.approaching = false;
+        }
+        s.rerouted = !s.rerouting && !s.off_route && real_time < rerouted_until;
         s.dist_to_next_m = track.dist_to_next_m;
         s.remaining_m    = track.remaining_m;
         s.eta_clock_sec  = eta_base_sod + clock.now() + track.eta_s;
@@ -555,11 +574,64 @@ auto App::build_ui_state(const TrackState& track) -> UiState {
             s.next_is_highway  = m.is_highway;
             s.next_road        = m.road_name;
             s.next_ref         = m.road_ref;
-            s.next_toward      = m.toward;
+            // "33 方面" under a [33] shield says nothing new
+            s.next_toward      = m.toward == m.road_ref ? std::string() : m.toward;
             s.next_junction    = junction_for(track.next_maneuver);
+            if(s.approaching) {
+                s.panel_box_side = panel_box_side(s, track.next_maneuver);
+            }
         }
     }
     return s;
+}
+
+// the enlarge panel's view of `maneuver`: centred on the point (88 px above
+// the bottom of `rect`); heading-up turns the approach (the last ~30 m before
+// the point) up
+auto App::panel_view(const size_t maneuver, const SDL_FRect rect) const -> std::optional<MapView> {
+    const auto& m = current_route.maneuvers;
+    if(maneuver >= m.size() || current_route.shape.empty() || route_cum.size() != current_route.shape.size()) {
+        return std::nullopt;
+    }
+    const auto idx      = std::min(m[maneuver].shape_index, current_route.shape.size() - 1);
+    const auto pt       = current_route.shape[idx];
+    const auto before   = geo::point_at(current_route.shape, route_cum, route_cum[idx] - 30.0);
+    const auto approach = geo::distance_m(before, pt) > 1.0 ? geo::bearing_deg(before, pt) : last_fix.heading;
+    auto       pv       = MapView{pt, north_up ? 0.0 : approach, panel_zoom.current(), north_up};
+    pv.anchor_x         = rect.x + rect.w / 2;
+    pv.anchor_y         = rect.y + rect.h - 88;
+    return pv;
+}
+
+// which top corner of the panel map the big arrow goes in (-1 left, +1
+// right, 0 = no preference): the one the route covers less. The route is
+// sampled every ~3 px from the car (or 120 px before the point) to 250 px past
+// the point, so both the approach and the way out stay visible.
+auto App::panel_box_side(const UiState& s, const size_t maneuver) const -> int {
+    const auto rect = Ui::panel_map_rect(canvas_w, canvas_h);
+    const auto pv   = panel_view(maneuver, rect);
+    if(!pv) {
+        return 0;
+    }
+    auto ls = s;
+    ls.panel_box_side = -1;
+    const auto lb = Ui::panel_arrow_rect(ls, canvas_w, canvas_h);
+    ls.panel_box_side = 1;
+    const auto rb = Ui::panel_arrow_rect(ls, canvas_w, canvas_h);
+    const auto idx  = std::min(current_route.maneuvers[maneuver].shape_index, current_route.shape.size() - 1);
+    const auto step = 3.0 * pv->zoom_mpp;
+    const auto from = std::max(std::min(along_m, route_cum[idx]), route_cum[idx] - 120.0 * pv->zoom_mpp);
+    const auto to   = std::min(route_cum.back(), route_cum[idx] + 250.0 * pv->zoom_mpp);
+    const auto in   = [](const SDL_FRect& r, const SDL_FPoint p) {
+        return p.x >= r.x - 4 && p.x <= r.x + r.w + 4 && p.y >= r.y - 4 && p.y <= r.y + r.h + 4;
+    };
+    auto nl = 0, nr = 0;
+    for(auto d = from; d <= to; d += step) {
+        const auto p = map->project(*pv, canvas_w, canvas_h, geo::point_at(current_route.shape, route_cum, d));
+        nl += in(lb, p) ? 1 : 0;
+        nr += in(rb, p) ? 1 : 0;
+    }
+    return nl == nr ? 0 : nl < nr ? -1 : 1;
 }
 
 auto App::draw_route(const MapView& view, const int w, const int h, const bool emphasis) -> void {
@@ -804,32 +876,41 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
         us.approaching = panel;
         set_label_keepout(view, ui.chrome_rects(us, canvas_w, canvas_h), 5);
     }
+    // with the panel open only the right half of the main map is visible:
+    // clip to it, so the map culls the hidden half (half the vertices)
+    const auto right_half = SDL_Rect{canvas_w / 2, 0, canvas_w - canvas_w / 2, canvas_h};
+    if(panel) {
+        renderer->clip(&right_half);
+    }
     auto map_t0 = SDL_GetTicksNS();
     map->draw(*renderer, view, canvas_w, canvas_h);
     auto map_ns = SDL_GetTicksNS() - map_t0;
+    prof_main_level  = tile_map != nullptr ? tile_map->stats().level : -1;
+    prof_main_verts  = tile_map != nullptr ? tile_map->stats().verts : 0;
+    prof_panel_level = -1;
+    prof_panel_verts = 0;
     draw_route(view, canvas_w, canvas_h, false);
     // car marker: heading-up points (nearly) up, north-up rotates the marker only (§2-5)
     draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos),
              (north_up || opts.overview) ? last_fix.heading : geo::angle_diff_deg(view.heading_deg, last_fix.heading));
+    if(panel) {
+        renderer->clip(nullptr);
+    }
 
     // enlarged view around the next maneuver point (§2-6)
     const auto draw_panel_map = [&](const SDL_FRect rect) {
-        const auto& m = current_route.maneuvers;
-        if(track.next_maneuver >= m.size() || current_route.shape.empty() || route_cum.size() != current_route.shape.size()) {
+        const auto pvo = panel_view(track.next_maneuver, rect);
+        if(!pvo) {
             return;
         }
-        const auto idx = std::min(m[track.next_maneuver].shape_index, current_route.shape.size() - 1);
-        const auto pt  = current_route.shape[idx];
-        // heading-up: the approach (the last ~30 m before the point) points up
-        const auto before   = geo::point_at(current_route.shape, route_cum, route_cum[idx] - 30.0);
-        const auto approach = geo::distance_m(before, pt) > 1.0 ? geo::bearing_deg(before, pt) : last_fix.heading;
-        auto       pv       = MapView{pt, approach, panel_zoom.current(), north_up};
-        pv.anchor_x         = rect.x + rect.w / 2;
-        pv.anchor_y         = rect.y + rect.h - 88;
-        set_label_keepout(pv, {Ui::panel_arrow_rect(canvas_w, canvas_h), SDL_FRect{rect.x + rect.w - 44, rect.y, 44, 26}}, 6);
+        const auto pv       = *pvo;
+        const auto approach = pv.heading_deg;
+        set_label_keepout(pv, {Ui::panel_arrow_rect(ui_state, canvas_w, canvas_h), Ui::panel_tag_rect(ui_state, canvas_w, canvas_h)}, 6);
         map_t0 = SDL_GetTicksNS();
         map->draw(*renderer, pv, canvas_w, canvas_h);
         map_ns += SDL_GetTicksNS() - map_t0;
+        prof_panel_level = tile_map != nullptr ? tile_map->stats().level : -1;
+        prof_panel_verts = tile_map != nullptr ? tile_map->stats().verts : 0;
         draw_route(pv, canvas_w, canvas_h, true);
         draw_maneuver_point(pv, track.next_maneuver);
         draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos),
@@ -844,6 +925,7 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
         ui.draw(*renderer, text, ui_state, canvas_w, canvas_h, draw_panel_map);
     }
     text.frame_end();
+    prof_map_ns = map_ns;
     stat_map_ns += map_ns;
     stat_map_max_ns = std::max(stat_map_max_ns, map_ns);
 }
@@ -961,6 +1043,7 @@ auto App::step(const double real_dt) -> void {
             sound.play(Se::reroute, now);
             LOG_INFO(logger, "reroute from {:.5f},{:.5f} heading {:.0f}", last_fix.pos.lat, last_fix.pos.lon, last_fix.heading);
             request_route(last_fix.pos, last_fix.heading);
+            rerouted_until = real_time + 2.5; // "new route" notice once it is in
             break;
         }
     }
@@ -970,7 +1053,7 @@ auto App::step(const double real_dt) -> void {
     }
     // enlarge panel open / close (and switching to the next maneuver while open)
     {
-        const auto open = tracker.active() && track.approaching && !track.arrived;
+        const auto open = tracker.active() && track.approaching && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m;
         if(open && (!was_approaching || track.next_maneuver != approach_maneuver)) {
             LOG_INFO(logger, "PANEL open maneuver=#{} dist={:.0f}m t={:.2f}", track.next_maneuver, track.dist_to_next_m, now);
         } else if(!open && was_approaching) {
@@ -999,7 +1082,7 @@ auto App::step(const double real_dt) -> void {
                 target = std::min(34.0, target * 1.6);
             }
         }
-        zoom.update(target, real_dt);
+        zoom.update(avoid_dense_band(target), real_dt);
     }
     view_heading.update(last_fix.heading, real_dt);
     if(tracker.active() && track.approaching && !track.arrived) {
@@ -1044,16 +1127,18 @@ auto App::update_stats(const uint64_t frame_ns) -> void {
         stat_wall0 = now;
     }
     stat_frames += 1;
+    stat_busy_ns += frame_ns;
     stat_max_ns = std::max(stat_max_ns, frame_ns);
     const auto elapsed = now - stat_wall0;
     if(elapsed >= 1'000'000'000ull) {
         const auto fps = stat_frames * 1e9 / double(elapsed);
         const auto avg = double(elapsed) / stat_frames / 1e6;
-        LOG_INFO(logger, "stats: {:.1f} fps, avg {:.2f} ms, max {:.2f} ms; map draw avg {:.2f} ms, max {:.2f} ms (sim t={:.1f})",
-                 fps, avg, stat_max_ns / 1e6, stat_map_ns / 1e6 / stat_frames, stat_map_max_ns / 1e6, clock.now());
+        LOG_INFO(logger, "stats: {:.1f} fps, avg {:.2f} ms, max {:.2f} ms; map draw avg {:.2f} ms, max {:.2f} ms; busy avg {:.2f} ms (sim t={:.1f})",
+                 fps, avg, stat_max_ns / 1e6, stat_map_ns / 1e6 / stat_frames, stat_map_max_ns / 1e6, stat_busy_ns / 1e6 / stat_frames, clock.now());
         stat_wall0      = now;
         stat_frames     = 0;
         stat_max_ns     = 0;
+        stat_busy_ns    = 0;
         stat_map_ns     = 0;
         stat_map_max_ns = 0;
     }
@@ -1062,6 +1147,15 @@ auto App::update_stats(const uint64_t frame_ns) -> void {
 auto App::run() -> int {
     if(opts.headless) {
         LOG_INFO(logger, "headless run: fps={}, max_sim_time={}s", opts.fps, opts.max_sim_time);
+        // NAV_FPS_CAP=<n>: pace the headless loop to n frames per wall second,
+        // like vsync on a display (performance measurements at real time;
+        // unthrottled, the GPU queue runs far ahead and stalls unlike on the HU)
+        auto cap_ns = uint64_t(0);
+        if(const auto* const e = std::getenv("NAV_FPS_CAP"); e != nullptr && std::atof(e) > 0) {
+            cap_ns = uint64_t(1e9 / std::atof(e));
+            LOG_INFO(logger, "headless: capped at {} fps", std::atof(e));
+        }
+        auto next_frame = SDL_GetTicksNS();
         while(running) {
             const auto t0 = SDL_GetTicksNS();
             // a search runs on the worker thread for a variable wall time;
@@ -1071,6 +1165,7 @@ auto App::run() -> int {
                 clock.advance_fixed(opts.fps);
             }
             step(1.0 / opts.fps);
+            const auto t_step = SDL_GetTicksNS();
             // no vsync here, so nothing else stops the CPU from queueing frames
             // far ahead of the GPU; the next texture upload (a new label's
             // glyphs) then waits for the whole backlog (0.5-2 s stalls seen).
@@ -1079,7 +1174,22 @@ auto App::run() -> int {
             if(auto r = SDL_Rect{0, 0, 1, 1}; auto* const s = SDL_RenderReadPixels(sdl, &r)) {
                 SDL_DestroySurface(s);
             }
-            update_stats(SDL_GetTicksNS() - t0);
+            const auto t_end = SDL_GetTicksNS();
+            update_stats(t_end - t0);
+            if(opts.stats && t_end - t0 > 33'000'000ull) {
+                LOG_INFO(logger, "SLOW frame {:.1f} ms: step {:.1f} (map cpu {:.1f}), gpu wait {:.1f}; main L{} {} verts, panel L{} {} verts; text cache {} (t={:.1f})",
+                         (t_end - t0) / 1e6, (t_step - t0) / 1e6, prof_map_ns / 1e6, (t_end - t_step) / 1e6, prof_main_level, prof_main_verts,
+                         prof_panel_level, prof_panel_verts, text.size(), clock.now());
+            }
+            if(cap_ns > 0) {
+                next_frame += cap_ns;
+                const auto now = SDL_GetTicksNS();
+                if(next_frame > now) {
+                    SDL_DelayNS(next_frame - now);
+                } else if(now - next_frame > cap_ns) {
+                    next_frame = now; // fell behind: don't try to catch up
+                }
+            }
             // cap on schedule time so a paused sim still terminates
             if(opts.max_sim_time > 0 && clock.sched() >= opts.max_sim_time) {
                 LOG_INFO(logger, "reached max_sim_time");

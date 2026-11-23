@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -126,6 +127,7 @@ class App {
     std::string   route_error;          // last failed search (shown briefly)
     double        route_error_at = -1;  // real-time seconds when it failed
     double        real_time      = 0;   // accumulated real frame time
+    double        rerouted_until = -1;  // real time until which the "new route" notice shows
     int           shot_frames    = 0;   // --shot: frames rendered since the search finished
 
     // live state
@@ -166,11 +168,18 @@ class App {
     long     stat_frames  = 0;
     uint64_t stat_map_ns     = 0; // map->draw time (main + panel) summed over the window
     uint64_t stat_map_max_ns = 0;
+    uint64_t stat_busy_ns    = 0; // frame processing time (without vsync / --fps cap waits) summed over the window
+    // last frame's breakdown, logged for frames over 33 ms (--stats)
+    uint64_t prof_map_ns = 0;
+    int      prof_main_level = -1, prof_panel_level = -1;
+    uint64_t prof_main_verts = 0, prof_panel_verts = 0;
 
     auto step(double real_dt) -> void;
     auto record_frame() -> void;
     auto draw_route(const MapView& view, int w, int h, bool emphasis) -> void;
     auto draw_maneuver_point(const MapView& view, size_t maneuver) -> void;
+    auto panel_view(size_t maneuver, SDL_FRect rect) const -> std::optional<MapView>;
+    auto panel_box_side(const UiState& s, size_t maneuver) const -> int;
     auto project_route(const MapView& view) -> void;
     auto set_label_keepout(const MapView& view, std::vector<SDL_FRect> mask, float route_hw) -> void;
     auto junction_for(size_t maneuver) -> const std::string&;
