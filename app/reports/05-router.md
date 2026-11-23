@@ -7,18 +7,18 @@
 | ファイル | 役割 |
 |---|---|
 | `data/valhalla/` | 四国のルーティングタイル（`tiles/`、`tiles.tar` 152 MiB、`valhalla.json`、`build-tiles-time.log`） |
-| `src/valhalla_router.hpp/.cpp` | **新規** `ValhallaRouter : Router`。`tyr::actor_t` を初回の `solve()` で作り、使い回す。応答は JSON ではなく **`valhalla::Api`（protobuf）から直接読む**（`actor.route(json, nullptr, &api)`）。JSON 形式には交差点名（`sign.junction_names`）が出ないため、また区間ごとの速度を `trace_attributes` なしで取るため（`api.trip()` の edge 属性） |
-| `src/nav_types.hpp` | `Maneuver`・`Route`・`RouteRequest` に項目を追加（既存の項目はそのまま。§5） |
+| `src/valhalla-router.hpp/.cpp` | **新規** `ValhallaRouter : Router`。`tyr::actor_t` を初回の `solve()` で作り、使い回す。応答は JSON ではなく **`valhalla::Api`（protobuf）から直接読む**（`actor.route(json, nullptr, &api)`）。JSON 形式には交差点名（`sign.junction_names`）が出ないため、また区間ごとの速度を `trace_attributes` なしで取るため（`api.trip()` の edge 属性） |
+| `src/nav-types.hpp` | `Maneuver`・`Route`・`RouteRequest` に項目を追加（既存の項目はそのまま。§5） |
 | `src/router.hpp/.cpp` | `RouterService::request()` に `heading`（省略可）を追加。`StubRouter` も `id`・`speed_mps` を埋める |
 | `src/app.cpp/.hpp` | `<data>/valhalla/valhalla.json` があれば `ValhallaRouter`、無ければ WARN を出して `StubRouter`。プリセットの既定の探索条件、`--cond`。再探索（キー 1/2/3、走行中）とリルートで現在の進行方向を渡す。探索の失敗は、前の経路を保ったまま「経路が見つかりません」を 6 秒表示。`--overview`・`--overview-box`・`--shot`（§2-4） |
 | `src/args.hpp` | `--cond LIST`、`--overview`、`--overview-box lat1,lon1,lat2,lon2`、`--shot PATH` |
 | `src/presets.hpp` | 4 つのデモルートの座標（OSM の地物）と既定の探索条件 |
-| `src/dummy_gnss.hpp` | **最小限の変更**: `set_route(shape, speed_mps)` で区間ごとの速度を受け取り、その速度で走る（以前は 50km/h 一定。toll の 154km が 7200 秒に収まらないため）。カーブ手前の減速などは未対応のまま |
-| `meson.build` | `buildtype=debugoptimized` を既定に（マスターの指示）。libvalhalla の依存（pkg-config で見つからなければ `third_party/prefix` から直接）と `src/valhalla_router.cpp` |
-| `valhalla/default_speeds_japan.json` | **新規**。maxspeed タグの無い道路の既定速度（日本向け。§3-1） |
+| `src/dummy-gnss.hpp` | **最小限の変更**: `set_route(shape, speed_mps)` で区間ごとの速度を受け取り、その速度で走る（以前は 50km/h 一定。toll の 154km が 7200 秒に収まらないため）。カーブ手前の減速などは未対応のまま |
+| `meson.build` | `buildtype=debugoptimized` を既定に（マスターの指示）。libvalhalla の依存（pkg-config で見つからなければ `third_party/prefix` から直接）と `src/valhalla-router.cpp` |
+| `valhalla/default-speeds-japan.json` | **新規**。maxspeed タグの無い道路の既定速度（日本向け。§3-1） |
 | `valhalla/patches/0004-speed-assigner-keep-tagged-speeds.patch` | **新規**。既定速度の設定ファイルが maxspeed タグの速度まで上書きしないようにする（3 行） |
 | `valhalla/valhalla.json.in`、`valhalla/build-tiles.sh` | `mjolnir.default_speeds_config` を追加（環境変数 `DEFAULT_SPEEDS` で差し替え可） |
-| `tools/routecmp/` | **新規** 比較ツール（独立した meson プロジェクト。アプリと同じ `src/valhalla_router.cpp` を使う） |
+| `tools/routecmp/` | **新規** 比較ツール（独立した meson プロジェクト。アプリと同じ `src/valhalla-router.cpp` を使う） |
 | `reports/05-router/` | 条件ごとのスクリーンショット（11 枚 + 失敗表示）、`compare.txt`（全プリセット × 7 条件の表）、`<preset>.geojson`（全条件の経路） |
 
 ## 2. 検証結果
@@ -134,7 +134,7 @@ bb=$(awk '/^### toll/{f=1} f&&/^bbox/{print $2; exit}' reports/05-router/compare
 - ASan ビルドでの確認はしていない（タスクの範囲外。libvalhalla は計装なしの静的ライブラリ）。
 
 ## 4. マスターに判断してほしいこと
-1. **Valhalla の既定速度の変更（担当範囲の `nav/valhalla/` 内で、パッチ 0004 を追加）**。Valhalla の組み込みの既定速度は米国向けで、タグの無い山間部の国道 33 号（trunk、rural）が 90 km/h になっていた。そのため松山 → 高知では、国道 33 号（120 km、97 分と推定）が高速（154 km、115 分）より速いと判断され、**有料可でも高速を使わなかった**（有料可・不可で経路がほぼ同じ）。日本の法定速度（一般道 60 km/h）に合わせた既定速度表 `valhalla/default_speeds_japan.json`（rural: motorway 90、trunk 55、primary 50、secondary 45、tertiary 40 …、urban はさらに低い）を `mjolnir.default_speeds_config` に与えた。ただし upstream では設定ファイルがあると maxspeed タグの速度まで上書きされるので、タグがあればタグを優先するパッチ 0004 を足した（`speed_assigner.h` の 3 行。差分ビルド約 1 分）。結果、松山 → 高知は有料可で高速（2:02）、有料回避で国道 33 号（2:20）になり、実際の所要時間の感覚に近い。値は暫定なので、気になれば調整してほしい（タイルの作り直しは 1 分 38 秒）。`DECISIONS.md` への記録をお願いしたい（担当範囲外なので書いていない）。
+1. **Valhalla の既定速度の変更（担当範囲の `nav/valhalla/` 内で、パッチ 0004 を追加）**。Valhalla の組み込みの既定速度は米国向けで、タグの無い山間部の国道 33 号（trunk、rural）が 90 km/h になっていた。そのため松山 → 高知では、国道 33 号（120 km、97 分と推定）が高速（154 km、115 分）より速いと判断され、**有料可でも高速を使わなかった**（有料可・不可で経路がほぼ同じ）。日本の法定速度（一般道 60 km/h）に合わせた既定速度表 `valhalla/default-speeds-japan.json`（rural: motorway 90、trunk 55、primary 50、secondary 45、tertiary 40 …、urban はさらに低い）を `mjolnir.default_speeds_config` に与えた。ただし upstream では設定ファイルがあると maxspeed タグの速度まで上書きされるので、タグがあればタグを優先するパッチ 0004 を足した（`speed_assigner.h` の 3 行。差分ビルド約 1 分）。結果、松山 → 高知は有料可で高速（2:02）、有料回避で国道 33 号（2:20）になり、実際の所要時間の感覚に近い。値は暫定なので、気になれば調整してほしい（タイルの作り直しは 1 分 38 秒）。`DECISIONS.md` への記録をお願いしたい（担当範囲外なので書いていない）。
 2. `DummyGnss` に区間ごとの速度を渡す最小限の変更をした（§1）。次の DummyGnss のタスクで作り直すときは `Route::speed_mps` をそのまま使えばよい。
 3. `wide` プリセットは松山市内（三津駅 → 余戸駅）にした。03 の仮の座標は高松だった。
 4. 「winding + wide」の両方オンで高速に戻る挙動（§2-D）をこのままにするか。
@@ -160,7 +160,7 @@ CONCURRENCY=2 sh valhalla/build-tiles.sh data/shikoku.osm.pbf data/valhalla
 ### リクエスト（`ValhallaRouter::build_request()`）
 `costing: auto`、`language: ja-JP`、`units: kilometers`。有料回避 → `exclude_tolls: true`、ワインディング → `winding_factor: 1, disable_hierarchy_pruning: true`、広い道 → `wide_factor: 1`。`RouteRequest::heading` があれば出発地に `heading`・`heading_tolerance: 45`。App は、リルートでは常に、キー 1/2/3 では走行中（速度 > 1 m/s かつ経路あり）のときに進行方向を渡す。
 
-### `Route` の中身（`src/nav_types.hpp`）
+### `Route` の中身（`src/nav-types.hpp`）
 - `shape`: WGS84 のポリライン（polyline6 をデコード）。toll で約 2500 点、winding で約 3900 点。
 - `maneuvers`: 先頭は必ず `ManeuverType::start`、最後は必ず `destination`（`shape_index` は最後の点）。
   - `type`・`dir`: Valhalla の種類から変換。`kContinue`/`kBecomes` → `turn` + `straight`。ramp/exit → `exit`（左右は `slight_*`）。stay → `fork`。merge → `merge`。roundabout → `roundabout`（向きは `turn_degree`）。U ターン → `turn` + `uturn`。
@@ -174,5 +174,5 @@ CONCURRENCY=2 sh valhalla/build-tiles.sh data/shikoku.osm.pbf data/valhalla
 - `error`: 空でなければ失敗（`shape` は空）。App は前の経路を保ったまま、画面に「経路が見つかりません」を出す。
 
 ### その他
-- `valhalla/midgard/logging.h` は自前の `LOG_*` マクロを定義する。cutil の `log.hpp` と一緒に include するときは、`valhalla_router.cpp` のように `#undef` してから `log.hpp` を include すること。valhalla のヘッダは `-Wpedantic` で警告が出るので `#pragma GCC diagnostic` で囲んでいる。
+- `valhalla/midgard/logging.h` は自前の `LOG_*` マクロを定義する。cutil の `log.hpp` と一緒に include するときは、`valhalla-router.cpp` のように `#undef` してから `log.hpp` を include すること。valhalla のヘッダは `-Wpedantic` で警告が出るので `#pragma GCC diagnostic` で囲んでいる。
 - `actor_t` はスレッドセーフでないので、`ValhallaRouter` は `RouterService` のワーカースレッドだけで使う。探索中の中断（`interrupt`）は使っていない（最長でも 0.3 s 程度のため）。

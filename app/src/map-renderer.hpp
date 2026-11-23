@@ -32,8 +32,7 @@ struct MapView {
     }
 };
 
-class MapRenderer {
-  public:
+struct MapRenderer {
     // draw the map covering the (0,0,w,h) logical rect (the caller may set a
     // clip rect to confine it, e.g. the enlarge panel). Use view.anchor(w, h)
     // as the screen position of view.center.
@@ -60,8 +59,7 @@ class MapRenderer {
 // Skeleton stand-in for the real tile renderer: dark navy gradient plus a
 // world-fixed grid (every ~40px, snapped to a round ground distance) projected
 // with project(), so it scrolls/rotates exactly like the route overlay.
-class PlaceholderMap final : public MapRenderer {
-  public:
+struct PlaceholderMap final : MapRenderer {
     auto draw(const Renderer& r, const MapView& view, const int w, const int h) -> void override {
         r.vgrad(0, 0, float(w), float(h), colors::bg0, colors::bg1);
 

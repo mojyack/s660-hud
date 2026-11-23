@@ -12,7 +12,7 @@ CONFIG="$1"
 FROM="$2"
 TO="$3"
 EXTRA="${4:-}"
-BIN=$(cd "$(dirname "$0")" && pwd)/build/nav_route_test
+BIN=$(cd "$(dirname "$0")" && pwd)/build/nav-route-test
 
 from_lat=${FROM%,*}; from_lon=${FROM#*,}
 to_lat=${TO%,*}; to_lon=${TO#*,}

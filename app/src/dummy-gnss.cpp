@@ -1,4 +1,4 @@
-#include "dummy_gnss.hpp"
+#include "dummy-gnss.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 namespace {
 // default target speed per Valhalla road class when the route has no speeds
 // (km/h; 0 motorway .. 7 service/other)
-constexpr float class_kmh[] = {80, 60, 50, 50, 40, 30, 30, 20};
+constexpr float class_kmh[]  = {80, 60, 50, 50, 40, 30, 30, 20};
 constexpr auto  fallback_kmh = 40.f;
 
 auto default_speed(const std::vector<uint8_t>& road_class, const size_t i) -> float {
@@ -149,9 +149,9 @@ auto DummyGnss::target_speed_at(const double s) const -> double {
         return prof[k];
     }
     // interpolate v^2 (constant deceleration is linear in v^2 over distance)
-    const auto f  = x - double(k);
-    const auto a  = double(prof[k]) * prof[k];
-    const auto b  = double(prof[k + 1]) * prof[k + 1];
+    const auto f = x - double(k);
+    const auto a = double(prof[k]) * prof[k];
+    const auto b = double(prof[k + 1]) * prof[k + 1];
     return std::sqrt(std::max(0.0, a + (b - a) * f));
 }
 
@@ -337,9 +337,9 @@ auto plan_detour(Router& router, const Route& route, const double along_now, con
     const auto lead   = s_m - from_s; // detour arc length up to the maneuver point
     // a ramp / fork / slight turn separates from the main road gradually
     // (hundreds of meters at a motorway exit), a real turn right away
-    const auto& mm      = route.maneuvers[mi];
-    const auto  gradual = mm.type == ManeuverType::exit || mm.type == ManeuverType::fork || mm.type == ManeuverType::merge ||
-                         mm.dir == TurnDir::slight_left || mm.dir == TurnDir::slight_right;
+    const auto& mm        = route.maneuvers[mi];
+    const auto  gradual   = mm.type == ManeuverType::exit || mm.type == ManeuverType::fork || mm.type == ManeuverType::merge ||
+                            mm.dir == TurnDir::slight_left || mm.dir == TurnDir::slight_right;
     const auto  max_after = gradual ? 700.0 : 150.0;
 
     struct Cand {
@@ -381,15 +381,15 @@ auto plan_detour(Router& router, const Route& route, const double along_now, con
             LOG_DEBUG(logger, "detour {}: rejected (diverges at {:.0f} m, lead {:.0f} m, length {:.0f} m)", c.how, diverge, lead, dcum.back());
             continue;
         }
-        auto plan                 = DetourPlan{};
-        plan.detour.from_along    = from_s;
-        plan.detour.shape         = std::move(r.shape);
-        plan.detour.speed_mps     = std::move(r.speed_mps);
-        plan.detour.road_class    = std::move(r.road_class);
-        plan.detour.maneuvers     = std::move(r.maneuvers);
-        plan.maneuver             = mi;
-        plan.how                  = c.how;
-        plan.dist_ahead_m         = s_m - along_now;
+        auto plan              = DetourPlan{};
+        plan.detour.from_along = from_s;
+        plan.detour.shape      = std::move(r.shape);
+        plan.detour.speed_mps  = std::move(r.speed_mps);
+        plan.detour.road_class = std::move(r.road_class);
+        plan.detour.maneuvers  = std::move(r.maneuvers);
+        plan.maneuver          = mi;
+        plan.how               = c.how;
+        plan.dist_ahead_m      = s_m - along_now;
         return plan;
     }
 

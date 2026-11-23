@@ -13,8 +13,8 @@
 | `scripts/build-osmium.sh` | osmium-tool v1.19.1 を clone して cmake/ninja でビルドする（`-j2`）。`build/src/osmium` があれば何もしない。バイナリは `third_party/osmium-tool/build/osmium` |
 | `scripts/extract-region.sh` | `extract-region.sh <input.pbf> <region> [output.pbf]`。`scripts/regions/<region>.{geojson,poly}` で `osmium extract --strategy smart --set-bounds` を実行する。一時ファイルに書いてから `mv` する。出力が入力・領域ファイルより新しければスキップ（`FORCE=1` で作り直す）。`japan` を指定すると切り出さず、入力へのシンボリックリンク `data/japan.osm.pbf` を作る。環境変数は `STRATEGY` と `SMART_TAGS` |
 | `scripts/regions/shikoku.geojson` | 四国のポリゴン（24 頂点、手で描いた）。豊予海峡・伊予灘・安芸灘・備讃瀬戸・播磨灘・鳴門海峡・紀伊水道・日向灘の中を通す |
-| `scripts/find-pois.sh` | `tags-filter`（駅・役場・温泉・道の駅・IC・信号・橋など）→ `export`（点・線・面）→ `pick_pois.py`。出力は `data/pois.geojson` と、デモ地点の候補の標準出力 |
-| `scripts/pick_pois.py` | デモ地点を地域別に選ぶ（標準ライブラリだけ、`python3 -I` で実行）。線・面は頂点の平均を代表点にする |
+| `scripts/find-pois.sh` | `tags-filter`（駅・役場・温泉・道の駅・IC・信号・橋など）→ `export`（点・線・面）→ `pick-pois.py`。出力は `data/pois.geojson` と、デモ地点の候補の標準出力 |
+| `scripts/pick-pois.py` | デモ地点を地域別に選ぶ（標準ライブラリだけ、`python3 -I` で実行）。線・面は頂点の平均を代表点にする |
 | `scripts/README.md` | パイプラインの手順。[1] ダウンロード [2] 切り出し（+ POI）[3] Valhalla [4] 地図タイルの章立て。[3] と [4] は後続のタスクが追記する |
 
 ### ポリゴンに含めたもの・含めないもの

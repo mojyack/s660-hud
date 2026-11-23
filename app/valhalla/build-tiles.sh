@@ -15,7 +15,7 @@
 # package. Without them:
 #   - driving side: with "use_admin_db": true and no admin db, every node ends up
 #     drive_on_right = false, i.e. LEFT-hand traffic, which is what Japan needs
-#     (checked with test/edge_stats). Do NOT set use_admin_db to false: then the
+#     (checked with test/edge-stats). Do NOT set use_admin_db to false: then the
 #     per-way default (drive_on_right = true) is used.
 #   - no country/state names or per-country access overrides on edges, no
 #     border-crossing penalties (irrelevant inside Japan).
@@ -45,7 +45,7 @@ CONCURRENCY="${CONCURRENCY:-2}"
 # default speeds for roads without a maxspeed tag (Japan; task 05). Valhalla's
 # built-in defaults are US-like (rural trunk 90 km/h), which made mountain
 # national roads look faster than the expressways.
-DEFAULT_SPEEDS="${DEFAULT_SPEEDS:-$SCRIPT_DIR/default_speeds_japan.json}"
+DEFAULT_SPEEDS="${DEFAULT_SPEEDS:-$SCRIPT_DIR/default-speeds-japan.json}"
 
 mkdir -p "$OUTDIR"
 OUTDIR=$(cd "$OUTDIR" && pwd)

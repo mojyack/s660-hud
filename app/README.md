@@ -26,7 +26,7 @@ nav/
     main.cpp, args.hpp       入口・起動オプション
     app.*                    メインループ、キー操作、スクリプト、録画、縮尺・向き、ログ
     ui.*                     情報帯、拡大パネル、矢印アイコン、路線番号の盾、通知
-    map/                     地図タイル（format.hpp, FORMAT.md, tile_reader.hpp, renderer.*, projection.hpp）
+    map/                     地図タイル（format.hpp, FORMAT.md, tile-reader.hpp, renderer.*, projection.hpp）
     render/                  描画の部品（太線・三角形・GeomBatch、TextCache = SDL3_ttf）
     valhalla_router.*        Router の Valhalla 実装（libvalhalla を静的リンク）
     router.*                 Router インターフェース、ワーカースレッド（RouterService）、StubRouter
@@ -38,9 +38,9 @@ nav/
     maptile/             OSM → .nmap の変換ツール（libosmium + GDAL、独立した meson プロジェクト）
     mapview/             .nmap を 1 枚の PNG に描く確認ツール（--bench で描画時間）
     routecmp/            同じ 2 点を探索条件ごとに比べる表を出すツール
-    verify/              β1 の総合検証で使ったスクリプト（run.sh, check_log.py）
+    verify/              β1 の総合検証で使ったスクリプト（run.sh, check-log.py）
   valhalla/            Valhalla のフォーク: UPSTREAM_COMMIT、patches/、build.sh、build-tiles.sh、
-                       valhalla.json.in、default_speeds_japan.json、test/
+                       valhalla.json.in、default-speeds-japan.json、test/
   scripts/             データ生成（README.md に手順）: build-osmium.sh, extract-region.sh,
                        build-maptiles.sh, find-pois.sh, regions/
   data/                生成物（git に入れない）: src/japan-latest.osm.pbf, shikoku.osm.pbf,
@@ -55,7 +55,7 @@ nav/
 ### 1. 依存パッケージ（Arch Linux ARM）
 ```sh
 doas pacman -S --needed meson ninja cmake boost protobuf lz4 curl sqlite libspatialite geos luajit \
-    gdal rapidjson libosmium protozero sdl3 sdl3_ttf freetype2 noto-fonts-cjk ffmpeg python time
+    gdal rapidjson libosmium protozero sdl3 sdl3_ttf freetype2 noto-fonts-cjk ffmpeg python time clang
 ```
 `osmium-tool` は pacman に無いので `scripts/build-osmium.sh` でソースからビルドする（データ生成にだけ使う）。
 
@@ -69,7 +69,7 @@ cd nav
 ```sh
 ./valhalla/build.sh                # 約 32 分（-j2）、コンパイラ 1 プロセス最大 1.5GB
 ```
-- upstream の commit を `valhalla/UPSTREAM_COMMIT` に固定し、`valhalla/patches/*.patch`（4 本）を当てて `third_party/valhalla` でビルド、`third_party/prefix` にインストールする（静的ライブラリ `libvalhalla.a`、`valhalla_build_tiles` など）。
+- upstream の commit を `valhalla/upstream-commit` に固定し、`valhalla/patches/*.patch`（4 本）を当てて `third_party/valhalla` でビルド、`third_party/prefix` にインストールする（静的ライブラリ `libvalhalla.a`、`valhalla_build_tiles` など）。
   - 0001: spatialite の CLI が無くても cmake を通す / 0002: AutoCost に `winding_factor`・`wide_factor` を追加 / 0003: .pc に libgeotiff / 0004: maxspeed タグの速度を既定速度表で上書きしない
 - 何度実行しても同じ結果（適用済みのパッチ・ビルド済みならスキップ）。`JOBS`・`BUILD_TYPE` を環境変数で変えられる。メモリ不足に注意（`-j3` まで）。
 
@@ -85,6 +85,13 @@ libvalhalla は `third_party/prefix` から自動で見つける。既定の bui
 ```sh
 meson setup tools/routecmp/build tools/routecmp && ninja -C tools/routecmp/build
 meson setup tools/mapview/build tools/mapview && ninja -C tools/mapview/build
+```
+
+### 5. コードの書き方
+- swaybarpp と同じ書き方。`class` ではなく `struct`（アクセス指定子なし）、メンバを返す・代入するだけの getter/setter は作らない。ファイル名はハイフン区切り。
+- コミット前に `.clang-format` で整形する（vendor・submodule は除く）:
+```sh
+git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs clang-format -i
 ```
 
 ## データの生成
@@ -103,7 +110,7 @@ meson setup tools/mapview/build tools/mapview && ninja -C tools/mapview/build
 - `sh scripts/extract-region.sh data/src/japan-latest.osm.pbf japan` で `data/japan.osm.pbf`（入力へのリンク）を作り、3・4 をその PBF で実行する。
 - Valhalla のタイル生成はおよそ 20 倍の時間とメモリになる見込み（`CONCURRENCY` を下げる。8GB + swap で足りるかは未確認）。
 - 地図タイルの変換ツールは全地物をメモリに持つ。ノード位置は `INDEX=sparse_file_array,data/map/nodes.idx` でディスクに逃がせるが、地物そのもので数 GB になる見込み。収まらなければ、レベルごとにディスクへ書き出す作りへ変える必要がある。
-- `default_speeds_japan.json` は日本向けなのでそのまま使える。admin DB は作っていない（左側通行は正しく入る。`valhalla/build-tiles.sh` の冒頭を参照）。
+- `default-speeds-japan.json` は日本向けなのでそのまま使える。admin DB は作っていない（左側通行は正しく入る。`valhalla/build-tiles.sh` の冒頭を参照）。
 - アプリは `map/shikoku.nmap` が無ければ `map/*.nmap` の最初の 1 つを開く（`NAV_MAP` で指定してもよい）。
 
 ## 実行
@@ -197,7 +204,7 @@ NAV_FPS_CAP=30 ./build/s660-nav --headless --preset city --max-sim-time 9000 --s
   ```
 - ログ（INFO は stdout、WARN/ERROR は stderr。色を消すには `sed 's/\x1b\[[0-9;]*m//g'`）:
   `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
-- `python3 -I tools/verify/check_log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`reports/06-drive/guide_table.py LOG` は maneuver ごとの表を出す。
+- `python3 -I tools/verify/check-log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`reports/06-drive/guide-table.py LOG` は maneuver ごとの表を出す。
 - PNG を 2×2 に並べる: `ffmpeg -i a.png -i b.png -i c.png -i d.png -filter_complex "[0][1][2][3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0" out.png`
 
 ## 既知の問題

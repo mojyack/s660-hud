@@ -12,7 +12,7 @@
 | `src/map/format.hpp` | `.nmap` 形式の定義（固定長・リトルエンディアン・オフセット参照）。変換ツールとアプリの両方で使う |
 | `src/map/FORMAT.md` | 形式の仕様書（**今回新しく書いた**） |
 | `src/map/projection.hpp` | 球面 Web メルカトル（R=6378137）。`to_merc`/`to_latlon`/`merc_scale`、`ViewTransform`（中心・地上 m/px・回転・アンカー → スクリーン。`project`/`unproject`）、`visible_rect`。SDL に依存しない |
-| `src/map/tile_reader.hpp` | `nmap::TileReader`: mmap、ヘッダ・インデックスの検査（壊れた・途中で切れたファイルを拒否）、`pick_level(mpp)`、`tile(level,col,row)`、`str(ref)` |
+| `src/map/tile-reader.hpp` | `nmap::TileReader`: mmap、ヘッダ・インデックスの検査（壊れた・途中で切れたファイルを拒否）、`pick_level(mpp)`、`tile(level,col,row)`、`str(ref)` |
 | `src/map/renderer.hpp/.cpp` | `TileMap : MapRenderer`。水域の三角形、太線の三角形分割（丸い結合部・端、casing）、橋・トンネル、正立ラベルと衝突判定、道路番号の盾。`SDL_RenderGeometry` のみ |
 | `tools/maptile/` | 変換ツール（独立した meson プロジェクト。libosmium + GDAL + earcut を同梱 `vendor/mapbox/earcut.hpp`）。`collector.hpp`（OSM の読み込み・タグの選別）、`tiler.hpp`（レベルごとの簡略化・タイル分割・量子化）、`geometry.hpp`（DP・クリップ）、`water.hpp`（海のポリゴンの読み込み） |
 | `tools/mapview/` | 確認用: 中心・縮尺・回転を指定して 480×272 の PNG を書き出す。`--bench N` で描画時間を測る |
@@ -111,7 +111,7 @@ FORCE=1 sh scripts/build-maptiles.sh               # 強制的に作り直す
   map->stats();                         // 直前の draw のレベル・タイル数・頂点数・時間
   map->set_new_label_budget(n);         // 1 フレームで新しく文字を作るラベルの上限（既定 6。描画の引っかかり防止）
   ```
-- `MapView`（`src/map_renderer.hpp`）: `center`（中心の緯度経度）、`heading_deg`（北=0、時計回り）、`zoom_mpp`（中心での**地上の** m/px。メルカトルの 1/cosφ は内部で補正）、`north_up`、`anchor_x/anchor_y`（中心を置く画面座標。負なら既定: 横は中央、縦はノースアップで中央・ヘッディングアップで 0.62）。`TileMap` は必ず `view.anchor(w,h)` を中心に使う。
+- `MapView`（`src/map-renderer.hpp`）: `center`（中心の緯度経度）、`heading_deg`（北=0、時計回り）、`zoom_mpp`（中心での**地上の** m/px。メルカトルの 1/cosφ は内部で補正）、`north_up`、`anchor_x/anchor_y`（中心を置く画面座標。負なら既定: 横は中央、縦はノースアップで中央・ヘッディングアップで 0.62）。`TileMap` は必ず `view.anchor(w,h)` を中心に使う。
 - 縮尺からレベルを自動で選ぶ（0–4 / 4–10 / 10–30 / 30–120 / 120– m/px）。連続値で渡してよい。道路の太さも m/px から連続的に決まる（最小 3 px、線は 2 px 以上、文字は 12 px 以上）。
 - ラベルは毎フレーム、優先度（rank）の順に正立の矩形で衝突判定して置く。文字の大きさはキャッシュするので、フレームごとの確保はほぼ無い（作業用の vector は使い回す）。
 - 配色は `src/map/renderer.cpp` の先頭（陸 `{11,18,31}`、海 `{22,46,82}`、道路は種別ごとの `road_styles`）。経路の色（水色）より控えめにしてある。

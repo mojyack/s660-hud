@@ -8,7 +8,7 @@
 
 // ---- position (output of PositionSource) ----
 struct Fix {
-    double time     = 0;   // simulation time (seconds) the fix is valid at
+    double time = 0;       // simulation time (seconds) the fix is valid at
     LatLon pos;            // WGS84 lat/lon degrees
     double heading  = 0;   // degrees, north=0, clockwise
     double speed    = 0;   // m/s
@@ -31,11 +31,11 @@ struct SearchOptions {
 // ---- maneuvers (output of Router) ----
 enum class ManeuverType {
     start,
-    turn,     // generic turn
+    turn, // generic turn
     merge,
     fork,
     roundabout,
-    exit,     // highway exit / ramp
+    exit, // highway exit / ramp
     destination,
 };
 
@@ -52,21 +52,21 @@ enum class TurnDir {
 };
 
 struct Maneuver {
-    ManeuverType type       = ManeuverType::turn;
-    TurnDir      dir        = TurnDir::none;
-    size_t       shape_index = 0;  // index into Route::shape where it happens
-    double       length_m    = 0;  // length of the leg leading up to it
-    std::string  road_name;        // name of the road being entered
-    std::string  toward;           // 方面 (direction/destination sign text)
+    ManeuverType type        = ManeuverType::turn;
+    TurnDir      dir         = TurnDir::none;
+    size_t       shape_index = 0; // index into Route::shape where it happens
+    double       length_m    = 0; // length of the leg leading up to it
+    std::string  road_name;       // name of the road being entered
+    std::string  toward;          // 方面 (direction/destination sign text)
     bool         is_highway = false;
     // --- added by task 05 (ValhallaRouter) ---
-    std::string  road_ref;         // route number of the road entered ("33", "E11"), if any
-    std::string  junction;         // 交差点名 (sign junction name), if any
-    std::string  instruction;      // Valhalla's Japanese instruction text (ja-JP)
-    double       after_m    = 0;   // length from this maneuver to the next one
-    double       after_s    = 0;   // travel time from this maneuver to the next one
-    bool         toll       = false; // the stretch after this maneuver has toll portions
-    int          turn_degree = 0;  // Valhalla turn degree (0..359, clockwise)
+    std::string road_ref;            // route number of the road entered ("33", "E11"), if any
+    std::string junction;            // 交差点名 (sign junction name), if any
+    std::string instruction;         // Valhalla's Japanese instruction text (ja-JP)
+    double      after_m     = 0;     // length from this maneuver to the next one
+    double      after_s     = 0;     // travel time from this maneuver to the next one
+    bool        toll        = false; // the stretch after this maneuver has toll portions
+    int         turn_degree = 0;     // Valhalla turn degree (0..359, clockwise)
 };
 
 // --- added by task 06 ---
@@ -130,22 +130,22 @@ inline auto turn_dir_name(const TurnDir d) -> const char* {
 
 // ---- route (output of Router) ----
 struct Route {
-    std::vector<LatLon>   shape;      // polyline, WGS84
-    std::vector<Maneuver> maneuvers;  // in order along the shape
-    double                length_m = 0;
+    std::vector<LatLon>   shape;     // polyline, WGS84
+    std::vector<Maneuver> maneuvers; // in order along the shape
+    double                length_m   = 0;
     double                duration_s = 0; // estimated travel time
     SearchOptions         options;        // the options this route was built with
     // --- added by task 05 (ValhallaRouter) ---
-    std::vector<float>    speed_mps;  // per shape point: target speed (m/s) of the stretch
-                                      // starting at that point (speed limit, else Valhalla's estimate)
-    std::vector<uint8_t>  road_class; // per shape point: Valhalla RoadClass (0 motorway .. 7 service_other)
-    double                toll_m    = 0; // length on toll roads
-    double                highway_m = 0; // length on motorways
-    bool                  has_toll  = false;
-    double                cost      = 0;  // Valhalla cost (for comparisons)
-    double                solve_s   = 0;  // wall time spent searching
-    uint64_t              id        = 0;  // request id this route answers
-    std::string           error;          // non-empty: the search failed (shape is empty)
+    std::vector<float>   speed_mps;     // per shape point: target speed (m/s) of the stretch
+                                        // starting at that point (speed limit, else Valhalla's estimate)
+    std::vector<uint8_t> road_class;    // per shape point: Valhalla RoadClass (0 motorway .. 7 service_other)
+    double               toll_m    = 0; // length on toll roads
+    double               highway_m = 0; // length on motorways
+    bool                 has_toll  = false;
+    double               cost      = 0; // Valhalla cost (for comparisons)
+    double               solve_s   = 0; // wall time spent searching
+    uint64_t             id        = 0; // request id this route answers
+    std::string          error;         // non-empty: the search failed (shape is empty)
 
     auto empty() const -> bool {
         return shape.size() < 2;
@@ -153,11 +153,11 @@ struct Route {
 };
 
 struct RouteRequest {
-    LatLon        from;
-    LatLon        to;
-    SearchOptions options;
+    LatLon                from;
+    LatLon                to;
+    SearchOptions         options;
     std::optional<double> heading; // current heading (deg) at `from`, for reroutes: avoids U-turns
-    uint64_t      id = 0; // request id, echoed back so stale results can be dropped
+    uint64_t              id = 0;  // request id, echoed back so stale results can be dropped
 };
 
 // ---- guidance (output of RouteTracker) ----
@@ -171,10 +171,10 @@ enum class GuidanceKind {
 
 struct GuidanceEvent {
     GuidanceKind kind;
-    double       time;             // sim time it fired
-    size_t       maneuver_index;   // which maneuver it refers to (if applicable)
-    double       dist_m = 0;       // distance along the route to that maneuver when it fired
-                                   // (arrive: straight-line distance to the destination)
+    double       time;           // sim time it fired
+    size_t       maneuver_index; // which maneuver it refers to (if applicable)
+    double       dist_m = 0;     // distance along the route to that maneuver when it fired
+                                 // (arrive: straight-line distance to the destination)
 };
 
 inline auto guidance_kind_name(const GuidanceKind k) -> const char* {
@@ -195,16 +195,16 @@ inline auto guidance_kind_name(const GuidanceKind k) -> const char* {
 
 // snapshot of where we are relative to the route (output of RouteTracker)
 struct TrackState {
-    bool   on_route        = true;
-    LatLon snapped;                 // position snapped onto the route
-    double along_m         = 0;     // distance travelled along the route
-    double remaining_m     = 0;     // distance to destination
-    double eta_s           = 0;     // estimated time to destination (sim seconds from now)
-    size_t next_maneuver   = 0;     // index of the upcoming maneuver
-    double dist_to_next_m  = 0;     // distance to the next maneuver
-    bool   approaching     = false; // within the enlarge threshold (§2-6)
-    bool   arrived         = false;
+    bool   on_route = true;
+    LatLon snapped;                // position snapped onto the route
+    double along_m        = 0;     // distance travelled along the route
+    double remaining_m    = 0;     // distance to destination
+    double eta_s          = 0;     // estimated time to destination (sim seconds from now)
+    size_t next_maneuver  = 0;     // index of the upcoming maneuver
+    double dist_to_next_m = 0;     // distance to the next maneuver
+    bool   approaching    = false; // within the enlarge threshold (§2-6)
+    bool   arrived        = false;
     // --- added by task 06 ---
-    double off_route_m     = 0;     // distance from the snapped point (m)
-    bool   rerouting       = false; // a reroute was requested and no new route arrived yet
+    double off_route_m = 0;     // distance from the snapped point (m)
+    bool   rerouting   = false; // a reroute was requested and no new route arrived yet
 };

@@ -21,7 +21,7 @@ auto tone(std::vector<float>& buf, const int rate, const double at, const double
     }
     for(auto i = size_t(0); i < n; i += 1) {
         const auto t   = double(i) / rate;
-        const auto atk = std::min(1.0, t / 0.005);                 // 5 ms attack
+        const auto atk = std::min(1.0, t / 0.005);                        // 5 ms attack
         const auto rel = std::min(1.0, double(n - 1 - i) / rate / 0.015); // 15 ms release, ends at 0 (no click)
         const auto env = atk * rel * std::exp(-decay * t);
         const auto s   = std::sin(pi2 * freq * t);
@@ -61,11 +61,11 @@ auto se_name(const Se kind) -> const char* {
 auto Sound::init(const bool open_device) -> void {
     // --- synthesize ---
     auto& prenotice = pcm[size_t(Se::prenotice)];
-    tone(prenotice, rate, 0.00, 0.22, 784.0, 0.35); // G5
+    tone(prenotice, rate, 0.00, 0.22, 784.0, 0.35);  // G5
     tone(prenotice, rate, 0.18, 0.40, 1046.5, 0.35); // C6 (rising = "heads up")
 
     auto& imminent = pcm[size_t(Se::imminent)];
-    for(auto i = 0; i < 3; i += 1) { // three quick higher beeps = act soon
+    for(auto i = 0; i < 3; i += 1) {                              // three quick higher beeps = act soon
         tone(imminent, rate, i * 0.13, 0.11, 1174.7, 0.33, 14.0); // D6
     }
 
@@ -90,8 +90,8 @@ auto Sound::init(const bool open_device) -> void {
         LOG_WARN(logger, "sound: audio subsystem init failed: {}", SDL_GetError());
         return;
     }
-    auto spec   = SDL_AudioSpec{SDL_AUDIO_F32, 1, rate};
-    stream      = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    auto spec = SDL_AudioSpec{SDL_AUDIO_F32, 1, rate};
+    stream    = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if(stream == nullptr) {
         LOG_WARN(logger, "sound: no audio device ({}), continuing silent", SDL_GetError());
         return;
@@ -133,20 +133,20 @@ auto Sound::dump_wav(const std::string& dir) -> bool {
             LOG_ERROR(logger, "dump-se: cannot open {}", path);
             return false;
         }
-        const auto n          = uint32_t(buf.size());
-        const auto bytes      = n * 2;
-        const auto byte_rate  = uint32_t(rate) * 2;
+        const auto n         = uint32_t(buf.size());
+        const auto bytes     = n * 2;
+        const auto byte_rate = uint32_t(rate) * 2;
         std::fwrite("RIFF", 1, 4, f);
         write_u32(f, 36 + bytes);
         std::fwrite("WAVE", 1, 4, f);
         std::fwrite("fmt ", 1, 4, f);
-        write_u32(f, 16);         // fmt chunk size
-        write_u16(f, 1);          // PCM
-        write_u16(f, 1);          // mono
-        write_u32(f, rate);       // sample rate
-        write_u32(f, byte_rate);  // byte rate
-        write_u16(f, 2);          // block align
-        write_u16(f, 16);         // bits
+        write_u32(f, 16);        // fmt chunk size
+        write_u16(f, 1);         // PCM
+        write_u16(f, 1);         // mono
+        write_u32(f, rate);      // sample rate
+        write_u32(f, byte_rate); // byte rate
+        write_u16(f, 2);         // block align
+        write_u16(f, 16);        // bits
         std::fwrite("data", 1, 4, f);
         write_u32(f, bytes);
         for(const auto s : buf) {

@@ -1,7 +1,7 @@
 #pragma once
 #include <vector>
 
-#include "nav_types.hpp"
+#include "nav-types.hpp"
 
 // Snaps the own-vehicle position onto the active route, measures progress
 // (remaining distance / time, distance to the next announced maneuver),
@@ -16,8 +16,7 @@
 // When a maneuver becomes the next one already inside a threshold, only the
 // latest stage is announced (e.g. 80 m after the previous turn: imminent only).
 // Everything runs on the SimClock time passed to update().
-class RouteTracker {
-  public:
+struct RouteTracker {
     static constexpr auto off_dist_m    = 30.0; // > this from the route ...
     static constexpr auto off_time_s    = 3.0;  // ... for this long => reroute
     static constexpr auto reroute_retry = 15.0; // re-request if no new route after this (s)
@@ -25,7 +24,7 @@ class RouteTracker {
     static constexpr auto pass_m        = 20.0; // past a maneuver point => "pass"
     static constexpr auto pass_gap_s    = 1.5;  // after a pass, a prenotice waits this long
                                                 // (so the two chimes do not overlap)
-    static constexpr auto skip_m        = 5.0; // becomes the next maneuver closer than this: not announced
+    static constexpr auto skip_m        = 5.0;  // becomes the next maneuver closer than this: not announced
 
     static auto prenotice_m(const bool hw) -> double {
         return hw ? 1000.0 : 300.0;
@@ -34,7 +33,6 @@ class RouteTracker {
         return hw ? 300.0 : 100.0;
     }
 
-  private:
     struct Stage {
         bool activated = false; // became the next maneuver
         bool prenotice = false;
@@ -43,36 +41,31 @@ class RouteTracker {
     };
 
     Route               route;
-    std::vector<double> cum;     // cumulative length to each shape point (m)
-    std::vector<double> tcum;    // cumulative travel time to each shape point (s, unscaled)
-    std::vector<double> seg_brg; // bearing of each segment
-    std::vector<size_t> guided;  // indices of announced maneuvers (incl. destination), in order
-    std::vector<double> g_along; // their position along the route
-    std::vector<Stage>  stage;   // per guided entry
-    size_t              cur       = 0; // index into guided of the next maneuver
-    double              along     = 0;
-    bool                first     = true;
-    bool                has       = false;
-    bool                arrived_  = false;
-    bool                off_route = false;
-    double              off_since = -1; // sim time the vehicle first went > 30 m off
-    bool                pending   = false; // reroute requested, waiting for a new route
-    double              reroute_at = -1;
+    std::vector<double> cum;             // cumulative length to each shape point (m)
+    std::vector<double> tcum;            // cumulative travel time to each shape point (s, unscaled)
+    std::vector<double> seg_brg;         // bearing of each segment
+    std::vector<size_t> guided;          // indices of announced maneuvers (incl. destination), in order
+    std::vector<double> g_along;         // their position along the route
+    std::vector<Stage>  stage;           // per guided entry
+    size_t              cur         = 0; // index into guided of the next maneuver
+    double              along       = 0;
+    bool                first       = true;
+    bool                has         = false;
+    bool                arrived     = false;
+    bool                off_route   = false;
+    double              off_since   = -1;    // sim time the vehicle first went > 30 m off
+    bool                pending     = false; // reroute requested, waiting for a new route
+    double              reroute_at  = -1;
     double              last_pass_t = -1e9;
 
     auto snap(const Fix& fix, double* dist_out, LatLon* snapped_out) -> double;
     auto time_at(double s) const -> double;
 
-  public:
     auto set_route(const Route& r) -> void;
 
     auto clear() -> void {
         has   = false;
         route = Route{};
-    }
-
-    auto active() const -> bool {
-        return has;
     }
 
     // advance the tracker; appends any guidance events fired this step to `out`.

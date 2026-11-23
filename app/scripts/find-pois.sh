@@ -43,7 +43,7 @@ fi
     nw/man_made=bridge \
     w/bridge=yes
 
-# Export to GeoJSON. Areas/lines are kept; pick_pois.py reduces them to a
+# Export to GeoJSON. Areas/lines are kept; pick-pois.py reduces them to a
 # representative point (vertex average), so station buildings, onsen
 # buildings and michi-no-eki mapped as areas are found too.
 "$OSMIUM" export --overwrite -o "$POIS_GEOJSON" \
@@ -56,4 +56,4 @@ echo "---- selected demo points ----"
 
 # Pick the specific demo points. Run Python isolated (-I): the GeoJSON is
 # untrusted data, so no implicit module/cwd imports.
-python3 -I "$NAV_ROOT/scripts/pick_pois.py" "$POIS_GEOJSON"
+python3 -I "$NAV_ROOT/scripts/pick-pois.py" "$POIS_GEOJSON"

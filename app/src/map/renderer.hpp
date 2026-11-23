@@ -7,11 +7,11 @@
 
 #include <SDL3/SDL.h>
 
-#include "../map_renderer.hpp" // MapRenderer interface + MapView
+#include "../map-renderer.hpp" // MapRenderer interface + MapView
 #include "../render/renderer.hpp"
 #include "../render/text.hpp"
 #include "projection.hpp"
-#include "tile_reader.hpp"
+#include "tile-reader.hpp"
 
 // TileMap: the real map layer. mmap()s a .nmap file (FORMAT.md) and draws the
 // tiles in view with SDL_RenderGeometry only (GLES2-safe): water triangles,
@@ -20,12 +20,11 @@
 //
 // Usage:
 //   auto map = std::make_unique<TileMap>();
-//   if(!map->open(path)) { log(map->error()); fallback }
-//   map->set_text(&text);           // labels (optional; skipped when null)
+//   if(!map->open(path)) { log(map->err); fallback }
+//   map->text = &text;           // labels (optional; skipped when null)
 //   map->draw(renderer, view, w, h); // every frame; clip rect is honoured
 //   map->project(view, w, h, latlon) // same transform, for overlays
-class TileMap final : public MapRenderer {
-  public:
+struct TileMap final : MapRenderer {
     struct FrameStats {
         int      level   = 0;
         int      tiles   = 0;
@@ -36,46 +35,10 @@ class TileMap final : public MapRenderer {
     };
 
     auto open(const std::string& path) -> bool;
-    auto error() const -> const std::string& {
-        return err;
-    }
-    auto is_open() const -> bool {
-        return reader.is_open();
-    }
-    auto set_text(TextCache* const t) -> void {
-        text = t;
-    }
-    auto set_labels(const bool on) -> void {
-        labels_on = on;
-    }
-    // max. strings shaped for the first time per draw() (each costs a glyph
-    // upload; the rest appear over the next frames). <= 0 = unlimited (used by
-    // tools/mapview, which renders a single frame).
-    // which label memory the next draw() uses (0: main map, 1: panel)
-    auto set_label_slot(const int s) -> void {
-        slot = s == 0 ? 0 : 1;
-    }
-    auto set_new_label_budget(const int n) -> void {
-        new_label_budget = n;
-    }
-    // screen rects (logical px) where no label is placed: the UI draws over
-    // them (status strip, info band, enlarge panel). Applies to later draw()s.
-    auto set_label_mask(const std::vector<SDL_FRect>& rects) -> void {
-        mask = rects;
-    }
-    // a screen polyline (the route overlay) no label may cover, with its half
-    // width; empty = none. Applies to later draw()s.
-    auto set_label_avoid(const std::vector<SDL_FPoint>& polyline, const float half_width) -> void {
-        avoid = polyline;
-        avoid_hw = half_width;
-    }
     // text of the nearest label of `kind` within `radius_m` (ground) of `p`,
     // looked up in the most detailed level; "" if none. Used for 交差点名
     // (LabelKind::junction) when the route has no junction name.
     auto nearest_label(nmap::LabelKind kind, LatLon p, double radius_m) const -> std::string;
-    auto stats() const -> const FrameStats& {
-        return last;
-    }
     // data extent (lat/lon of the south-west / north-east corners)
     auto extent_sw() const -> LatLon;
     auto extent_ne() const -> LatLon;
@@ -85,13 +48,12 @@ class TileMap final : public MapRenderer {
 
     static auto transform(const MapView& view, int w, int h) -> mapns::ViewTransform;
 
-  private:
     // a visible tile with its tile-units -> screen affine transform
     struct VisTile {
         nmap::TileView t;
-        float          ox, oy;   // screen position of tile-local (0,0)
-        float          xx, xy;   // screen delta per tile unit of x
-        float          yx, yy;   // screen delta per tile unit of y
+        float          ox, oy; // screen position of tile-local (0,0)
+        float          xx, xy; // screen delta per tile unit of x
+        float          yx, yy; // screen delta per tile unit of y
     };
     struct Candidate {
         const char*     str;
@@ -115,7 +77,7 @@ class TileMap final : public MapRenderer {
     std::string      err;
     TextCache*       text      = nullptr;
     bool             labels_on = true;
-    FrameStats       last;
+    FrameStats       stats; // of the last draw()
 
     // per-frame scratch, reused (no per-frame allocation once warmed up)
     std::vector<VisTile>    vis;
@@ -152,10 +114,10 @@ class TileMap final : public MapRenderer {
     std::array<std::vector<uintptr_t>, 2> prev_ids;
     std::vector<uintptr_t>                cur_ids;
     int                                   slot = 0;
-    std::vector<SDL_FRect>   mask;
-    std::vector<SDL_FPoint>  avoid;
-    float                    avoid_hw = 0;
-    float                   clip_x0 = 0, clip_y0 = 0, clip_x1 = 0, clip_y1 = 0; // cull rect (screen + margin)
+    std::vector<SDL_FRect>                mask;
+    std::vector<SDL_FPoint>               avoid;
+    float                                 avoid_hw = 0;
+    float                                 clip_x0 = 0, clip_y0 = 0, clip_x1 = 0, clip_y1 = 0; // cull rect (screen + margin)
 
     auto flush(const Renderer& r) -> void;
     auto disc(SDL_FPoint c, float radius, SDL_FColor col) -> void;

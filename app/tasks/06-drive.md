@@ -6,9 +6,9 @@
 スタブのままの `DummyGnss` と `RouteTracker` を本物にし、デモルートを現実的に走り、案内イベントとリルートが正しく発火するようにする。
 
 ## 担当範囲
-- `nav/src/dummy_gnss.hpp`（.cpp を作ってよい）、`nav/src/route_tracker.hpp`（.cpp を作ってよい）、`nav/src/position_source.hpp`、`nav/src/geo.hpp`
+- `nav/src/dummy-gnss.hpp`（.cpp を作ってよい）、`nav/src/route-tracker.hpp`（.cpp を作ってよい）、`nav/src/position-source.hpp`、`nav/src/geo.hpp`
 - `nav/src/app.cpp`・`app.hpp` のうち、GNSS・RouteTracker・リルート・`D` キー・SE の発火・到着に関係する部分
-- `nav/src/nav_types.hpp`（項目の追加）、`nav/meson.build`（ソースの追加）
+- `nav/src/nav-types.hpp`（項目の追加）、`nav/meson.build`（ソースの追加）
 - ビルドディレクトリ `nav/build-06/`（ASan は `nav/build-06-asan/`）
 - `nav/reports/06-drive.md`、`nav/reports/06-drive/`
 - `Ui`（`src/ui.*`）と `src/map/` は次のタスクの担当。触らない（どうしても必要なら最小限にして報告に書く）。
@@ -53,4 +53,4 @@
 
 ## 追記（マスター）
 - 05 の報告 §3・§5 のとおり、`continue` / `becomes` は `ManeuverType::turn` + `TurnDir::straight` として入っている。これらは案内しない（SE・拡大パネルなし）。
-- 05 が `src/dummy_gnss.hpp` に区間ごとの速度を渡す最小限の変更をしている。作り直してよい。
+- 05 が `src/dummy-gnss.hpp` に区間ごとの速度を渡す最小限の変更をしている。作り直してよい。

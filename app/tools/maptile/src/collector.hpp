@@ -82,11 +82,9 @@ struct RawLabel {
     uint32_t  name;
 };
 
-class Strings {
-  private:
+struct Strings {
     std::unordered_map<std::string, uint32_t> index;
 
-  public:
     std::string blob;
 
     auto intern(const std::string_view s) -> uint32_t {
@@ -172,14 +170,13 @@ inline auto road_kind(const char* const hw, bool& link) -> int {
 
 // osmium handler for nodes (labels) and ways (lines). Areas (lakes etc.) come
 // from the multipolygon manager's callback, see area().
-class Collector : public osmium::handler::Handler {
-  private:
+struct Collector : osmium::handler::Handler {
     Store& store;
 
     template <class Nodes>
     auto push_points(const Nodes& nodes, uint64_t& first, uint32_t& count) -> bool {
-        first      = store.pts.size();
-        auto rect  = Rect();
+        first     = store.pts.size();
+        auto rect = Rect();
         for(const auto& n : nodes) {
             if(!n.location().valid()) {
                 continue;
@@ -224,7 +221,6 @@ class Collector : public osmium::handler::Handler {
         store.lines.push_back(l);
     }
 
-  public:
     Collector(Store& s)
         : store(s) {}
 
@@ -271,10 +267,10 @@ class Collector : public osmium::handler::Handler {
         } else if(eq(t.get_value_by_key("highway"), "traffic_signals")) {
             // named intersection (交差点名): detailed levels only. Most names end
             // in "交差点", which says nothing on a map: strip it.
-            kind  = LabelKind::junction;
-            rank  = 3;
-            level = 1;
-            auto s = std::string(name);
+            kind                  = LabelKind::junction;
+            rank                  = 3;
+            level                 = 1;
+            auto           s      = std::string(name);
             constexpr auto suffix = std::string_view("交差点");
             if(s.size() > suffix.size() && s.ends_with(suffix)) {
                 s.resize(s.size() - suffix.size());
@@ -496,7 +492,7 @@ inline auto merge_lines(Store& s) -> size_t {
             if(j < 0) {
                 break;
             }
-            used[j]     = 1;
+            used[j]       = 1;
             const auto& c = s.lines[j];
             chain.push_back({uint32_t(j), rev});
             tail = rev ? s.pts[c.first] : s.pts[c.first + c.count - 1];
@@ -509,7 +505,7 @@ inline auto merge_lines(Store& s) -> size_t {
             if(j < 0) {
                 break;
             }
-            used[j]     = 1;
+            used[j]       = 1;
             const auto& c = s.lines[j];
             chain.insert(chain.begin(), {uint32_t(j), rev});
             head = rev ? s.pts[c.first + c.count - 1] : s.pts[c.first];

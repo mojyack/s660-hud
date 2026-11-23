@@ -1,7 +1,7 @@
-# pick_pois.py: select demo-route points from an osmium-exported GeoJSON.
+# pick-pois.py: select demo-route points from an osmium-exported GeoJSON.
 # Input is untrusted OSM data; run with `python3 -I`. Pure stdlib, read-only.
 #
-# Usage: python3 -I pick_pois.py pois.geojson
+# Usage: python3 -I pick-pois.py pois.geojson
 #
 # Prints grouped candidates (name, 6-decimal lat/lon, tags, OSM id) for the
 # nav demo routes. Lines and areas are reduced to the average of their

@@ -23,16 +23,16 @@ namespace nmap {
 
 constexpr uint32_t magic       = 0x50414d4e; // "NMAP" little-endian
 constexpr uint32_t version     = 2;
-constexpr int32_t  tile_extent = 16384;      // tile edge in stored units
+constexpr int32_t  tile_extent = 16384; // tile edge in stored units
 constexpr uint32_t no_string   = 0xffffffffu;
 
 // ---- feature kinds ----
 // Line kinds double as draw order (higher draws later / on top within a pass).
 enum class LineKind : uint8_t {
-    river = 0,   // waterway=river/canal centerline
-    rail,        // railway=rail/light_rail/narrow_gauge/subway(above ground)
-    service,     // highway=service
-    minor,       // unclassified/residential/living_street/road
+    river = 0, // waterway=river/canal centerline
+    rail,      // railway=rail/light_rail/narrow_gauge/subway(above ground)
+    service,   // highway=service
+    minor,     // unclassified/residential/living_street/road
     tertiary,
     secondary,
     primary,
@@ -63,11 +63,11 @@ enum class LabelKind : uint8_t {
     city = 0,
     town,
     village,
-    suburb,       // suburb / quarter / neighbourhood
+    suburb, // suburb / quarter / neighbourhood
     station,
-    road_ref,     // route number, drawn in a shield ("56")
-    road_name,    // street / expressway name
-    junction,     // named intersection (highway=traffic_signals + name), "交差点" suffix stripped
+    road_ref,  // route number, drawn in a shield ("56")
+    road_name, // street / expressway name
+    junction,  // named intersection (highway=traffic_signals + name), "交差点" suffix stripped
     count,
 };
 
@@ -75,12 +75,12 @@ enum class LabelKind : uint8_t {
 #pragma pack(push, 1)
 
 struct FileHeader {
-    uint32_t magic;        // nmap::magic
-    uint32_t version;      // nmap::version
-    uint32_t header_size;  // sizeof(FileHeader)
+    uint32_t magic;       // nmap::magic
+    uint32_t version;     // nmap::version
+    uint32_t header_size; // sizeof(FileHeader)
     uint32_t level_count;
-    uint64_t level_off;    // -> LevelHeader[level_count]
-    uint64_t string_off;   // -> string blob
+    uint64_t level_off;  // -> LevelHeader[level_count]
+    uint64_t string_off; // -> string blob
     uint64_t string_len;
     double   minx, miny, maxx, maxy; // data extent, mercator meters
     uint64_t reserved[3];
@@ -89,14 +89,14 @@ struct FileHeader {
 // One level of detail, used when the view's ground m/px is in [min_mpp, max_mpp).
 struct LevelHeader {
     float    min_mpp;
-    float    max_mpp;      // last level: 1e9
-    double   tile_size;    // mercator meters per tile edge
-    double   grid_x0;      // mercator x of column 0's west edge
-    double   grid_y0;      // mercator y of row 0's south edge
+    float    max_mpp;   // last level: 1e9
+    double   tile_size; // mercator meters per tile edge
+    double   grid_x0;   // mercator x of column 0's west edge
+    double   grid_y0;   // mercator y of row 0's south edge
     uint32_t cols;
     uint32_t rows;
-    uint64_t index_off;    // -> TileEntry[rows*cols], row-major, row 0 = south
-    uint32_t tile_count;   // non-empty tiles (informational)
+    uint64_t index_off;  // -> TileEntry[rows*cols], row-major, row 0 = south
+    uint32_t tile_count; // non-empty tiles (informational)
     uint32_t reserved[3];
 };
 
@@ -139,7 +139,7 @@ struct LabelRec {
     uint8_t  rank; // 0 = most important; renderer places low ranks first
     int16_t  x;
     int16_t  y;
-    uint8_t  sub;  // road_ref / road_name: LineKind of the road; else 0
+    uint8_t  sub; // road_ref / road_name: LineKind of the road; else 0
     uint8_t  pad;
     uint32_t name; // string offset
 };

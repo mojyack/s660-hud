@@ -13,7 +13,7 @@
 
 ## 担当範囲
 - `nav/data/valhalla/`（生成物）
-- `nav/src/router.hpp`・`router.cpp`、新規の `nav/src/valhalla_router.hpp/.cpp`、`nav/src/presets.hpp`、`nav/src/nav_types.hpp`（Route・Maneuver に項目を足す場合。既存の項目は消さない）
+- `nav/src/router.hpp`・`router.cpp`、新規の `nav/src/valhalla-router.hpp/.cpp`、`nav/src/presets.hpp`、`nav/src/nav-types.hpp`（Route・Maneuver に項目を足す場合。既存の項目は消さない）
 - `nav/meson.build`（libvalhalla の依存の追加だけ）、`nav/src/app.cpp`・`args.hpp`（Router の生成、探索条件の受け渡し、探索の失敗の表示に関係する部分だけ）
 - `nav/valhalla/`（係数の調整が必要な場合だけ。パッチを作り直したら `valhalla/patches/` を更新）
 - `nav/tools/routecmp/`（任意: 探索条件の比較用のコマンドラインツール）

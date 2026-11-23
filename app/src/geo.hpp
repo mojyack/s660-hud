@@ -24,7 +24,7 @@ inline auto distance_m(const LatLon a, const LatLon b) -> double {
     const auto dphi = (b.lat - a.lat) * deg2rad;
     const auto dlmb = (b.lon - a.lon) * deg2rad;
     const auto h    = std::sin(dphi / 2) * std::sin(dphi / 2) +
-                   std::cos(phi1) * std::cos(phi2) * std::sin(dlmb / 2) * std::sin(dlmb / 2);
+                      std::cos(phi1) * std::cos(phi2) * std::sin(dlmb / 2) * std::sin(dlmb / 2);
     return 2 * earth_radius_m * std::asin(std::min(1.0, std::sqrt(h)));
 }
 

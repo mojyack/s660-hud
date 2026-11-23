@@ -3,7 +3,7 @@
 # maneuver with the prenotice / imminent / pass events (distance @ sim time),
 # plus REROUTE / ARRIVE, and the deviation of each event's distance from its
 # threshold (300/100 m, or 1000/300 m on highways).
-# usage: guide_table.py LOG
+# usage: guide-table.py LOG
 import re
 import sys
 

@@ -5,7 +5,7 @@
 #     (300/100 m on streets, 1000/300 m on highways; pass = 20 m after the point)
 #   - PANEL open/close: each guided maneuver (except the destination) opens the
 #     panel, and the panel is closed or handed over to the next maneuver after it
-# usage: check_log.py LOG [LOG...]
+# usage: check-log.py LOG [LOG...]
 import re
 import sys
 

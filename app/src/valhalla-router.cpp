@@ -1,4 +1,4 @@
-#include "valhalla_router.hpp"
+#include "valhalla-router.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -179,7 +179,7 @@ auto ValhallaRouter::ensure_actor() -> bool {
     if(init_tried) {
         return false;
     }
-    init_tried = true;
+    init_tried   = true;
     namespace fs = std::filesystem;
     // Valhalla logs INFO/WARN to stdout by default; keep stdout for the app.
     // NAV_VALHALLA_LOG=1 sends it to stderr instead (debugging).
@@ -202,7 +202,7 @@ auto ValhallaRouter::ensure_actor() -> bool {
         if(fs::is_directory(dir / "tiles", ec)) {
             cfg.put("mjolnir.tile_dir", (dir / "tiles").string());
         }
-        actor = std::make_unique<valhalla::tyr::actor_t>(cfg, true);
+        actor         = std::make_unique<valhalla::tyr::actor_t>(cfg, true);
         const auto dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         LOG_INFO(logger, "valhalla: loaded {} in {:.2f}s (extract {})", config_path, dt, cfg.get<std::string>("mjolnir.tile_extract", "?"));
         return true;
@@ -366,8 +366,8 @@ auto ValhallaRouter::solve(const RouteRequest& req) -> Route {
                     route.speed_mps[k]  = kmh / 3.6f;
                     route.road_class[k] = uint8_t(e.road_class());
                 }
-                last_end = t;
-                route.cost = node.cost().elapsed_cost().cost();
+                last_end       = t;
+                route.cost     = node.cost().elapsed_cost().cost();
                 const auto len = e.length_km() * 1000.0;
                 if(e.toll()) {
                     route.toll_m += len;
@@ -392,7 +392,7 @@ auto ValhallaRouter::solve(const RouteRequest& req) -> Route {
             const auto idx = std::min(m.shape_index, n - 1);
             const auto in  = idx > 0 ? route.road_class[idx - 1] : route.road_class[idx];
             m.is_highway   = m.is_highway || in == uint8_t(valhalla::kMotorway) ||
-                           (m.type != ManeuverType::destination && route.road_class[idx] == uint8_t(valhalla::kMotorway));
+                             (m.type != ManeuverType::destination && route.road_class[idx] == uint8_t(valhalla::kMotorway));
         }
     }
     // guarantee the start / destination framing RouteTracker relies on

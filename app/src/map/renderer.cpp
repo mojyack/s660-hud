@@ -19,7 +19,7 @@ constexpr auto rail_col  = Color{112, 104, 140};
 constexpr auto halo_col  = Color{3, 6, 12};
 
 struct RoadStyle {
-    float gw;   // ground width (m) -> px = gw / mpp, clamped to [minw, maxw]
+    float gw; // ground width (m) -> px = gw / mpp, clamped to [minw, maxw]
     float minw;
     float maxw;
     Color fill;
@@ -28,15 +28,15 @@ struct RoadStyle {
 
 // indexed by LineKind (river/rail entries unused)
 constexpr auto road_styles = std::array<RoadStyle, size_t(LineKind::count)>{{
-    {0, 0, 0, {}, {}},                                  // river
-    {0, 0, 0, {}, {}},                                  // rail
-    {5, 3.0f, 5, {66, 76, 94}, {4, 7, 13}},             // service
-    {8, 3.0f, 8, {96, 107, 124}, {4, 7, 13}},           // minor
-    {11, 3.0f, 9, {126, 134, 147}, {4, 7, 13}},         // tertiary
-    {13, 3.5f, 10, {146, 150, 156}, {4, 7, 13}},        // secondary
-    {16, 4.0f, 12, {172, 168, 142}, {6, 7, 8}},         // primary
-    {19, 4.0f, 13, {196, 174, 106}, {12, 9, 2}},        // trunk
-    {22, 4.5f, 14, {212, 142, 66}, {40, 20, 2}},        // motorway
+    {0, 0, 0, {}, {}},                           // river
+    {0, 0, 0, {}, {}},                           // rail
+    {5, 3.0f, 5, {66, 76, 94}, {4, 7, 13}},      // service
+    {8, 3.0f, 8, {96, 107, 124}, {4, 7, 13}},    // minor
+    {11, 3.0f, 9, {126, 134, 147}, {4, 7, 13}},  // tertiary
+    {13, 3.5f, 10, {146, 150, 156}, {4, 7, 13}}, // secondary
+    {16, 4.0f, 12, {172, 168, 142}, {6, 7, 8}},  // primary
+    {19, 4.0f, 13, {196, 174, 106}, {12, 9, 2}}, // trunk
+    {22, 4.5f, 14, {212, 142, 66}, {40, 20, 2}}, // motorway
 }};
 
 // above this scale roads are drawn thin and without casing (overview maps)
@@ -50,7 +50,8 @@ auto road_width(const LineKind k, const uint8_t flags, const double mpp) -> floa
     const auto& s = road_styles[size_t(k)];
     auto        w = std::clamp(float(s.gw / mpp), s.minw, s.maxw);
     if(mpp > overview_mpp) {
-        w = k == LineKind::motorway ? 4.0f : k == LineKind::trunk ? 3.5f : 3.0f;
+        w = k == LineKind::motorway ? 4.0f : k == LineKind::trunk ? 3.5f
+                                                                  : 3.0f;
     }
     if(flags & nmap::line_link) {
         w = std::max(3.0f, w * 0.75f);
@@ -213,11 +214,14 @@ auto label_priority(const LabelKind kind, const uint8_t rank, const uint8_t sub,
     case LabelKind::town:
         return 1;
     case LabelKind::station:
-        return rank <= 2 ? 2 : mpp < 5 ? 9 : -1; // halts: only close in
+        return rank <= 2 ? 2 : mpp < 5 ? 9
+                                       : -1; // halts: only close in
     case LabelKind::junction:
         return mpp < 8 ? 3 : -1;
     case LabelKind::road_ref:
-        return road >= LineKind::trunk ? 4 : road == LineKind::primary ? 5 : road == LineKind::secondary ? 7 : 8;
+        return road >= LineKind::trunk ? 4 : road == LineKind::primary ? 5
+                                         : road == LineKind::secondary ? 7
+                                                                       : 8;
     case LabelKind::road_name:
         if(road == LineKind::motorway) {
             return 4;
@@ -233,7 +237,8 @@ auto label_priority(const LabelKind kind, const uint8_t rank, const uint8_t sub,
         return 7;
     case LabelKind::suburb:
         // rank 5 suburb, 6 quarter (町), 7 neighbourhood (丁目: never)
-        return rank <= 5 ? 9 : rank == 6 ? 11 : -1;
+        return rank <= 5 ? 9 : rank == 6 ? 11
+                                         : -1;
     default:
         return 12;
     }
@@ -260,10 +265,10 @@ struct Circles {
 
 const auto circles = Circles();
 
-constexpr auto flush_verts = size_t(1) << 16;
-constexpr auto max_labels  = 22;
-constexpr auto max_areas   = 5; // quarter / suburb names per view (they fill every block otherwise)
-constexpr auto label_gap   = 5.f; // extra free space around each label box
+constexpr auto flush_verts   = size_t(1) << 16;
+constexpr auto max_labels    = 22;
+constexpr auto max_areas     = 5;   // quarter / suburb names per view (they fill every block otherwise)
+constexpr auto label_gap     = 5.f; // extra free space around each label box
 constexpr auto sticky_margin = 3.f; // a label shown last frame may overlap this much before it is dropped
 } // namespace
 
@@ -294,11 +299,11 @@ auto TileMap::flush(const Renderer& r) -> void {
     if(vbuf.empty()) {
         return;
     }
-    last.verts += vbuf.size();
+    stats.verts += vbuf.size();
     if(ibuf.empty()) {
-        SDL_RenderGeometry(r.sdl(), nullptr, vbuf.data(), int(vbuf.size()), nullptr, 0);
+        SDL_RenderGeometry(r.sdl, nullptr, vbuf.data(), int(vbuf.size()), nullptr, 0);
     } else {
-        SDL_RenderGeometry(r.sdl(), nullptr, vbuf.data(), int(vbuf.size()), ibuf.data(), int(ibuf.size()));
+        SDL_RenderGeometry(r.sdl, nullptr, vbuf.data(), int(vbuf.size()), ibuf.data(), int(ibuf.size()));
     }
     vbuf.clear();
     ibuf.clear();
@@ -331,11 +336,11 @@ auto TileMap::disc(const SDL_FPoint c, const float radius, const SDL_FColor col)
 
 // thick polyline: one quad per segment, round discs at bends and ends
 auto TileMap::stroke(const SDL_FPoint* const p, const size_t n, const float half, const SDL_FColor col, const bool caps) -> void {
-    const auto x0   = clip_x0 - half;
-    const auto y0   = clip_y0 - half;
-    const auto x1   = clip_x1 + half;
-    const auto y1   = clip_y1 + half;
-    auto       pdx  = 0.f, pdy = 0.f; // previous unit direction
+    const auto x0  = clip_x0 - half;
+    const auto y0  = clip_y0 - half;
+    const auto x1  = clip_x1 + half;
+    const auto y1  = clip_y1 + half;
+    auto       pdx = 0.f, pdy = 0.f; // previous unit direction
     auto       prev = false;
     for(auto i = size_t(0); i + 1 < n; i += 1) {
         const auto a = p[i];
@@ -416,7 +421,7 @@ auto TileMap::draw_lines_pass(const Renderer& r, const int pass, const double mp
                 if(np < 2) {
                     continue;
                 }
-                last.lines += 1;
+                stats.lines += 1;
                 // bridge casings get butt ends so they don't notch the
                 // ground road they connect to
                 stroke(pts.data(), np, width / 2, col.fcolor(), pass != pass_bridge_casing);
@@ -431,9 +436,9 @@ auto TileMap::draw_lines_pass(const Renderer& r, const int pass, const double mp
 
 // does the segment a-b pass through the rect (Liang-Barsky clip)?
 static auto segment_hits_rect(const SDL_FPoint a, const SDL_FPoint b, const float x0, const float y0, const float x1, const float y1) -> bool {
-    auto       t0 = 0.f, t1 = 1.f;
-    const auto dx = b.x - a.x;
-    const auto dy = b.y - a.y;
+    auto        t0 = 0.f, t1 = 1.f;
+    const auto  dx   = b.x - a.x;
+    const auto  dy   = b.y - a.y;
     const float p[4] = {-dx, dx, -dy, dy};
     const float q[4] = {a.x - x0, x1 - a.x, a.y - y0, y1 - a.y};
     for(auto i = 0; i < 4; i += 1) {
@@ -564,8 +569,8 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
         if(dup) {
             continue;
         }
-        const auto st    = label_style(c.kind, level);
-        auto       tw    = 0, th = 0;
+        const auto st = label_style(c.kind, level);
+        auto       tw = 0, th = 0;
         const auto skey  = uint64_t(st.font) << 32 | c.name;
         const auto it    = sizes.find(skey);
         const auto known = it != sizes.end();
@@ -644,7 +649,7 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
         }
         queue.push_back(QueuedLabel{c.str, c.x, c.y, st.font, st.text, c.kind, c.sub, int16_t(tw), int16_t(th)});
     }
-    last.labels = int(queue.size());
+    stats.labels = int(queue.size());
     std::sort(cur_ids.begin(), cur_ids.end());
     prev.swap(cur_ids);
 }
@@ -690,25 +695,25 @@ auto TileMap::render_labels(const Renderer& r) -> void {
 
 auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const int h) -> void {
     const auto t0 = SDL_GetTicksNS();
-    last          = FrameStats();
+    stats         = FrameStats();
     if(!reader.is_open()) {
         r.fill_rect(0, 0, float(w), float(h), land_col);
         return;
     }
 
-    const auto vt  = transform(view, w, h);
-    const auto lvl = reader.pick_level(view.zoom_mpp);
-    const auto& L  = reader.level(lvl);
-    last.level     = int(lvl);
+    const auto  vt  = transform(view, w, h);
+    const auto  lvl = reader.pick_level(view.zoom_mpp);
+    const auto& L   = reader.level(lvl);
+    stats.level     = int(lvl);
 
     // cull to the clip rect if one is set (the enlarge panel), else the canvas
     clip_x0 = 0;
     clip_y0 = 0;
     clip_x1 = float(w);
     clip_y1 = float(h);
-    if(SDL_RenderClipEnabled(r.sdl())) {
+    if(SDL_RenderClipEnabled(r.sdl)) {
         auto cr = SDL_Rect();
-        if(SDL_GetRenderClipRect(r.sdl(), &cr)) {
+        if(SDL_GetRenderClipRect(r.sdl, &cr)) {
             clip_x0 = float(cr.x);
             clip_y0 = float(cr.y);
             clip_x1 = float(cr.x + cr.w);
@@ -746,7 +751,7 @@ auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const in
             vis.push_back(v);
         }
     }
-    last.tiles = int(vis.size());
+    stats.tiles = int(vis.size());
 
     const auto with_labels = text != nullptr && labels_on;
     if(with_labels) {
@@ -783,7 +788,7 @@ auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const in
     if(with_labels) {
         render_labels(r);
     }
-    last.draw_ns = SDL_GetTicksNS() - t0;
+    stats.draw_ns = SDL_GetTicksNS() - t0;
 }
 
 auto TileMap::nearest_label(const nmap::LabelKind kind, const LatLon p, const double radius_m) const -> std::string {

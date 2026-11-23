@@ -20,7 +20,7 @@
 #include "log.hpp"
 #include "map/renderer.hpp"
 #include "presets.hpp"
-#include "valhalla_router.hpp"
+#include "valhalla-router.hpp"
 
 namespace {
 constexpr auto default_font = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
@@ -35,7 +35,7 @@ auto zoom_for_speed(const double mps) -> double {
         double kmh, mpp;
     };
     static constexpr P table[] = {{0, 2.5}, {20, 2.5}, {40, 4.0}, {60, 7.0}, {80, 14.0}, {100, 28.0}, {130, 34.0}};
-    const auto kmh = mps * 3.6;
+    const auto         kmh     = mps * 3.6;
     if(kmh <= table[0].kmh) {
         return table[0].mpp;
     }
@@ -68,12 +68,12 @@ auto panel_mpp(const double dist_m, const bool highway) -> double {
 }
 
 auto exe_dir() -> std::string {
-    auto buf = std::array<char, 4096>();
-    const auto n = readlink("/proc/self/exe", buf.data(), buf.size() - 1);
+    auto       buf = std::array<char, 4096>();
+    const auto n   = readlink("/proc/self/exe", buf.data(), buf.size() - 1);
     if(n <= 0) {
         return ".";
     }
-    auto path = std::string(buf.data(), size_t(n));
+    auto       path  = std::string(buf.data(), size_t(n));
     const auto slash = path.rfind('/');
     return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 }
@@ -125,10 +125,10 @@ auto key_name_from_sdl(const SDL_Keycode k) -> std::string {
 // (outside the anonymous namespace on purpose: cutil's LOG_* macros parse the
 // function name at compile time, and "{anonymous}::" breaks that under ASan)
 static auto explain_display_failure() -> void {
-    namespace fs     = std::filesystem;
-    const auto* drv  = std::getenv("SDL_VIDEO_DRIVER");
-    auto connected   = std::string();
-    auto ec          = std::error_code();
+    namespace fs          = std::filesystem;
+    const auto* drv       = std::getenv("SDL_VIDEO_DRIVER");
+    auto        connected = std::string();
+    auto        ec        = std::error_code();
     for(const auto& e : fs::directory_iterator("/sys/class/drm", ec)) {
         auto in     = std::ifstream(e.path() / "status");
         auto status = std::string();
@@ -144,7 +144,7 @@ static auto explain_display_failure() -> void {
 }
 
 auto App::init(const Options& o) -> bool {
-    opts = o;
+    opts          = o;
     opts.data_dir = resolve_data_dir(opts.data_dir);
     LOG_INFO(logger, "data dir: {}", opts.data_dir);
     if(!opts.record_dir.empty()) {
@@ -210,9 +210,10 @@ auto App::init(const Options& o) -> bool {
         return false;
     }
 
-    renderer = std::make_unique<Renderer>(sdl);
+    renderer        = std::make_unique<Renderer>(sdl);
     const auto reg  = opts.font.empty() ? default_font : opts.font.c_str();
-    const auto bold = !opts.font_bold.empty() ? opts.font_bold.c_str() : opts.font.empty() ? default_bold : opts.font.c_str();
+    const auto bold = !opts.font_bold.empty() ? opts.font_bold.c_str() : opts.font.empty() ? default_bold
+                                                                                           : opts.font.c_str();
     if(!text.init(sdl, reg, bold)) {
         LOG_ERROR(logger, "font init failed (regular={}, bold={}): {}", reg, bold, SDL_GetError());
         return false;
@@ -253,7 +254,7 @@ auto App::init(const Options& o) -> bool {
     //   NAV_GNSS_NOISE=<m>  gaussian position noise (sigma), default off
     //   NAV_DRIVE_LOG=<s>   log speed / next maneuver distance every <s> sim seconds
     if(const auto* const e = std::getenv("NAV_GNSS_NOISE"); e != nullptr && std::atof(e) > 0) {
-        gnss.set_noise(std::atof(e));
+        gnss.noise_m = std::atof(e);
         LOG_INFO(logger, "gnss: position noise sigma {} m", std::atof(e));
     }
     if(const auto* const e = std::getenv("NAV_DRIVE_LOG"); e != nullptr && std::atof(e) > 0) {
@@ -267,7 +268,7 @@ auto App::init(const Options& o) -> bool {
         load_script(opts.script);
     }
 
-    const auto* const drv  = SDL_GetCurrentVideoDriver();
+    const auto* const drv   = SDL_GetCurrentVideoDriver();
     const auto* const rname = SDL_GetRendererName(sdl);
     LOG_INFO(logger, "init done: {} mode, video={}, renderer={}, canvas {}x{}",
              opts.headless ? "headless" : "windowed", drv != nullptr ? drv : "?",
@@ -279,7 +280,7 @@ auto App::init(const Options& o) -> bool {
 // <data>/map. Falls back to the placeholder grid when none can be opened.
 auto App::open_map() -> void {
     namespace fs = std::filesystem;
-    auto path = std::string();
+    auto path    = std::string();
     if(const auto* const env = std::getenv("NAV_MAP"); env != nullptr && env[0] != '\0') {
         path = env;
     } else {
@@ -297,14 +298,14 @@ auto App::open_map() -> void {
     }
     auto tiles = std::make_unique<TileMap>();
     if(tiles->open(path)) {
-        tiles->set_text(&text);
-        tile_map = tiles.get();
+        tiles->text   = &text;
+        tile_map      = tiles.get();
         const auto sw = tiles->extent_sw();
         const auto ne = tiles->extent_ne();
         LOG_INFO(logger, "map: {} (lat {:.3f}..{:.3f}, lon {:.3f}..{:.3f})", path, sw.lat, ne.lat, sw.lon, ne.lon);
         map = std::move(tiles);
     } else {
-        LOG_WARN(logger, "map: {}; using the placeholder grid (build tiles with scripts/build-maptiles.sh)", tiles->error());
+        LOG_WARN(logger, "map: {}; using the placeholder grid (build tiles with scripts/build-maptiles.sh)", tiles->err);
         map = std::make_unique<PlaceholderMap>();
     }
 }
@@ -391,9 +392,9 @@ auto App::poll_router() -> void {
     }
     route_error.clear();
     LOG_INFO(logger, "route ready: {:.1f} km, {:.0f} s, {} maneuvers", route->length_m / 1000.0, route->duration_s, route->maneuvers.size());
-    current_route = std::move(*route);
-    route_cum     = geo::cumulative_lengths(current_route.shape);
-    along_m       = 0;
+    current_route  = std::move(*route);
+    route_cum      = geo::cumulative_lengths(current_route.shape);
+    along_m        = 0;
     panel_zoom_for = SIZE_MAX;
     gnss.set_route(current_route);
     tracker.set_route(current_route);
@@ -435,10 +436,10 @@ auto App::dispatch_script(const double sim_time) -> void {
 auto App::handle_key(const std::string& key) -> void {
     // re-search from where we are: keep the direction of travel once moving
     const auto moving_heading = [this]() -> std::optional<double> {
-        if(tracker.active()) {
-            LOG_INFO(logger, "REROUTE reason=options t={:.2f}", clock.now());
+        if(tracker.has) {
+            LOG_INFO(logger, "REROUTE reason=options t={:.2f}", clock.sim_time);
         }
-        if(last_fix.valid && last_fix.speed > 1.0 && tracker.active()) {
+        if(last_fix.valid && last_fix.speed > 1.0 && tracker.has) {
             return last_fix.heading;
         }
         return std::nullopt;
@@ -479,16 +480,16 @@ auto App::handle_key(const std::string& key) -> void {
 // from a second router synchronously; DummyGnss splices it into its path, and
 // RouteTracker then sees us leave the route and requests a reroute.
 auto App::deviate() -> void {
-    if(!tracker.active() || current_route.empty() || detour_router == nullptr) {
+    if(!tracker.has || current_route.empty() || detour_router == nullptr) {
         LOG_WARN(logger, "key D: no route to leave");
         return;
     }
-    if(gnss.is_diverted()) {
+    if(gnss.diverted) {
         LOG_WARN(logger, "key D: already leaving the route");
         return;
     }
     const auto t0   = SDL_GetTicksNS();
-    auto       plan = plan_detour(*detour_router, current_route, gnss.distance_along(), last_fix.speed, options);
+    auto       plan = plan_detour(*detour_router, current_route, gnss.along, last_fix.speed, options);
     const auto sec  = (SDL_GetTicksNS() - t0) / 1e9;
     if(!plan) {
         LOG_WARN(logger, "key D: no turn ahead to miss");
@@ -497,7 +498,7 @@ auto App::deviate() -> void {
     const auto& m = current_route.maneuvers[plan->maneuver];
     LOG_INFO(logger, "DEVIATE maneuver=#{} type={}/{} how={} dist={:.0f}m detour={:.0f}m planned in {:.3f}s t={:.2f}", plan->maneuver,
              maneuver_type_name(m.type), turn_dir_name(m.dir), plan->how, plan->dist_ahead_m,
-             geo::polyline_length_m(plan->detour.shape), sec, clock.now());
+             geo::polyline_length_m(plan->detour.shape), sec, clock.sim_time);
     gnss.divert(plan->detour);
 }
 
@@ -543,35 +544,35 @@ auto App::junction_for(const size_t maneuver) -> const std::string& {
 }
 
 auto App::build_ui_state(const TrackState& track) -> UiState {
-    auto s        = UiState{};
-    s.has_route   = tracker.active();
-    s.routing     = routing;
+    auto s      = UiState{};
+    s.has_route = tracker.has;
+    s.routing   = routing;
     if(!route_error.empty() && real_time - route_error_at < 6.0) {
         s.error = route_error;
     }
-    s.north_up    = north_up;
-    s.paused      = clock.is_paused();
-    s.speed_mult  = clock.speed();
-    s.use_tolls   = options.use_tolls;
-    s.winding     = options.winding;
-    s.wide        = options.wide;
-    s.speed_mps   = last_fix.speed;
+    s.north_up   = north_up;
+    s.paused     = clock.paused;
+    s.speed_mult = clock.speed();
+    s.use_tolls  = options.use_tolls;
+    s.winding    = options.winding;
+    s.wide       = options.wide;
+    s.speed_mps  = last_fix.speed;
     if(s.has_route) {
-        s.approaching    = track.approaching;
-        s.arrived        = track.arrived;
-        s.rerouting      = track.rerouting;
+        s.approaching = track.approaching;
+        s.arrived     = track.arrived;
+        s.rerouting   = track.rerouting;
         // away from the route already before the tracker's 3 s confirmation:
         // tell the user at once, and close the panel (its countdown would sit at 0m)
-        s.off_route      = (!track.on_route || track.off_route_m > RouteTracker::off_dist_m) && !track.arrived;
+        s.off_route = (!track.on_route || track.off_route_m > RouteTracker::off_dist_m) && !track.arrived;
         if(s.off_route) {
             s.approaching = false;
         }
-        s.rerouted = !s.rerouting && !s.off_route && real_time < rerouted_until;
+        s.rerouted       = !s.rerouting && !s.off_route && real_time < rerouted_until;
         s.dist_to_next_m = track.dist_to_next_m;
         s.remaining_m    = track.remaining_m;
-        s.eta_clock_sec  = eta_base_sod + clock.now() + track.eta_s;
+        s.eta_clock_sec  = eta_base_sod + clock.sim_time + track.eta_s;
         if(track.next_maneuver < current_route.maneuvers.size()) {
-            const auto& m     = current_route.maneuvers[track.next_maneuver];
+            const auto& m      = current_route.maneuvers[track.next_maneuver];
             s.next_type        = m.type;
             s.next_dir         = m.dir;
             s.next_turn_degree = m.turn_degree;
@@ -579,8 +580,8 @@ auto App::build_ui_state(const TrackState& track) -> UiState {
             s.next_road        = m.road_name;
             s.next_ref         = m.road_ref;
             // "33 方面" under a [33] shield says nothing new
-            s.next_toward      = m.toward == m.road_ref ? std::string() : m.toward;
-            s.next_junction    = junction_for(track.next_maneuver);
+            s.next_toward   = m.toward == m.road_ref ? std::string() : m.toward;
+            s.next_junction = junction_for(track.next_maneuver);
             if(s.approaching) {
                 s.panel_box_side = panel_box_side(s, track.next_maneuver);
             }
@@ -617,16 +618,16 @@ auto App::panel_box_side(const UiState& s, const size_t maneuver) const -> int {
     if(!pv) {
         return 0;
     }
-    auto ls = s;
+    auto ls           = s;
     ls.panel_box_side = -1;
-    const auto lb = Ui::panel_arrow_rect(ls, canvas_w, canvas_h);
+    const auto lb     = Ui::panel_arrow_rect(ls, canvas_w, canvas_h);
     ls.panel_box_side = 1;
-    const auto rb = Ui::panel_arrow_rect(ls, canvas_w, canvas_h);
-    const auto idx  = std::min(current_route.maneuvers[maneuver].shape_index, current_route.shape.size() - 1);
-    const auto step = 3.0 * pv->zoom_mpp;
-    const auto from = std::max(std::min(along_m, route_cum[idx]), route_cum[idx] - 120.0 * pv->zoom_mpp);
-    const auto to   = std::min(route_cum.back(), route_cum[idx] + 250.0 * pv->zoom_mpp);
-    const auto in   = [](const SDL_FRect& r, const SDL_FPoint p) {
+    const auto rb     = Ui::panel_arrow_rect(ls, canvas_w, canvas_h);
+    const auto idx    = std::min(current_route.maneuvers[maneuver].shape_index, current_route.shape.size() - 1);
+    const auto step   = 3.0 * pv->zoom_mpp;
+    const auto from   = std::max(std::min(along_m, route_cum[idx]), route_cum[idx] - 120.0 * pv->zoom_mpp);
+    const auto to     = std::min(route_cum.back(), route_cum[idx] + 250.0 * pv->zoom_mpp);
+    const auto in     = [](const SDL_FRect& r, const SDL_FPoint p) {
         return p.x >= r.x - 4 && p.x <= r.x + r.w + 4 && p.y >= r.y - 4 && p.y <= r.y + r.h + 4;
     };
     auto nl = 0, nr = 0;
@@ -635,12 +636,13 @@ auto App::panel_box_side(const UiState& s, const size_t maneuver) const -> int {
         nl += in(lb, p) ? 1 : 0;
         nr += in(rb, p) ? 1 : 0;
     }
-    return nl == nr ? 0 : nl < nr ? -1 : 1;
+    return nl == nr ? 0 : nl < nr ? -1
+                                  : 1;
 }
 
 auto App::draw_route(const MapView& view, const int w, const int h, const bool emphasis) -> void {
     const auto& shape = current_route.shape;
-    if(!tracker.active() || shape.size() < 2 || route_cum.size() != shape.size()) {
+    if(!tracker.has || shape.size() < 2 || route_cum.size() != shape.size()) {
         return;
     }
     project_route(view);
@@ -703,7 +705,7 @@ auto App::draw_route(const MapView& view, const int w, const int h, const bool e
 
 auto App::project_route(const MapView& view) -> void {
     route_px.clear();
-    if(!tracker.active()) {
+    if(!tracker.has) {
         return;
     }
     for(const auto& p : current_route.shape) {
@@ -718,9 +720,10 @@ auto App::set_label_keepout(const MapView& view, std::vector<SDL_FRect> mask, co
     }
     const auto car = map->project(view, canvas_w, canvas_h, last_fix.pos);
     mask.push_back(SDL_FRect{car.x - 16, car.y - 16, 32, 32});
-    tile_map->set_label_mask(mask);
+    tile_map->mask = mask;
     project_route(view);
-    tile_map->set_label_avoid(route_px, route_hw);
+    tile_map->avoid    = route_px;
+    tile_map->avoid_hw = route_hw;
 }
 
 // the maneuver point in the enlarged view: a white ring on the route
@@ -799,8 +802,8 @@ auto App::draw_car(const SDL_FPoint at, const double rot_deg) -> void {
 // --overview: north-up, scaled so the whole route (or --overview-box) fits
 // above the info band, so screenshots of different search conditions line up
 auto App::overview_view() const -> MapView {
-    auto lo = LatLon{90, 180};
-    auto hi = LatLon{-90, -180};
+    auto       lo  = LatLon{90, 180};
+    auto       hi  = LatLon{-90, -180};
     const auto add = [&](const LatLon p) {
         lo.lat = std::min(lo.lat, p.lat);
         lo.lon = std::min(lo.lon, p.lon);
@@ -818,17 +821,17 @@ auto App::overview_view() const -> MapView {
         add(last_fix.pos);
         add(dest);
     }
-    const auto center = LatLon{(lo.lat + hi.lat) / 2, (lo.lon + hi.lon) / 2};
-    const auto dx     = (hi.lon - lo.lon) * 111320.0 * std::cos(center.lat * geo::deg2rad);
-    const auto dy     = (hi.lat - lo.lat) * 110540.0;
-    constexpr auto margin = 16.f;
-    const auto top    = 26.f; // status line
-    const auto avail_w = canvas_w - 2 * margin;
-    const auto avail_h = canvas_h - Ui::band_h - top - margin - 20.f; // + the summary line
-    const auto mpp    = std::max({dx / avail_w, dy / avail_h, 2.0});
-    auto       v      = MapView{center, 0.0, mpp, true};
-    v.anchor_x        = canvas_w / 2.f;
-    v.anchor_y        = top + avail_h / 2.f;
+    const auto     center  = LatLon{(lo.lat + hi.lat) / 2, (lo.lon + hi.lon) / 2};
+    const auto     dx      = (hi.lon - lo.lon) * 111320.0 * std::cos(center.lat * geo::deg2rad);
+    const auto     dy      = (hi.lat - lo.lat) * 110540.0;
+    constexpr auto margin  = 16.f;
+    const auto     top     = 26.f; // status line
+    const auto     avail_w = canvas_w - 2 * margin;
+    const auto     avail_h = canvas_h - Ui::band_h - top - margin - 20.f; // + the summary line
+    const auto     mpp     = std::max({dx / avail_w, dy / avail_h, 2.0});
+    auto           v       = MapView{center, 0.0, mpp, true};
+    v.anchor_x             = canvas_w / 2.f;
+    v.anchor_y             = top + avail_h / 2.f;
     return v;
 }
 
@@ -847,12 +850,12 @@ auto App::draw_overview_overlay() -> void {
         return;
     }
     // summary line: distance, time, toll, search conditions
-    const auto& r   = current_route;
-    const auto  min = int(r.duration_s / 60 + 0.5);
+    const auto& r    = current_route;
+    const auto  min  = int(r.duration_s / 60 + 0.5);
     const auto  line = std::format("{:.1f}km {}:{:02d}  有料{}  [{}{}{}]", r.length_m / 1000.0, min / 60, min % 60,
                                    r.toll_m > 0 ? std::format("{:.1f}km", r.toll_m / 1000.0) : std::string("なし"),
                                    r.options.use_tolls ? "有料可" : "有料回避", r.options.winding ? " 曲" : "", r.options.wide ? " 広" : "");
-    auto tw = 0, th = 0;
+    auto        tw = 0, th = 0;
     text.measure(FontSize::sm, line, &tw, &th);
     // just above the info band (the top-left corner is where routes often start)
     const auto y = canvas_h - Ui::band_h - th - 8.f;
@@ -869,7 +872,7 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     // main map: follows the vehicle. Heading-up: eased heading, car low on
     // the screen (more road ahead); north-up: car in the middle of the map
     // area. While the panel is open the car moves to the right half's centre.
-    auto view = opts.overview ? overview_view() : MapView{last_fix.pos, view_heading.current(), zoom.current(), north_up};
+    auto view = opts.overview ? overview_view() : MapView{last_fix.pos, view_heading.deg, zoom.current(), north_up};
     if(!opts.overview) {
         const auto map_h = canvas_h - Ui::band_h;
         view.anchor_x    = float(canvas_w * (0.5 + 0.25 * panel_shift));
@@ -880,7 +883,7 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
         us.approaching = panel;
         set_label_keepout(view, ui.chrome_rects(us, canvas_w, canvas_h), 5);
         if(tile_map != nullptr) {
-            tile_map->set_label_slot(0);
+            tile_map->slot = 0;
         }
     }
     // with the panel open only the right half of the main map is visible:
@@ -891,9 +894,9 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     }
     auto map_t0 = SDL_GetTicksNS();
     map->draw(*renderer, view, canvas_w, canvas_h);
-    auto map_ns = SDL_GetTicksNS() - map_t0;
-    prof_main_level  = tile_map != nullptr ? tile_map->stats().level : -1;
-    prof_main_verts  = tile_map != nullptr ? tile_map->stats().verts : 0;
+    auto map_ns      = SDL_GetTicksNS() - map_t0;
+    prof_main_level  = tile_map != nullptr ? tile_map->stats.level : -1;
+    prof_main_verts  = tile_map != nullptr ? tile_map->stats.verts : 0;
     prof_panel_level = -1;
     prof_panel_verts = 0;
     draw_route(view, canvas_w, canvas_h, false);
@@ -914,13 +917,13 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
         const auto approach = pv.heading_deg;
         set_label_keepout(pv, {Ui::panel_arrow_rect(ui_state, canvas_w, canvas_h), Ui::panel_tag_rect(ui_state, canvas_w, canvas_h)}, 6);
         if(tile_map != nullptr) {
-            tile_map->set_label_slot(1);
+            tile_map->slot = 1;
         }
         map_t0 = SDL_GetTicksNS();
         map->draw(*renderer, pv, canvas_w, canvas_h);
         map_ns += SDL_GetTicksNS() - map_t0;
-        prof_panel_level = tile_map != nullptr ? tile_map->stats().level : -1;
-        prof_panel_verts = tile_map != nullptr ? tile_map->stats().verts : 0;
+        prof_panel_level = tile_map != nullptr ? tile_map->stats.level : -1;
+        prof_panel_verts = tile_map != nullptr ? tile_map->stats.verts : 0;
         draw_route(pv, canvas_w, canvas_h, true);
         draw_maneuver_point(pv, track.next_maneuver);
         draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos),
@@ -1003,7 +1006,7 @@ auto App::screenshot(const std::string& dir) -> void {
     std::strftime(name.data(), name.size(), "screenshot-%Y%m%d-%H%M%S.png", &tmv);
     if(opts.headless) {
         // reproducible runs: name the shot by the simulation time instead
-        std::snprintf(name.data(), name.size(), "shot-t%05d.png", int(clock.now()));
+        std::snprintf(name.data(), name.size(), "shot-t%05d.png", int(clock.sim_time));
     }
     // several shots within the same second get a -N suffix instead of overwriting
     const auto base = (dir.empty() ? std::string(".") : dir) + "/" + std::string(name.data(), std::strlen(name.data()) - 4);
@@ -1025,15 +1028,15 @@ auto App::record_frame() -> void {
 
 auto App::step(const double real_dt) -> void {
     real_time += real_dt;
-    const auto now = clock.now();
-    dispatch_script(clock.sched()); // schedule time, so a scripted resume is never stranded
+    const auto now = clock.sim_time;
+    dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     poll_router();
 
-    gnss.set_paused(clock.is_paused());
-    last_fix = gnss.sample(now);
+    gnss.paused = clock.paused;
+    last_fix    = gnss.sample(now);
 
-    auto events = std::vector<GuidanceEvent>();
-    const auto track = tracker.update(last_fix, now, events);
+    auto       events = std::vector<GuidanceEvent>();
+    const auto track  = tracker.update(last_fix, now, events);
     for(const auto& e : events) {
         log_guidance(e);
         switch(e.kind) {
@@ -1063,7 +1066,7 @@ auto App::step(const double real_dt) -> void {
     }
     // enlarge panel open / close (and switching to the next maneuver while open)
     {
-        const auto open = tracker.active() && track.approaching && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m;
+        const auto open = tracker.has && track.approaching && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m;
         if(open && (!was_approaching || track.next_maneuver != approach_maneuver)) {
             LOG_INFO(logger, "PANEL open maneuver=#{} dist={:.0f}m t={:.2f}", track.next_maneuver, track.dist_to_next_m, now);
         } else if(!open && was_approaching) {
@@ -1076,16 +1079,16 @@ auto App::step(const double real_dt) -> void {
         next_drive_log = (std::floor(now / drive_log_every) + 1) * drive_log_every;
         LOG_INFO(logger, "DRIVE t={:.1f} speed={:.1f}km/h target={:.1f}km/h limit={:.0f}km/h next=#{} next_maneuver_dist={:.0f}m off={:.0f}m remaining={:.0f}m eta={:.0f}s{}",
                  now, last_fix.speed * 3.6, gnss.target_speed() * 3.6, gnss.limit_speed() * 3.6, track.next_maneuver, track.dist_to_next_m, track.off_route_m,
-                 track.remaining_m, track.eta_s, gnss.is_diverted() ? " diverted" : "");
+                 track.remaining_m, track.eta_s, gnss.diverted ? " diverted" : "");
     }
 
     along_m = track.along_m;
     {
         // on an expressway (Valhalla road class 0) the view goes wider than the
         // speed alone gives: 80 km/h -> ~22 m/px, 100+ -> 34 (§3: 20-40 m/px)
-        auto target = zoom_for_speed(last_fix.speed);
-        const auto& rc = current_route.road_class;
-        if(tracker.active() && track.on_route && rc.size() + 1 >= route_cum.size() && route_cum.size() >= 2) {
+        auto        target = zoom_for_speed(last_fix.speed);
+        const auto& rc     = current_route.road_class;
+        if(tracker.has && track.on_route && rc.size() + 1 >= route_cum.size() && route_cum.size() >= 2) {
             const auto it = std::upper_bound(route_cum.begin(), route_cum.end(), along_m);
             const auto i  = std::min(rc.size() - 1, size_t(std::max<ptrdiff_t>(1, it - route_cum.begin()) - 1));
             if(!rc.empty() && rc[i] == 0) {
@@ -1095,7 +1098,7 @@ auto App::step(const double real_dt) -> void {
         zoom.update(avoid_dense_band(target), real_dt);
     }
     view_heading.update(last_fix.heading, real_dt);
-    if(tracker.active() && track.approaching && !track.arrived) {
+    if(tracker.has && track.approaching && !track.arrived) {
         if(panel_zoom_for != track.next_maneuver) {
             panel_zoom.reset(); // a new point: start at its own scale
             panel_zoom_for = track.next_maneuver;
@@ -1126,7 +1129,7 @@ auto App::step(const double real_dt) -> void {
     }
     // --shot: one frame once the first search has finished (route or failure)
     // (after a few frames, so the map's per-frame label budget has filled in)
-    if(!opts.shot.empty() && !routing && (tracker.active() || !route_error.empty() || !have_dest) && ++shot_frames >= 20) {
+    if(!opts.shot.empty() && !routing && (tracker.has || !route_error.empty() || !have_dest) && ++shot_frames >= 20) {
         save_png(opts.shot);
         LOG_INFO(logger, "shot: {}", opts.shot);
         running = false;
@@ -1147,13 +1150,13 @@ auto App::update_stats(const uint64_t frame_ns) -> void {
     }
     stat_frames += 1;
     stat_busy_ns += frame_ns;
-    stat_max_ns = std::max(stat_max_ns, frame_ns);
+    stat_max_ns        = std::max(stat_max_ns, frame_ns);
     const auto elapsed = now - stat_wall0;
     if(elapsed >= 1'000'000'000ull) {
         const auto fps = stat_frames * 1e9 / double(elapsed);
         const auto avg = double(elapsed) / stat_frames / 1e6;
         LOG_INFO(logger, "stats: {:.1f} fps, avg {:.2f} ms, max {:.2f} ms; map draw avg {:.2f} ms, max {:.2f} ms; busy avg {:.2f} ms (sim t={:.1f})",
-                 fps, avg, stat_max_ns / 1e6, stat_map_ns / 1e6 / stat_frames, stat_map_max_ns / 1e6, stat_busy_ns / 1e6 / stat_frames, clock.now());
+                 fps, avg, stat_max_ns / 1e6, stat_map_ns / 1e6 / stat_frames, stat_map_max_ns / 1e6, stat_busy_ns / 1e6 / stat_frames, clock.sim_time);
         stat_wall0      = now;
         stat_frames     = 0;
         stat_max_ns     = 0;
@@ -1198,7 +1201,7 @@ auto App::run() -> int {
             if(opts.stats && t_end - t0 > 33'000'000ull) {
                 LOG_INFO(logger, "SLOW frame {:.1f} ms: step {:.1f} (map cpu {:.1f}), gpu wait {:.1f}; main L{} {} verts, panel L{} {} verts; text cache {} (t={:.1f})",
                          (t_end - t0) / 1e6, (t_step - t0) / 1e6, prof_map_ns / 1e6, (t_end - t_step) / 1e6, prof_main_level, prof_main_verts,
-                         prof_panel_level, prof_panel_verts, text.size(), clock.now());
+                         prof_panel_level, prof_panel_verts, text.cache.size(), clock.sim_time);
             }
             if(cap_ns > 0) {
                 next_frame += cap_ns;
@@ -1210,11 +1213,11 @@ auto App::run() -> int {
                 }
             }
             // cap on schedule time so a paused sim still terminates
-            if(opts.max_sim_time > 0 && clock.sched() >= opts.max_sim_time) {
+            if(opts.max_sim_time > 0 && clock.sched_time >= opts.max_sim_time) {
                 LOG_INFO(logger, "reached max_sim_time");
                 running = false;
             }
-            if(arrived_at >= 0 && clock.now() - arrived_at > 2.0) {
+            if(arrived_at >= 0 && clock.sim_time - arrived_at > 2.0) {
                 LOG_INFO(logger, "stopping 2s after arrival");
                 running = false;
             }
@@ -1242,7 +1245,7 @@ auto App::run() -> int {
             clock.advance_realtime(dt);
             step(dt);
             update_stats(SDL_GetTicksNS() - now);
-            if(opts.max_sim_time > 0 && clock.sched() >= opts.max_sim_time) {
+            if(opts.max_sim_time > 0 && clock.sched_time >= opts.max_sim_time) {
                 running = false;
             }
         }
@@ -1251,7 +1254,7 @@ auto App::run() -> int {
     if(!opts.record_dir.empty() && frame_no > 0 && last_recorded != frame_no - 1) {
         record_frame();
     }
-    LOG_INFO(logger, "run finished at sim t={:.2f}, {} frames", clock.now(), frame_no);
+    LOG_INFO(logger, "run finished at sim t={:.2f}, {} frames", clock.sim_time, frame_no);
     return 0;
 }
 

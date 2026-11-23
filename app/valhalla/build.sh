@@ -2,7 +2,7 @@
 # Fetch, patch, build and install the s660-hud Valhalla fork.
 #
 # Reproducible from nothing: clones upstream valhalla at the pinned commit
-# (UPSTREAM_COMMIT), applies the patches in patches/, then configures, builds
+# (upstream-commit), applies the patches in patches/, then configures, builds
 # (-j2, for the weak PSU / limited RAM) and installs into third_party/prefix/.
 #
 # Idempotent / resumable: re-running skips steps already done. To force a clean
@@ -19,7 +19,7 @@ BUILD_DIR="$SRC_DIR/build"
 PREFIX_DIR="$NAV_DIR/third_party/prefix"
 LOG="$NAV_DIR/logs/valhalla-build.log"
 PATCH_DIR="$SCRIPT_DIR/patches"
-UPSTREAM_COMMIT=$(cat "$SCRIPT_DIR/UPSTREAM_COMMIT")
+UPSTREAM_COMMIT=$(cat "$SCRIPT_DIR/upstream-commit")
 UPSTREAM_URL="https://github.com/valhalla/valhalla"
 
 JOBS="${JOBS:-2}"

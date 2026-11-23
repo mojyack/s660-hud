@@ -90,12 +90,12 @@ auto main(const int argc, const char* const* const argv) -> int {
 
     auto map = TileMap();
     if(!map.open(map_path)) {
-        fprintf(stderr, "map: %s\n", map.error().c_str());
+        fprintf(stderr, "map: %s\n", map.err.c_str());
         return 2;
     }
-    map.set_text(&text);
-    map.set_labels(labels);
-    map.set_new_label_budget(0); // single frame: shape every label now
+    map.text             = &text;
+    map.labels_on        = labels;
+    map.new_label_budget = 0; // single frame: shape every label now
 
     const auto frame = [&]() {
         map.draw(renderer, view, canvas_w, canvas_h);
@@ -131,7 +131,7 @@ auto main(const int argc, const char* const* const argv) -> int {
         printf("bench %d frames: map draw (tessellate+submit) avg %.3f ms max %.3f ms; incl. rasterization (%s) avg %.3f ms\n",
                bench, cpu_ns / 1e6 / bench, cpu_max / 1e6, SDL_GetRendererName(sdl), total_ns / 1e6 / bench);
     }
-    const auto& st = map.stats();
+    const auto& st = map.stats;
     printf("level %d tiles %d lines %d verts %lu labels %d draw %.3f ms\n", st.level, st.tiles, st.lines,
            (unsigned long)st.verts, st.labels, st.draw_ns / 1e6);
 

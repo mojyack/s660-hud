@@ -6,7 +6,7 @@
 
 | ファイル | 役割 |
 |---|---|
-| `valhalla/UPSTREAM_COMMIT` | 固定した upstream commit `999bbcc6a3edc1c008a7ef56f5c6fd7c177d79c9`（valhalla master、version 3.9.3） |
+| `valhalla/upstream-commit` | 固定した upstream commit `999bbcc6a3edc1c008a7ef56f5c6fd7c177d79c9`（valhalla master、version 3.9.3） |
 | `valhalla/build.sh` | 取得（`git clone` + `submodule update --init --recursive`）、パッチ適用（適用済みならスキップ）、cmake（Release、Ninja）、`-j2` でのビルド、`third_party/prefix` へのインストール。何度実行しても同じ結果になる。ログは `logs/valhalla-build.log`、時間とピークメモリは `logs/valhalla-build-time.log` |
 | `valhalla/patches/0001-build-relax-spatialite-tools-requirement.patch` | CMake: spatialite の CLI ツール（`spatialite_tool`・`spatialite`）が無いと FATAL になる処理を WARNING に変える。Arch には libspatialite しか無い。CLI は `valhalla_build_timezones` だけが使う |
 | `valhalla/patches/0002-autocost-winding-wide-factor.patch` | **本題**。`options.proto` に `winding_factor`（101）・`wide_factor`（102）を追加。`autocost.cc` で JSON を解析し、`EdgeCost` に反映する（§4） |
@@ -14,8 +14,8 @@
 | `valhalla/valhalla.json.in` | `valhalla_build_config` の出力から作った設定のテンプレート。`@TILE_DIR@`・`@TILE_EXTRACT@`・`@CONCURRENCY@`・`@ADMIN_DB@`・`@TZ_DB@` を置換する。`service_limits.max_distance_disable_hierarchy_culling` は 0 から **300000** に変えた（§5） |
 | `valhalla/build-tiles.sh <input.pbf> <outdir>` | 設定の生成、`valhalla_build_tiles`、`valhalla_build_extract`（tar）。出力は `<outdir>/valhalla.json`、`tiles/`、`tiles.tar`、`build-tiles-time.log`。環境変数 `CONCURRENCY`（既定 2） |
 | `valhalla/test/meson.build` | アプリと同じ構成（meson、C++23）で libvalhalla をリンクする例 |
-| `valhalla/test/nav_route_test.cc` | `valhalla::tyr::actor_t` に JSON を渡して route を呼ぶ最小のプログラム。距離・時間・cost・has_toll・形状の曲がり具合（turniness、deg/km）・shape を出力する。`NAV_ROUTE_TEST_RAW=1` で応答の JSON をそのまま出す |
-| `valhalla/test/edge_stats.cc` | タイル内のエッジ属性（curvature・lanecount・classification・density・toll）の分布を、階層ごと・距離の重み付きで出す。ノードの drive_on_right も数える |
+| `valhalla/test/nav-route-test.cc` | `valhalla::tyr::actor_t` に JSON を渡して route を呼ぶ最小のプログラム。距離・時間・cost・has_toll・形状の曲がり具合（turniness、deg/km）・shape を出力する。`NAV_ROUTE_TEST_RAW=1` で応答の JSON をそのまま出す |
+| `valhalla/test/edge-stats.cc` | タイル内のエッジ属性（curvature・lanecount・classification・density・toll）の分布を、階層ごと・距離の重み付きで出す。ノードの drive_on_right も数える |
 | `valhalla/test/compare.sh <config> <from> <to> [extra]` | 同じ 2 点を、探索条件 8 通りで探索して比べる |
 | `data/valhalla-test/` | 松山周辺の切り出し（`matsuyama.osm.pbf`、前回の試行で作成）、そのタイル（`tiles/`、`tiles.tar` 19MB）、`valhalla.json` |
 | `logs/valhalla-*.log` | ビルドのログ（`valhalla-build.log` は今回の一からのビルド、`*.resumed.log` は再開時のビルド）、タイル生成（`valhalla-tiles-test.log`）、エッジの分布（`valhalla-edge-stats.log`）、比較結果（`valhalla-compare.log`） |
@@ -97,7 +97,7 @@ Elapsed 0:13.0, Max RSS 227 MB, 104 タイル, tiles.tar 19MB
 
 - **長距離での階層化の影響は、四国のタイルができるまで確かめられない**（§5）。40km 以下の松山周辺では、階層の制限をきつくしても緩めても、ワインディングの経路はほとんど変わらなかった。
 - **admin・timezone の DB は作っていない**。影響は次のとおり:
-  - 走行側: 設定の `use_admin_db: true` のまま DB が無いと、`drive_on_right[admin_index]` が既定値の false になり、**すべてのノードが左側通行になる**（日本では正しい。edge_stats で確認）。`use_admin_db` を false にすると、way ごとの既定（右側通行）になり誤るので、**false にしないこと**（`build-tiles.sh` の冒頭にも書いた）。
+  - 走行側: 設定の `use_admin_db: true` のまま DB が無いと、`drive_on_right[admin_index]` が既定値の false になり、**すべてのノードが左側通行になる**（日本では正しい。edge-stats で確認）。`use_admin_db` を false にすると、way ごとの既定（右側通行）になり誤るので、**false にしないこと**（`build-tiles.sh` の冒頭にも書いた）。
   - 国・県の名前、国ごとのアクセスの上書き（`apply_country_overrides`）、国境のペナルティは無し。日本国内では問題にならない。
   - timezone が無いので、`depart_at`・`arrive_by` の時刻つき探索と、応答の現地時刻は使えない。到着予定時刻はアプリが `time` から計算すればよい。
   - admin DB は `valhalla_build_admins`（C++、libspatialite だけで動く。ビルド済み）で作れる見込み。ただし日本の国境リレーションが要るので、四国の切り出しではなく日本全域から境界だけ（`osmium tags-filter r/boundary=administrative`）を取り出して入力することになる。β1 には不要と判断して作っていない。
@@ -169,7 +169,7 @@ valhalla_private_deps = [
 ```
 - libvalhalla は**静的ライブラリ**。`dependency(..., static: true)` にすると meson が `libstdc++.a` まで静的にリンクするので使わず、必要な共有ライブラリを上のように並べる（`valhalla/test/meson.build` と同じ）。`tyr::actor_t` を使うだけなら spatialite・sqlite3・luajit・geos はリンク不要だった（mjolnir の一部だけが使う）。
 - インクルードは `-I prefix/include -I prefix/include/valhalla/third_party`（.pc の Cflags に入っている）。rapidjson・boost（property_tree）はシステムのものを使う。Valhalla 自体は C++20 でビルドされているが、アプリ側は C++23 で問題なかった。`boost::property_tree` の完全な型が要るときは `<boost/property_tree/ptree.hpp>` を自分で include する。
-- 最小の使い方（`valhalla/test/nav_route_test.cc`）:
+- 最小の使い方（`valhalla/test/nav-route-test.cc`）:
   ```cpp
   valhalla::midgard::logging::Configure({{"type", ""}});      // stdout に出させない
   const auto& config = valhalla::config("<outdir>/valhalla.json");
@@ -185,6 +185,6 @@ valhalla_private_deps = [
    "language":"ja-JP","units":"kilometers"}
   ```
   経路外からの再探索では、出発地に `"heading": <度>, "heading_tolerance": 45` を付けると、進行方向に沿った経路になる（Valhalla 標準）。
-- 応答: `trip.summary.{length(km), time(s), cost, has_toll}`、`trip.legs[i].shape`（polyline6。デコードの例は nav_route_test.cc の `decode_polyline6`）、`trip.legs[i].maneuvers[]`（`type`、`instruction`、`street_names`、`begin_shape_index`・`end_shape_index`、`length`、`time`、`sign`、`toll`、`highway` など）。
+- 応答: `trip.summary.{length(km), time(s), cost, has_toll}`、`trip.legs[i].shape`（polyline6。デコードの例は nav-route-test.cc の `decode_polyline6`）、`trip.legs[i].maneuvers[]`（`type`、`instruction`、`street_names`、`begin_shape_index`・`end_shape_index`、`length`、`time`、`sign`、`toll`、`highway` など）。
 - ビルド済みのテスト: `valhalla/test/build/`（`cd valhalla/test && PKG_CONFIG_PATH=$PWD/../../third_party/prefix/lib/pkgconfig meson setup build && meson compile -C build`）。
-- 実行ファイルのサイズ: nav_route_test は 9.4MB（静的リンク分）。
+- 実行ファイルのサイズ: nav-route-test は 9.4MB（静的リンク分）。

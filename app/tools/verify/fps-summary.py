@@ -2,7 +2,7 @@
 # Summarize the --stats lines of a real-time run (NAV_FPS_CAP=30, x1).
 #   stats: <fps> fps, avg <wall ms/frame>, max <max busy ms>; map draw avg/max; busy avg <ms> (sim t=<s>)
 #   SLOW frame <ms>: ...  (t=<s>)              one line per frame over 33 ms
-# usage: fps_summary.py LOG [T0 T1]   (only seconds with T0 <= sim t < T1)
+# usage: fps-summary.py LOG [T0 T1]   (only seconds with T0 <= sim t < T1)
 import re
 import sys
 

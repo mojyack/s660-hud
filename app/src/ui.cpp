@@ -135,10 +135,10 @@ struct IconPainter {
                 pts.back()      = {e.x - ux * back, e.y - uy * back};
                 b.polyline(pts.data(), pts.size(), shaft + grow * 2, col);
                 // arrowhead triangle (grown by `grow` for the outline)
-                const auto tip  = SDL_FPoint{e.x + ux * grow * 1.6f, e.y + uy * grow * 1.6f};
-                const auto bx   = e.x - ux * (head_l + grow);
-                const auto by   = e.y - uy * (head_l + grow);
-                const auto hw   = head_w + grow * 1.6f;
+                const auto tip = SDL_FPoint{e.x + ux * grow * 1.6f, e.y + uy * grow * 1.6f};
+                const auto bx  = e.x - ux * (head_l + grow);
+                const auto by  = e.y - uy * (head_l + grow);
+                const auto hw  = head_w + grow * 1.6f;
                 b.tri(tip, {bx - uy * hw, by + ux * hw}, {bx + uy * hw, by - ux * hw}, col);
                 return;
             }
@@ -187,14 +187,14 @@ auto draw_maneuver_icon(GeomBatch& b, const float cx, const float cy, const floa
     switch(type) {
     case ManeuverType::roundabout: {
         // left-hand traffic: clockwise on screen, entering at the bottom
-        ip.shaft       = std::max(3.f, 11 * u);
-        const auto c   = SDL_FPoint{0, -6};
-        const auto R   = 24.f;
+        ip.shaft        = std::max(3.f, 11 * u);
+        const auto c    = SDL_FPoint{0, -6};
+        const auto R    = 24.f;
         auto       tdeg = float(((turn_degree % 360) + 360) % 360);
         if(tdeg > 180) {
             tdeg -= 360;
         }
-        const auto th  = tdeg * SDL_PI_F / 180.f;
+        const auto th = tdeg * SDL_PI_F / 180.f;
         // exit heading th (0 = up, + = right) -> screen angle of the exit point
         auto alpha = std::atan2(-std::cos(th), std::sin(th)) * 180.f / SDL_PI_F;
         while(alpha <= 90 + 20) {
@@ -258,7 +258,7 @@ auto draw_maneuver_icon(GeomBatch& b, const float cx, const float cy, const floa
             strokes.push_back(s);
             break;
         }
-        const auto a  = float(turn_angle(dir, turn_degree));
+        const auto a = float(turn_angle(dir, turn_degree));
         if(std::fabs(a) < 5) {
             strokes.push_back(Stroke{{{0, 46}, {0, -44}}, true, false});
             break;
@@ -271,7 +271,8 @@ auto draw_maneuver_icon(GeomBatch& b, const float cx, const float cy, const floa
         const auto R     = 14.f;
         const auto len   = sharp ? 40.f : 32.f;
         const auto x0    = -sx * std::sin(th) * (sharp ? 18.f : 20.f);
-        const auto y0    = sharp ? -14.f : std::fabs(a) > 60 ? 6.f : 0.f;
+        const auto y0    = sharp ? -14.f : std::fabs(a) > 60 ? 6.f
+                                                             : 0.f;
         auto       st    = Stroke{};
         st.pts.push_back({x0, 46});
         for(auto i = 0; i <= 8; i += 1) {
@@ -348,7 +349,8 @@ auto box_on_right(const UiState& s) -> bool {
 
 // a short description when Valhalla gives no junction / road / direction name
 auto maneuver_phrase(const UiState& s) -> std::string {
-    const auto side = is_left(s.next_dir) ? "左" : is_right(s.next_dir) ? "右" : "";
+    const auto side = is_left(s.next_dir) ? "左" : is_right(s.next_dir) ? "右"
+                                                                        : "";
     switch(s.next_type) {
     case ManeuverType::exit:
         return std::string("出口 ") + (*side != 0 ? side : "左") + "方向";
@@ -461,7 +463,7 @@ auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, cons
         const auto bh  = 56.f;
         const auto bx  = (w - bw) / 2;
         // high on the map: the car sits at 0.74 (heading-up) or the middle (north-up) of the map area
-        const auto by  = status_h + 10;
+        const auto by = status_h + 10;
         r.fill_rect(bx, by, bw, bh, colors::band_bg);
         r.fill_rect(bx, by, bw, 3, colors::green);
         r.fill_rect(bx, by + bh - 3, bw, 3, colors::green);
@@ -623,7 +625,7 @@ auto Ui::draw_status(const Renderer& r, TextCache& text, const UiState& s, const
     for(auto i = size_t(0); i < n; i += 1) {
         total += float(text.width(FontSize::xs, chips[i].label)) + 8;
     }
-    status_w = total;
+    status_w      = total;
     const auto x0 = float(w) - total;
     r.fill_rect(x0, 0, total, status_h, colors::band_bg);
     auto x = x0 + 6;

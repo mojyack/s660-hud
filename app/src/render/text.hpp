@@ -17,11 +17,11 @@
 // collision test, scrolled off and back) don't pay the shaping + glyph upload
 // again (that was the cause of > 33 ms frames).
 enum class FontSize {
-    xs,  // 13px  - minor labels (>= the 12px floor of §2-8)
-    sm,  // 15px
-    md,  // 20px
-    lg,  // 28px bold - names / distances in the enlarged panel
-    xl,  // 36px bold - countdown distance in the enlarged panel
+    xs, // 13px  - minor labels (>= the 12px floor of §2-8)
+    sm, // 15px
+    md, // 20px
+    lg, // 28px bold - names / distances in the enlarged panel
+    xl, // 36px bold - countdown distance in the enlarged panel
     count,
 };
 
@@ -31,19 +31,18 @@ enum class Align {
     right,
 };
 
-class TextCache {
-  private:
+struct TextCache {
     struct Entry {
         TTF_Text* text;
         uint64_t  used; // frame number of the last use
     };
     static constexpr auto keep_frames = uint64_t(150); // ~5 s at 30 fps
     static constexpr auto max_entries = size_t(1500);  // hard cap (then: drop everything idle this frame)
-    uint64_t frame = 1;
+    uint64_t              frame       = 1;
 
-    TTF_TextEngine*                       engine = nullptr;
+    TTF_TextEngine*                                engine = nullptr;
     std::array<TTF_Font*, size_t(FontSize::count)> fonts{};
-    std::unordered_map<std::string, Entry> cache;
+    std::unordered_map<std::string, Entry>         cache;
 
     auto key(const FontSize size, const std::string_view s) const -> std::string {
         return std::to_string(int(size)) + "\x1f" + std::string(s);
@@ -64,7 +63,6 @@ class TextCache {
         return t;
     }
 
-  public:
     auto init(SDL_Renderer* const r, const char* const regular, const char* const bold) -> bool {
         engine = TTF_CreateRendererTextEngine(r);
         if(engine == nullptr) {
@@ -138,7 +136,8 @@ class TextCache {
         auto h = 0;
         TTF_GetTextSize(t, &w, &h);
         TTF_SetTextColor(t, c.r, c.g, c.b, c.a);
-        const auto dx = align == Align::center ? w / 2.f : align == Align::right ? float(w) : 0.f;
+        const auto dx = align == Align::center ? w / 2.f : align == Align::right ? float(w)
+                                                                                 : 0.f;
         TTF_DrawRendererText(t, x - dx, y);
     }
 
@@ -155,10 +154,6 @@ class TextCache {
             }
         }
         frame += 1;
-    }
-
-    auto size() const -> size_t {
-        return cache.size();
     }
 
     auto deinit() -> void {

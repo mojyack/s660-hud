@@ -1,6 +1,6 @@
 # .nmap map file format (version 2)
 
-The map file written by `tools/maptile` and read by `src/map/tile_reader.hpp`
+The map file written by `tools/maptile` and read by `src/map/tile-reader.hpp`
 (`nmap::TileReader`) / drawn by `src/map/renderer.cpp` (`TileMap`).
 The C++ definition is `src/map/format.hpp`; this document explains it.
 

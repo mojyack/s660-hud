@@ -1,5 +1,5 @@
 project(
-    'nav_route_test',
+    'nav-route-test',
     'cpp',
     default_options: ['cpp_std=c++23', 'buildtype=release'],
 )
@@ -25,15 +25,15 @@ valhalla_private_deps = [
 ]
 
 executable(
-    'nav_route_test',
-    'nav_route_test.cc',
+    'nav-route-test',
+    'nav-route-test.cc',
     dependencies: [valhalla_dep, valhalla_private_deps],
     install: false,
 )
 
 executable(
-    'edge_stats',
-    'edge_stats.cc',
+    'edge-stats',
+    'edge-stats.cc',
     dependencies: [valhalla_dep, valhalla_private_deps],
     install: false,
 )

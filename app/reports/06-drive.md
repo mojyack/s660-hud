@@ -6,13 +6,13 @@
 
 | ファイル | 役割 |
 |---|---|
-| `src/dummy_gnss.hpp/.cpp` | **作り直し**。`DummyGnss`（経路に沿った走行シミュレーション）と `plan_detour()`（`D` キーの「曲がり損ね」の計画） |
-| `src/route_tracker.hpp/.cpp` | **作り直し**。スナップ、残り距離・時間、経路外の判定、案内イベント |
+| `src/dummy-gnss.hpp/.cpp` | **作り直し**。`DummyGnss`（経路に沿った走行シミュレーション）と `plan_detour()`（`D` キーの「曲がり損ね」の計画） |
+| `src/route-tracker.hpp/.cpp` | **作り直し**。スナップ、残り距離・時間、経路外の判定、案内イベント |
 | `src/geo.hpp` | 追加: `angle_diff_deg`、`offset`（方位と距離で移動）、`segment_distance_m`（点と線分の距離）、`cumulative_lengths`、`point_at`（累積長からの二分探索） |
-| `src/nav_types.hpp` | 追加: `is_guided(Maneuver)`（案内対象か）、`maneuver_type_name`・`turn_dir_name`・`guidance_kind_name`（ログ用）、`GuidanceEvent::dist_m`、`TrackState::off_route_m`・`rerouting` |
+| `src/nav-types.hpp` | 追加: `is_guided(Maneuver)`（案内対象か）、`maneuver_type_name`・`turn_dir_name`・`guidance_kind_name`（ログ用）、`GuidanceEvent::dist_m`、`TrackState::off_route_m`・`rerouting` |
 | `src/app.cpp/.hpp` | `D` キー（`App::deviate()`。迂回路は 2 つ目の Router `detour_router` で同期探索）、`gnss.set_route(Route)`、一時停止中の車速 0、ログ（`GUIDE`・`REROUTE`・`ARRIVE`・`DEVIATE`・`PANEL`・`DRIVE`）、環境変数 `NAV_GNSS_NOISE`・`NAV_DRIVE_LOG`、**画面なしでは探索中にシミュレーション時刻を止める**（§3 の注意を参照） |
-| `meson.build` | `src/dummy_gnss.cpp`・`src/route_tracker.cpp` を追加 |
-| `reports/06-drive/` | PNG（`deviate-1..4`、`paused.png`）、イベントのログ（`<preset>-events.log`）、表（`guide-tables.md`）、ログから表を作るスクリプト `guide_table.py` |
+| `meson.build` | `src/dummy-gnss.cpp`・`src/route-tracker.cpp` を追加 |
+| `reports/06-drive/` | PNG（`deviate-1..4`、`paused.png`）、イベントのログ（`<preset>-events.log`）、表（`guide-tables.md`）、ログから表を作るスクリプト `guide-table.py` |
 
 ### DummyGnss（`src/dummy_gnss.*`）
 - **目標速度**: `Route::speed_mps`（区間ごと。05 の制限速度または Valhalla の推定）。無ければ `road_class` ごとの既定値（motorway 80 / trunk 60 / primary・secondary 50 / tertiary 40 / unclassified・residential 30 / service 20 km/h）。どちらも無ければ 40 km/h。
@@ -77,7 +77,7 @@
 - 実時間は 4 本を並列に走らせたときの値（他のワーカーも動いている）。
 
 ### B. 案内イベントの列（maneuver ごと。`dist` はイベントが出たときの maneuver までの距離、`@` はシミュレーション時刻）
-全プリセットの表は `reports/06-drive/guide-tables.md`（`python3 reports/06-drive/guide_table.py LOG` で作れる）。代表として city と toll:
+全プリセットの表は `reports/06-drive/guide-tables.md`（`python3 reports/06-drive/guide-table.py LOG` で作れる）。代表として city と toll:
 
 **city**（一般道のみ、300 m / 100 m）
 | # | type | 予告 | 直前 | 通過 |
@@ -197,7 +197,7 @@ t=3318.4 speed=46.9 target=55.0 limit=55
 cd nav
 meson setup build-06 && ninja -C build-06 -j2
 NAV_DRIVE_LOG=1 ./build-06/s660-nav --headless --preset city --speed 16 --max-sim-time 9000 [--script s.txt]
-python3 reports/06-drive/guide_table.py LOG     # 案内イベントの表（maneuver ごと）
+python3 reports/06-drive/guide-table.py LOG     # 案内イベントの表（maneuver ごと）
 meson setup build-06-asan -Db_sanitize=address,undefined -Db_lundef=false && ninja -C build-06-asan -j2
 ```
 - 所要時間（×16、画面なし、並列実行時）: city 29 s、wide 71 s、toll 2.5 分、winding 4.8 分。ASan の city は 28 s（RSS 434 MB）。
@@ -205,8 +205,8 @@ meson setup build-06-asan -Db_sanitize=address,undefined -Db_lundef=false && nin
 
 ### API
 - `DummyGnss`: `set_route(const Route&)`（**引数が Route に変わった**）、`divert(Detour)`、`set_paused(bool)`、`set_noise(σ)`、`sample(t)`、`distance_along()`、`is_diverted()`、`target_speed()`・`limit_speed()`（ログ用）、`at_end()`。定数 `accel_mps2 = 1.5`、`decel_mps2 = 2.0`、`lat_acc_mps2 = 2.5`。
-- `plan_detour(Router&, const Route&, along, speed, SearchOptions) -> optional<DetourPlan>`（`dummy_gnss.hpp`）。Router を同期的に何回か（最大 6 回）呼ぶ。
+- `plan_detour(Router&, const Route&, along, speed, SearchOptions) -> optional<DetourPlan>`（`dummy-gnss.hpp`）。Router を同期的に何回か（最大 6 回）呼ぶ。
 - `RouteTracker`: `set_route(Route)`、`update(fix, t, events) -> TrackState`、`active()`。定数（`off_dist_m` 30、`off_time_s` 3、`reroute_retry` 15、`arrive_m` 25、`pass_m` 20、`pass_gap_s` 1.5、`skip_m` 5、`prenotice_m(hw)`・`imminent_m(hw)`）は public。
 - `TrackState::next_maneuver` は**次の案内対象の** maneuver（continue / becomes は飛ばす）。`dist_to_next_m` もその maneuver まで。Ui の矢印・拡大パネルはこれを使えばよい。
 - `GuidanceEvent::dist_m`: イベントが出たときの maneuver までの距離（到着では目的地までの直線距離、リルートでは経路からの距離）。
-- `is_guided(const Maneuver&)`（`nav_types.hpp`）: 案内対象かどうか。Ui で使うときも同じ判定にすると揃う。
+- `is_guided(const Maneuver&)`（`nav-types.hpp`）: 案内対象かどうか。Ui で使うときも同じ判定にすると揃う。

@@ -2,8 +2,8 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
-#include <utility>
 #include <string_view>
+#include <utility>
 
 #include "geo.hpp"
 
@@ -18,9 +18,9 @@ struct Options {
     bool headless   = false; // --headless: offscreen, no real window/audio
 
     // recording / scripting
-    std::string record_dir;    // --record DIR
+    std::string record_dir;        // --record DIR
     int         record_every = 30; // --record-every N (frames)
-    std::string script;        // --script FILE
+    std::string script;            // --script FILE
 
     // route
     std::optional<LatLon> from;   // --from lat,lon
@@ -30,9 +30,9 @@ struct Options {
                                   // preset's ("toll,notoll,winding,nowinding,wide,nowide")
 
     // overview / one-shot screenshots (task 05: route comparison)
-    bool        overview = false;   // --overview: north-up, scaled to fit the whole route
-    std::optional<std::pair<LatLon, LatLon>> overview_box; // --overview-box lat,lon,lat,lon (fixed extent)
-    std::string shot;               // --shot PATH: once the route is solved, save one frame and exit
+    bool                                     overview = false; // --overview: north-up, scaled to fit the whole route
+    std::optional<std::pair<LatLon, LatLon>> overview_box;     // --overview-box lat,lon,lat,lon (fixed extent)
+    std::string                              shot;             // --shot PATH: once the route is solved, save one frame and exit
 
     // simulation
     double speed        = 1;  // --speed N (initial fast-forward x1/x4/x16, nearest)
@@ -40,8 +40,8 @@ struct Options {
     int    fps          = 30; // --fps N (headless simulation frame rate)
 
     // assets
-    std::string font;      // --font PATH (regular)
-    std::string font_bold; // --font-bold PATH (default: --font if given, else Noto Sans CJK Bold)
+    std::string font;              // --font PATH (regular)
+    std::string font_bold;         // --font-bold PATH (default: --font if given, else Noto Sans CJK Bold)
     std::string data_dir = "data"; // --data DIR
 
     // sound

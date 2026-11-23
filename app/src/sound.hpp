@@ -22,15 +22,13 @@ enum class Se {
 
 auto se_name(Se kind) -> const char*;
 
-class Sound {
-  private:
+struct Sound {
     static constexpr auto rate = 48000;
 
     std::array<std::vector<float>, size_t(Se::count)> pcm;
-    SDL_AudioStream*                                  stream  = nullptr;
+    SDL_AudioStream*                                  stream      = nullptr;
     bool                                              have_device = false;
 
-  public:
     // synthesize all effects; open the default audio device unless open_device is
     // false (headless). Always succeeds (silent fallback on audio failure).
     auto init(bool open_device) -> void;

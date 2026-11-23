@@ -66,7 +66,7 @@ sh nav/scripts/find-pois.sh            # 既定の入力: nav/data/shikoku.osm.p
 ```
 
 駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `nav/data/pois.geojson` に書き出し、
-デモルートの候補（名前と座標）を表示する（`pick_pois.py`）。オフラインで動く。
+デモルートの候補（名前と座標）を表示する（`pick-pois.py`）。オフラインで動く。
 
 ## [3] 経路探索タイル（Valhalla）
 
@@ -78,7 +78,7 @@ CONCURRENCY=2 sh nav/valhalla/build-tiles.sh nav/data/shikoku.osm.pbf nav/data/v
 
 - 出力: `data/valhalla/valhalla.json`（`valhalla/valhalla.json.in` から生成）、`tiles/`、`tiles.tar`（アプリはこちらを mmap する）、`build-tiles-time.log`。
 - 四国: **1 分 38 秒、最大 RSS 673 MB、`tiles.tar` 152 MiB**（221 タイル）。
-- 道路の既定速度は日本向けの `valhalla/default_speeds_japan.json`（環境変数 `DEFAULT_SPEEDS` で差し替え）。maxspeed タグがあればタグを優先する（パッチ 0004）。
+- 道路の既定速度は日本向けの `valhalla/default-speeds-japan.json`（環境変数 `DEFAULT_SPEEDS` で差し替え）。maxspeed タグがあればタグを優先する（パッチ 0004）。
 - admin / timezone の DB は作らない。`use_admin_db: true` のまま DB が無いと全ノードが左側通行になり、日本では正しい（**false にしないこと**）。
 - `service_limits.max_distance_disable_hierarchy_culling` を 300 km にしてある（ワインディング優先で `disable_hierarchy_pruning` を使うため。四国内は収まる）。
 - Valhalla のビルドと同時に走らせない（メモリ）。日本全域ではおよそ 20 倍の時間・メモリになる見込みで、`CONCURRENCY` を下げる。

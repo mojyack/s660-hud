@@ -28,8 +28,7 @@ struct TileView {
     }
 };
 
-class TileReader {
-  private:
+struct TileReader {
     const uint8_t* base = nullptr;
     size_t         size = 0;
 
@@ -42,7 +41,6 @@ class TileReader {
         return off <= size && len <= size - off;
     }
 
-  public:
     // returns an error message, or empty on success
     auto open(const std::string& path) -> std::string {
         close();
@@ -95,8 +93,8 @@ class TileReader {
         }
     }
 
-    TileReader() = default;
-    TileReader(const TileReader&) = delete;
+    TileReader()                                     = default;
+    TileReader(const TileReader&)                    = delete;
     auto operator=(const TileReader&) -> TileReader& = delete;
     ~TileReader() {
         close();
@@ -104,10 +102,6 @@ class TileReader {
 
     auto is_open() const -> bool {
         return base != nullptr;
-    }
-
-    auto file_size() const -> size_t {
-        return size;
     }
 
     auto header() const -> const FileHeader& {

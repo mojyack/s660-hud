@@ -7,7 +7,7 @@ Valhalla をソースからビルドし、ライブラリ（libvalhalla）とし
 
 ## 方針（マスターの決定）
 - **フォークの管理方法**: upstream（https://github.com/valhalla/valhalla ）の master の最新 commit を 1 つ選んで固定し、`--recursive` で clone する（Valhalla は git submodule を持つので、submod ツールではなくスクリプトで取得する）。自分の変更は **パッチファイル** `nav/valhalla/patches/NNNN-*.patch`（`git format-patch` か `git diff` 形式）で管理する。
-- 取得・パッチ適用・ビルド・インストールを行うスクリプト `nav/valhalla/build.sh` を作る。固定する commit は `nav/valhalla/UPSTREAM_COMMIT` に書く。
+- 取得・パッチ適用・ビルド・インストールを行うスクリプト `nav/valhalla/build.sh` を作る。固定する commit は `nav/valhalla/upstream-commit` に書く。
   - ソース: `nav/third_party/valhalla/`、ビルド: `nav/third_party/valhalla/build/`、インストール先: `nav/third_party/prefix/`（`CMAKE_INSTALL_PREFIX`）。
   - CMake: Release（`-O2`）、テストは無効でよい（ビルド時間を減らすため）。data tools（タイル生成）は有効、Python バインディング・HTTP サービス（prime_server）は無効。`ENABLE_SINGLE_FILES_WERROR` などで落ちるなら無効化する。
   - **`-j2` でビルドする（OOM と電源の対策）**。ビルドログは `nav/logs/valhalla-build.log`。ビルドは 1 時間以上かかる可能性がある。

@@ -19,8 +19,7 @@ class actor_t;
 //   wide               -> wide_factor = 1
 // RouteRequest::heading (reroutes) becomes heading / heading_tolerance on the
 // origin so the new route continues in the direction of travel.
-class ValhallaRouter final : public Router {
-  private:
+struct ValhallaRouter final : Router {
     std::string                             config_path;
     std::unique_ptr<valhalla::tyr::actor_t> actor;
     std::string                             init_error;
@@ -29,7 +28,6 @@ class ValhallaRouter final : public Router {
 
     auto ensure_actor() -> bool;
 
-  public:
     // config: path to valhalla.json (tile_extract / tile_dir are re-pointed at
     // files next to it when present, so a moved data dir still works)
     explicit ValhallaRouter(std::string config);

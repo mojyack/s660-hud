@@ -1,20 +1,20 @@
-#include "route_tracker.hpp"
+#include "route-tracker.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 auto RouteTracker::set_route(const Route& r) -> void {
-    route     = r;
-    has       = !route.empty();
-    arrived_  = false;
-    off_route = false;
-    off_since = -1;
-    pending   = false;
-    first     = true;
+    route       = r;
+    has         = !route.empty();
+    arrived     = false;
+    off_route   = false;
+    off_since   = -1;
+    pending     = false;
+    first       = true;
     last_pass_t = -1e9;
-    along     = 0;
-    cur       = 0;
-    cum       = geo::cumulative_lengths(route.shape);
+    along       = 0;
+    cur         = 0;
+    cum         = geo::cumulative_lengths(route.shape);
 
     const auto n = route.shape.size();
     seg_brg.assign(n, 0.0);
@@ -68,11 +68,11 @@ auto RouteTracker::snap(const Fix& fix, double* const dist_out, LatLon* const sn
     const auto lo     = first ? 0.0 : along - 30.0;
     const auto hi     = first ? 3000.0 : along + std::max(250.0, fix.speed * 6.0);
 
-    auto best_score = 1e18;
-    auto best_d     = 1e18;
-    auto best_s     = along;
-    auto best_p     = fix.pos;
-    const auto try_range = [&](const double s0, const double s1, const bool strict_heading) {
+    auto       best_score = 1e18;
+    auto       best_d     = 1e18;
+    auto       best_s     = along;
+    auto       best_p     = fix.pos;
+    const auto try_range  = [&](const double s0, const double s1, const bool strict_heading) {
         // first segment whose end is past s0
         auto i0 = size_t(std::upper_bound(cum.begin(), cum.end(), s0) - cum.begin());
         i0      = std::max(size_t(1), i0);
@@ -101,8 +101,8 @@ auto RouteTracker::snap(const Fix& fix, double* const dist_out, LatLon* const sn
     // off the route: maybe we rejoined it further ahead (never behind)
     if(best_d > off_dist_m && !first) {
         const auto keep_score = best_score, keep_d = best_d, keep_s = best_s;
-        const auto keep_p     = best_p;
-        best_score            = 1e18;
+        const auto keep_p = best_p;
+        best_score        = 1e18;
         try_range(hi, cum.back(), true);
         if(best_d > 15.0) {
             best_score = keep_score;
@@ -124,8 +124,8 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
     }
     const auto total = cum.back();
 
-    auto d_off = 0.0;
-    along      = snap(fix, &d_off, &st.snapped);
+    auto d_off     = 0.0;
+    along          = snap(fix, &d_off, &st.snapped);
     st.along_m     = along;
     st.off_route_m = d_off;
     st.remaining_m = std::max(0.0, total - along);
@@ -135,8 +135,8 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
         st.eta_s        = tt > 0 && route.duration_s > 0 ? route.duration_s * left / tt : left;
     }
 
-    if(arrived_) {
-        st.arrived     = true;
+    if(arrived) {
+        st.arrived       = true;
         st.next_maneuver = guided.empty() ? 0 : guided.back();
         return st;
     }
@@ -232,10 +232,10 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
     // arrival: close to the destination along the route, or at its very end
     const auto to_dest = geo::distance_m(fix.pos, route.shape.back());
     if(!off_now && (st.remaining_m <= arrive_m || along >= total - 1.0 || (to_dest <= arrive_m && st.remaining_m < 200))) {
-        arrived_ = true;
+        arrived = true;
         out.push_back({GuidanceKind::arrive, sim_time, route.maneuvers.empty() ? 0 : route.maneuvers.size() - 1, to_dest});
         st.approaching = false;
     }
-    st.arrived = arrived_;
+    st.arrived = arrived;
     return st;
 }

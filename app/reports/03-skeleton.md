@@ -15,12 +15,12 @@
 | `src/app.hpp/.cpp` | `App`: ウィンドウ / 画面なし、メインループ、キー処理、`--script`、録画、スクリーンショット、経路のオーバーレイ、自車マーク、拡大パネルの地図、統計。`SmoothZoom`（縮尺の補間） |
 | `src/clock.hpp` | `SimClock`: シミュレーション時刻（×1/×4/×16、一時停止） |
 | `src/geo.hpp` | `LatLon`、距離・方位・ポリライン上の補間 |
-| `src/nav_types.hpp` | 共通の型: `Fix`、`SearchOptions`、`Maneuver`、`Route`、`RouteRequest`、`GuidanceEvent`、`TrackState` |
-| `src/position_source.hpp` | `PositionSource` インターフェース |
-| `src/dummy_gnss.hpp` | `DummyGnss`（スタブ。経路に沿って 50km/h 一定で走る。`deviate()` で横に外れる） |
+| `src/nav-types.hpp` | 共通の型: `Fix`、`SearchOptions`、`Maneuver`、`Route`、`RouteRequest`、`GuidanceEvent`、`TrackState` |
+| `src/position-source.hpp` | `PositionSource` インターフェース |
+| `src/dummy-gnss.hpp` | `DummyGnss`（スタブ。経路に沿って 50km/h 一定で走る。`deviate()` で横に外れる） |
 | `src/router.hpp/.cpp` | `Router` インターフェース、`StubRouter`（L 字の経路と右左折 1 回）、`RouterService`（ワーカースレッドで非同期実行） |
-| `src/route_tracker.hpp` | `RouteTracker`（簡易版だが動く。スナップ、30m×3s で経路外、予告・直前・通過・到着・リルート） |
-| `src/map_renderer.hpp` | `MapView`、`MapRenderer` インターフェース、`PlaceholderMap`（地図の代わりに背景とグリッド） |
+| `src/route-tracker.hpp` | `RouteTracker`（簡易版だが動く。スナップ、30m×3s で経路外、予告・直前・通過・到着・リルート） |
+| `src/map-renderer.hpp` | `MapView`、`MapRenderer` インターフェース、`PlaceholderMap`（地図の代わりに背景とグリッド） |
 | `src/ui.hpp/.cpp` | `Ui`: 情報帯、拡大パネル、右上の状態表示、到着表示。`draw_turn_arrow`、`fmt_distance`、`fmt_clock` |
 | `src/render/renderer.hpp` | `Renderer`: `SDL_RenderGeometry` で描く図形（太線、三角形、円弧、グラデーション）。GLES2 の範囲だけを使う |
 | `src/render/text.hpp` | `TextCache`: SDL3_ttf のテキストエンジン。`(サイズ, 文字列)` ごとに `TTF_Text` をキャッシュする。そのフレームで使わなかったものは `frame_end()` で捨てる。サイズは xs13/sm15/md20/lg28(Bold) |
@@ -122,9 +122,9 @@ SDL_VIDEO_DRIVER=wayland ./build-03/s660-nav           # sway の中でウィン
 
 ### 差し込む場所（インターフェース）
 - **`Router`**（`src/router.hpp`）: `virtual auto solve(const RouteRequest&) -> Route`。ワーカースレッドで呼ばれ、時間がかかってよい。`App::init()` の `router.start(std::make_unique<StubRouter>())` を Valhalla 版に替える。`RouterService::request()` は待たずに id を返す。`poll()` は最新の id の結果だけを返し、古い結果は捨てる。`Route` に入れるもの: `shape`（WGS84）、`maneuvers`（`type`・`dir`・`shape_index`・`length_m`（その maneuver までの区間の長さ）・`road_name`・`toward`・`is_highway`）、`length_m`、`duration_s`、`options`。先頭は `ManeuverType::start`、最後は `destination` にする（`RouteTracker` がこの前提で動く）。探索に失敗したときの通知はまだ無い（空の `Route` を返すと `tracker.active()` が false になる）。必要なら `Route` に `error` を足す。
-- **`PositionSource`**（`src/position_source.hpp`）: `virtual auto sample(double sim_time) -> Fix`。`DummyGnss` は、それに加えて `set_route(shape)`、`set_fallback(LatLon)`、`deviate()` を App から呼ばれる。`Fix::heading` は度（北=0、時計回り）、`speed` は m/s。
-- **`RouteTracker`**（`src/route_tracker.hpp`）: `set_route(Route)`、`update(fix, sim_time, out_events) -> TrackState`、`active()`。イベントは `GuidanceKind::{prenotice, imminent, pass, arrive, reroute}`。距離のしきい値: 一般道 300/100m、高速 1000/300m（`Maneuver::is_highway` で決める）。`TrackState::approaching` が true のあいだ、拡大パネルを開く。
-- **`MapRenderer`**（`src/map_renderer.hpp`）: `draw(const Renderer&, const MapView&, w, h)`。地図を (0,0,w,h) の全体に描く。拡大パネルでは、App がクリップ矩形を設定し、`anchor` をパネルの中心にした `MapView` で同じ `draw()` を呼ぶ。そのため、**クリップの外を描いてもかまわないが、`view.anchor(w,h)` を中心の位置として必ず使うこと**。`project(view, w, h, LatLon) -> SDL_FPoint` は経路と自車マークの描画に使う。`MapView::zoom_mpp` は地上の m/px（メイン地図は 3〜14、パネルは一般道 1.5・高速 4.0）。
+- **`PositionSource`**（`src/position-source.hpp`）: `virtual auto sample(double sim_time) -> Fix`。`DummyGnss` は、それに加えて `set_route(shape)`、`set_fallback(LatLon)`、`deviate()` を App から呼ばれる。`Fix::heading` は度（北=0、時計回り）、`speed` は m/s。
+- **`RouteTracker`**（`src/route-tracker.hpp`）: `set_route(Route)`、`update(fix, sim_time, out_events) -> TrackState`、`active()`。イベントは `GuidanceKind::{prenotice, imminent, pass, arrive, reroute}`。距離のしきい値: 一般道 300/100m、高速 1000/300m（`Maneuver::is_highway` で決める）。`TrackState::approaching` が true のあいだ、拡大パネルを開く。
+- **`MapRenderer`**（`src/map-renderer.hpp`）: `draw(const Renderer&, const MapView&, w, h)`。地図を (0,0,w,h) の全体に描く。拡大パネルでは、App がクリップ矩形を設定し、`anchor` をパネルの中心にした `MapView` で同じ `draw()` を呼ぶ。そのため、**クリップの外を描いてもかまわないが、`view.anchor(w,h)` を中心の位置として必ず使うこと**。`project(view, w, h, LatLon) -> SDL_FPoint` は経路と自車マークの描画に使う。`MapView::zoom_mpp` は地上の m/px（メイン地図は 3〜14、パネルは一般道 1.5・高速 4.0）。
 - **`Ui`**（`src/ui.hpp`）: `UiState` を `App::build_ui_state()` で埋める。`Ui::panel_open(s)`、`Ui::panel_rect(w,h)`（左半分。情報帯の上まで）、`Ui::panel_map_rect(w,h)`（(4,4,232,132)）、`Ui::band_h`（38）。`Ui::draw(r, text, s, w, h, draw_panel_map)` のコールバックが、パネル内の地図を描く（App が渡している）。
 - **`Sound`**（`src/sound.hpp`）: `play(Se::{prenotice,imminent,pass,reroute,arrive}, sim_time)`。ログに `SE <種類> t=<秒>` を出す。デバイスが無くても安全に呼べる。
 - **`TextCache`**（`src/render/text.hpp`）: `draw(FontSize, utf8, x, y_top, Align, Color)`、`measure(...)`。`frame_end()` は App が毎フレーム呼ぶので、地図のラベルも同じキャッシュを使えばよい（`TileMap::set_text(&text)`）。

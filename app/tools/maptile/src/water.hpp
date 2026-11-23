@@ -17,7 +17,7 @@ namespace maptile {
 
 namespace detail {
 inline auto push_ogr_ring(Store& store, OGRGeometryH ring) -> RawRing {
-    auto r  = RawRing{store.pts.size(), 0};
+    auto       r = RawRing{store.pts.size(), 0};
     const auto n = OGR_G_GetPointCount(ring);
     for(auto i = 0; i < n; i += 1) {
         const auto w = to_wpt(OGR_G_GetY(ring, i), OGR_G_GetX(ring, i));

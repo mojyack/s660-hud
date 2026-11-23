@@ -21,6 +21,9 @@
 
 ## コードの書き方（C++）
 - **C++23 + meson**。ユーザーの既存プロジェクト `~/build/swaybarpp` と同じ書き方: 後置の戻り値型（`auto f() -> T`）、引数・ローカル変数の `const`、4 スペースインデント、`if(` `for(` `while(`（キーワードと括弧の間に空白なし）、`auto x = T()` 形式。
+- `class` ではなく `struct` を使う（`private:`/`public:` を書かない）。メンバを返す・代入するだけの getter/setter は作らず、メンバを直接読み書きする。
+- ファイル名の区切りはハイフン（`route-tracker.cpp`）。アンダーバーは使わない。
+- 書き終えたら `nav/.clang-format` で整形する（`clang-format -i <files>`。`tools/maptile/vendor/`・`src/util`・`src/macros` は除く）。
 - 依存ライブラリはユーザーの submod ツールで管理する（git submodule ではない）: `nav/submodules.txt` に `name url rev` を書き、`~/build/submod/submod clone` で `nav/submodules/` に取り込む。ユーザー自作の `cutil`（`src/util` にシンボリックリンク）・`cutil-macros`（`src/macros`）は swaybarpp と同じ置き方で使える。commit は `~/build/swaybarpp/submodules.txt` と同じものを使う。
 - 地図データなどの生成物は `nav/data/` に置く（git には入らない）。
 

@@ -3,7 +3,7 @@
 #include <string_view>
 
 #include "geo.hpp"
-#include "nav_types.hpp"
+#include "nav-types.hpp"
 
 // Demo routes (§5 of the master prompt). Endpoints are OSM features picked
 // from the Shikoku PBF by task 01 (scripts/find-pois.sh, reports/01-data.md);
@@ -27,12 +27,10 @@ inline constexpr Preset presets[] = {
     // JR 伊予西条駅 (n8599386263) -> 道の駅 天空の郷さんさん (a1251062182, 久万高原町):
     // expressway via Matsuyama normally; winding takes the mountain roads (黒森峠).
     // Starts with winding on (key 2 turns it off)
-    {"winding", "Iyo-Saijo sta. -> Michi-no-eki Kuma (winding: mountain pass)", {33.912416, 133.187577}, {33.661507, 132.898321},
-     SearchOptions{.use_tolls = true, .winding = true, .wide = false}},
+    {"winding", "Iyo-Saijo sta. -> Michi-no-eki Kuma (winding: mountain pass)", {33.912416, 133.187577}, {33.661507, 132.898321}, SearchOptions{.use_tolls = true, .winding = true, .wide = false}},
     // 伊予鉄 三津駅 (n3634554436, Matsuyama) -> 余戸駅 (n3637536523): prefectural roads normally; wide takes
     // the multi-lane national road. Starts with wide on (key 3 turns it off)
-    {"wide", "Mitsu sta. -> Yogo sta., Matsuyama (wide: multi-lane roads)", {33.863838, 132.719728}, {33.816035, 132.733663},
-     SearchOptions{.use_tolls = true, .winding = false, .wide = true}},
+    {"wide", "Mitsu sta. -> Yogo sta., Matsuyama (wide: multi-lane roads)", {33.863838, 132.719728}, {33.816035, 132.733663}, SearchOptions{.use_tolls = true, .winding = false, .wide = true}},
 };
 
 inline auto find_preset(const std::string_view name) -> std::optional<Preset> {

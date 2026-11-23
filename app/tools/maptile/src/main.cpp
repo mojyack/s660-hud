@@ -166,8 +166,8 @@ auto main(const int argc, const char* const* const argv) -> int {
     }
 
     // ---- write: header, level headers, levels, strings ----
-    const auto tmp = output + ".tmp";
-    auto* const f  = fopen(tmp.c_str(), "wb");
+    const auto  tmp = output + ".tmp";
+    auto* const f   = fopen(tmp.c_str(), "wb");
     if(f == nullptr) {
         fprintf(stderr, "[maptile] cannot open %s\n", tmp.c_str());
         return 3;
@@ -185,7 +185,7 @@ auto main(const int argc, const char* const* const argv) -> int {
     auto lhdrs      = std::vector<nmap::LevelHeader>(levels.size());
     auto ok         = fwrite(&hdr, sizeof(hdr), 1, f) == 1 && fwrite(lhdrs.data(), sizeof(nmap::LevelHeader), lhdrs.size(), f) == lhdrs.size();
 
-    auto tiler = maptile::Tiler(store, extent, f);
+    auto tiler  = maptile::Tiler(store, extent, f);
     auto coarse = maptile::Store();
     for(auto i = size_t(0); ok && i < levels.size(); i += 1) {
         const auto tl = Clock::now();

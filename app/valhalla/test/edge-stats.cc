@@ -2,7 +2,7 @@
 // depend on (curvature, lanecount, classification), per hierarchy level.
 // Weighted by edge length so short internal edges do not dominate.
 //
-//   edge_stats <config.json>
+//   edge-stats <config.json>
 
 #include <valhalla/baldr/graphreader.h>
 #include <valhalla/baldr/rapidjson_utils.h>
@@ -19,16 +19,16 @@ namespace {
 constexpr auto class_names = std::array{"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service", "invalid"};
 
 struct Stats {
-    std::array<double, 16>     curvature  = {};
-    std::array<double, 16>     lanes      = {};
-    std::array<double, 9>      klass      = {};
-    std::array<double, 16>     density    = {};
-    std::array<double, 16>     curv_sum_by_density = {};
-    std::array<std::array<double, 16>, 9> curvature_by_class = {};
-    std::array<double, 9>      toll_by_class = {};
-    double                     total      = 0;
-    size_t                     nodes_left  = 0;
-    size_t                     nodes_right = 0;
+    std::array<double, 16>                curvature           = {};
+    std::array<double, 16>                lanes               = {};
+    std::array<double, 9>                 klass               = {};
+    std::array<double, 16>                density             = {};
+    std::array<double, 16>                curv_sum_by_density = {};
+    std::array<std::array<double, 16>, 9> curvature_by_class  = {};
+    std::array<double, 9>                 toll_by_class       = {};
+    double                                total               = 0;
+    size_t                                nodes_left          = 0;
+    size_t                                nodes_right         = 0;
 };
 
 auto print_hist(const char* const title, const double* const values, const size_t n, const double total) -> void {

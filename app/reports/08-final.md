@@ -9,8 +9,8 @@
 | `README.md` | **新規**。概要、ディレクトリ構成、ビルド（依存・submod・Valhalla・アプリ）、データ生成（時間・メモリ・日本全域の注意）、実行（HU / PC モニタ / KMSDRM / sway / HDMI 音声）、キー・オプション・環境変数・プリセット、画面なしの検証モード、既知の問題 |
 | `scripts/README.md` | [3] Valhalla タイル・[4] 地図タイルの節を書いた（「後続タスクが追記」のままだった）。全体図の出力名を `data/map/*.nmap` に直し、四国のまとめの表を足した |
 | `tools/verify/run.sh` | `s660-nav` を `/usr/bin/time -v` で実行し、色を消したログ・終了コード・壁時計・最大 RSS を `reports/08-final/NAME.{log,time}` に残す（`NAV_BIN` でバイナリを替える） |
-| `tools/verify/check_log.py` | ログの検査: 案内イベント（GUIDE / REROUTE / ARRIVE）と `SE` が 1 対 1・同時刻か、しきい値からの遅れ（一般道 / 高速）、拡大パネルが案内 maneuver ごとに開き、通過前に閉じていないか |
-| `tools/verify/fps_summary.py` | `--stats` の集計（fps、処理時間、33 ms 超えのフレーム数。シミュレーション時刻の範囲を指定できる） |
+| `tools/verify/check-log.py` | ログの検査: 案内イベント（GUIDE / REROUTE / ARRIVE）と `SE` が 1 対 1・同時刻か、しきい値からの遅れ（一般道 / 高速）、拡大パネルが案内 maneuver ごとに開き、通過前に閉じていないか |
+| `tools/verify/fps-summary.py` | `--stats` の集計（fps、処理時間、33 ms 超えのフレーム数。シミュレーション時刻の範囲を指定できる） |
 | `reports/08-final/` | 全ログ（`drive-*`、`city-d`、`toll-d`、`wide-d`、`winding-rec`、`fps-*`、`asan-*`、`cond-*`）、`compare.txt`・`*.geojson`（routecmp）、`se-panel-check.txt`、`fps-summary.txt`、条件ごとの PNG（`cond-*.png`）、`shikoku-toll.png`、録画（`rec-*/`）、2×2 の確認用（`view/`）、スクリプト（`script-*.txt`） |
 | `../var/nav-beta1-report.md` | **新規**。ユーザー向けの最終報告 |
 | `../var/nav-beta1/` | スクリーンショット 13 枚（01〜13）と `city.mp4`（4.3 MB） |
@@ -55,7 +55,7 @@ PNG（`rec-city-d/`）: 曲がり損ねた直後に「ルートを外れまし�
 `H` をスクリプトで切り替えた（city t=120、toll t=2400、winding t=3000）。確認した PNG: city のノースアップ（`rec-city-d/frame-000122`、自車は中央で東向き、地名・路線番号は正立）、toll の高速のノースアップ（`rec-toll-d/frame-000141`・`000192`、パネルの「川之江JCT」も正立）、winding の山道（`rec-winding/frame-000103`・`000120`）。ヘディングアップは city・toll・wide の各フレーム。地図が回っても文字はすべて水平。
 
 ### 5. 拡大パネル — 合格
-`check_log.py`（`se-panel-check.txt`）: 6 本の実行の全ルートで、案内対象の maneuver（目的地を除く）はすべて `PANEL open` され、通過イベントより前に閉じた（または次に切り替わった）ものは 0 件。PNG で 1 つの交差点の流れを確認（city #5 左折「勝山」: t=160 パネルなし 350m → t=170 パネル 230m → t=190 0m → t=195 閉じて次 590m。`view/panel5.png`）。中身（白い輪の位置・矢印の向き・交差点名・路線番号 [20]）は案内地点と一致。
+`check-log.py`（`se-panel-check.txt`）: 6 本の実行の全ルートで、案内対象の maneuver（目的地を除く）はすべて `PANEL open` され、通過イベントより前に閉じた（または次に切り替わった）ものは 0 件。PNG で 1 つの交差点の流れを確認（city #5 左折「勝山」: t=160 パネルなし 350m → t=170 パネル 230m → t=190 0m → t=195 閉じて次 590m。`view/panel5.png`）。中身（白い輪の位置・矢印の向き・交差点名・路線番号 [20]）は案内地点と一致。
 
 ### 6. SE のタイミング — 合格
 `se-panel-check.txt` の要約（×16 / ×4 の実行。「遅れ」はしきい値を走って越えたときの、イベント時点でのしきい値との差）:
@@ -122,9 +122,9 @@ PNG（`rec-city-d/`）: 曲がり損ねた直後に「ルートを外れまし�
 cd nav
 meson setup build-08 && ninja -C build-08 -j3
 tools/verify/run.sh NAME --headless --preset city --speed 16 --max-sim-time 9000     # -> reports/08-final/NAME.{log,time}
-python3 -I tools/verify/check_log.py reports/08-final/NAME.log                       # SE・しきい値・パネル
+python3 -I tools/verify/check-log.py reports/08-final/NAME.log                       # SE・しきい値・パネル
 NAV_FPS_CAP=30 tools/verify/run.sh fps-x --headless --preset toll --max-sim-time 1300 --stats
-python3 -I tools/verify/fps_summary.py reports/08-final/fps-x.log 700 1300           # 区間を指定
+python3 -I tools/verify/fps-summary.py reports/08-final/fps-x.log 700 1300           # 区間を指定
 ```
 - 所要時間（Pi 5、単独）: city ×16 3 s、wide ×16 14 s、toll / winding ×16 1.2〜1.5 分（2 本並列）。×1 の性能測定は city 6.3 分、toll 1300 秒で 21.7 分。ASan の city ×4 は 51 s（504 MB）。
 - `--record` の PNG の番号とシミュレーション時刻: 1 枚 = `record-every × 倍率 / 30` 秒。ただし画面なしでは探索中に時刻を止めるので、探索の分だけずれる（長いルートでは数フレーム）。

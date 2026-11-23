@@ -51,13 +51,13 @@ OSM の PBF から独自形式の地図タイルを作る変換ツールと、�
 - 前回までの試行で `src/map/`・`tools/maptile/`・`tools/mapview/`・`data/map/`・`data/water/` に途中の成果物がある。現状を確認して続きから進める。**電源断の直後なので、途中のファイルが壊れている（NUL で埋まっている、途中で切れている）可能性がある**。ソースは中身を確認し、ビルドディレクトリは作り直す（`tools/maptile/build` はマスターが削除した）。生成物（`data/map/*.nmap`、`data/water/*`）も検証してから使う。
 - **`data/shikoku.osm.pbf` は 01:13 に作り直された**（範囲を修正）。`data/map/shikoku.nmap` はそれより古いので、新しい PBF で必ず作り直すこと。
 - タスク 03（アプリの骨格）は完了した。報告 `nav/reports/03-skeleton.md` の「4. マスターに判断してほしいこと」と「5. 後続のタスクが知っておくべきこと」の `MapRenderer` の項を読むこと。
-- **アプリへの組み込みもこのタスクで行う**（担当範囲に追加: `nav/meson.build`、`nav/src/app.cpp`・`app.hpp`・`map_renderer.hpp` の地図に関係する部分）:
-  - `src/map_renderer.hpp` の `MapRenderer` インターフェースを実装する（`TileMap` など）。中心の位置は必ず `view.anchor(w, h)` を使う。`project()` をオーバーライドして、タイルと同じ投影で経路・自車を描けるようにする。ラベルは App の `TextCache`（`src/render/text.hpp`）を使う。
+- **アプリへの組み込みもこのタスクで行う**（担当範囲に追加: `nav/meson.build`、`nav/src/app.cpp`・`app.hpp`・`map-renderer.hpp` の地図に関係する部分）:
+  - `src/map-renderer.hpp` の `MapRenderer` インターフェースを実装する（`TileMap` など）。中心の位置は必ず `view.anchor(w, h)` を使う。`project()` をオーバーライドして、タイルと同じ投影で経路・自車を描けるようにする。ラベルは App の `TextCache`（`src/render/text.hpp`）を使う。
   - `App::init()` で `PlaceholderMap` の代わりに地図を開く（開けなければ `PlaceholderMap` に戻してログを出す）。
   - ビルドディレクトリは `nav/build-04/`。`./build-04/s660-nav --headless --preset city --record ... --max-sim-time 300` で、地図の上に経路・自車・拡大パネル（パネル内にも地図）が描かれることを PNG で確認する（プリセットの座標は仮でよい。経路はスタブの L 字）。ヘディングアップとノースアップの両方で、文字が正立していること。
   - 地図の描画時間（1 フレーム）を `--stats` で測る。
 - cutil の `LOG_*` マクロは無名名前空間の関数の中で使うと ASan ビルドでコンパイルエラーになる。ログを出す関数は無名名前空間の外に置くか `static` にする。
-- `nav/src/router*`・`dummy_gnss.hpp`・`route_tracker.hpp`・`nav/valhalla/` は担当外なので触らない。今は他のワーカーは動いていない（メモリ不足で前回止まったので、ビルドは `-j3` まで、同時に重い処理を複数走らせない）。
+- `nav/src/router*`・`dummy-gnss.hpp`・`route-tracker.hpp`・`nav/valhalla/` は担当外なので触らない。今は他のワーカーは動いていない（メモリ不足で前回止まったので、ビルドは `-j3` まで、同時に重い処理を複数走らせない）。
 
 ## 追記 2（マスター）: 前回は利用上限で途中終了
 - 前回の試行で、地図の再生成（`data/map/shikoku.nmap`）、確認用 PNG（`reports/04-maptile/`）、アプリへの組み込みの一部（`src/app.cpp`、`src/map/renderer.*`）まで進んでいる（コミット済み）。報告 `reports/04-maptile.md` はまだ無い。続きから進め、組み込みの検証（`build-04` で headless の PNG を確認）と報告を仕上げること。

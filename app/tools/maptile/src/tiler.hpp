@@ -19,11 +19,11 @@
 namespace maptile {
 
 struct LevelSpec {
-    float  min_mpp;   // ground m/px range served by this level
+    float  min_mpp; // ground m/px range served by this level
     float  max_mpp;
-    double tile_size; // mercator meters
-    double tol;       // Douglas-Peucker tolerance, ground meters
-    double min_area;  // drop areas / holes whose bbox is smaller (ground m^2)
+    double tile_size;  // mercator meters
+    double tol;        // Douglas-Peucker tolerance, ground meters
+    double min_area;   // drop areas / holes whose bbox is smaller (ground m^2)
     double label_len;  // min simplified length (ground m) of a road for a road label
     double label_step; // spacing (ground m) of repeated labels along a long road
 };
@@ -78,8 +78,7 @@ inline auto road_label_rule(const LineKind k) -> RoadLabelRule {
     }
 }
 
-class Tiler {
-  private:
+struct Tiler {
     struct Tile {
         std::vector<nmap::Pt16>     area_pts[size_t(AreaKind::count)];
         std::vector<nmap::LineRec>  lines;
@@ -87,10 +86,10 @@ class Tiler {
         std::vector<nmap::LabelRec> labels;
     };
 
-    const Store&         store;
-    const Store*         lsrc = &store; // where this level's lines come from
-    Rect                 extent; // mercator
-    FILE*                out  = nullptr;
+    const Store&        store;
+    const Store*        lsrc = &store; // where this level's lines come from
+    Rect                extent;        // mercator
+    FILE*               out  = nullptr;
     GEOSContextHandle_t geos = GEOS_init_r();
 
     // current level
@@ -104,12 +103,10 @@ class Tiler {
     std::vector<Pt>              scratch_in, scratch_out, piece, clip_a, clip_b, tris;
     std::vector<std::vector<Pt>> rings;
 
-  public:
     struct Stats {
         uint64_t tiles = 0, lines = 0, line_pts = 0, area_pts = 0, labels = 0, bytes = 0;
     };
 
-  private:
     auto tile_of(const Pt p, int64_t& c, int64_t& r) const -> void {
         c = int64_t(std::floor((p.x - gx0) / S));
         r = int64_t(std::floor((p.y - gy0) / S));
@@ -169,7 +166,7 @@ class Tiler {
     // split a polyline at tile edges; each piece goes to the tile it lies in
     auto add_line(const RawLine& l, const std::vector<Pt>& p) -> void {
         auto cur_c = int64_t(-1), cur_r = int64_t(-1);
-        auto ts    = std::vector<double>();
+        auto ts = std::vector<double>();
         piece.clear();
         for(auto i = size_t(1); i < p.size(); i += 1) {
             const auto a  = p[i - 1];
@@ -201,7 +198,7 @@ class Tiler {
                     continue;
                 }
                 const auto tm = (t0 + t1) / 2;
-                auto       c  = int64_t(0), r = int64_t(0);
+                auto       c = int64_t(0), r = int64_t(0);
                 tile_of(Pt{a.x + dx * tm, a.y + dy * tm}, c, r);
                 const auto pa = Pt{a.x + dx * t0, a.y + dy * t0};
                 const auto pb = Pt{a.x + dx * t1, a.y + dy * t1};
@@ -254,7 +251,7 @@ class Tiler {
         r1 = std::min<int64_t>(r1, rows - 1);
         for(auto ty = r0; ty <= r1; ty += 1) {
             for(auto tx = c0; tx <= c1; tx += 1) {
-                clip_a = {a, b, c};
+                clip_a        = {a, b, c};
                 const auto tr = tile_rect(tx, ty);
                 if(!(r.minx >= tr.minx && r.maxx <= tr.maxx && r.miny >= tr.miny && r.maxy <= tr.maxy)) {
                     clip_convex(clip_a, tr, clip_b);
@@ -262,8 +259,8 @@ class Tiler {
                 if(clip_a.size() < 3) {
                     continue;
                 }
-                auto& dst = tile(tx, ty).area_pts[size_t(kind)];
-                const auto q0 = quantize(clip_a[0], tx, ty);
+                auto&      dst = tile(tx, ty).area_pts[size_t(kind)];
+                const auto q0  = quantize(clip_a[0], tx, ty);
                 for(auto i = size_t(1); i + 1 < clip_a.size(); i += 1) {
                     const auto q1 = quantize(clip_a[i], tx, ty);
                     const auto q2 = quantize(clip_a[i + 1], tx, ty);
@@ -450,7 +447,6 @@ class Tiler {
         return write(v.data(), v.size() * sizeof(T));
     }
 
-  public:
     Tiler(const Store& s, const Rect& ext, FILE* const f)
         : store(s),
           extent(ext),

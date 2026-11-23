@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "nav_types.hpp"
+#include "nav-types.hpp"
 #include "render/renderer.hpp"
 #include "render/text.hpp"
 
@@ -14,16 +14,16 @@
 // countdown, junction / road / direction names). Text >= 12px, strokes >= 2px
 // (§2-8).
 struct UiState {
-    bool has_route   = false;
-    bool approaching = false;
-    bool arrived     = false;
-    bool routing     = false; // a search is running
-    bool rerouting   = false; // ... because we left the route
-    bool off_route   = false; // away from the route (no search yet)
-    bool rerouted    = false; // a reroute has just delivered a new route
-    bool north_up    = false;
-    bool paused      = false;
-    double speed_mult = 1;
+    bool   has_route   = false;
+    bool   approaching = false;
+    bool   arrived     = false;
+    bool   routing     = false; // a search is running
+    bool   rerouting   = false; // ... because we left the route
+    bool   off_route   = false; // away from the route (no search yet)
+    bool   rerouted    = false; // a reroute has just delivered a new route
+    bool   north_up    = false;
+    bool   paused      = false;
+    double speed_mult  = 1;
 
     // next guided maneuver
     ManeuverType next_type        = ManeuverType::turn;
@@ -31,10 +31,10 @@ struct UiState {
     int          next_turn_degree = 0;
     bool         next_is_highway  = false;
     double       dist_to_next_m   = 0;
-    std::string  next_road;     // road being entered
-    std::string  next_ref;      // its route number ("56", "E11")
-    std::string  next_toward;   // 方面
-    std::string  next_junction; // 交差点名 / JCT name
+    std::string  next_road;          // road being entered
+    std::string  next_ref;           // its route number ("56", "E11")
+    std::string  next_toward;        // 方面
+    std::string  next_junction;      // 交差点名 / JCT name
     int          panel_box_side = 0; // top corner of the panel map for the big arrow: -1 left, +1 right, 0 = by the turn direction
 
     double remaining_m   = 0;
@@ -49,10 +49,9 @@ struct UiState {
     bool wide      = false;
 };
 
-class Ui {
-  public:
-    static constexpr auto band_h   = 30.f;  // info band height (bottom of the canvas)
-    static constexpr auto status_h = 19.f;  // status strip height (top right)
+struct Ui {
+    static constexpr auto band_h      = 30.f;  // info band height (bottom of the canvas)
+    static constexpr auto status_h    = 19.f;  // status strip height (top right)
     static constexpr auto panel_map_h = 148.f; // enlarged map height inside the panel
 
     // is the left-half enlarge panel shown for this state?
@@ -76,10 +75,9 @@ class Ui {
     // When the panel is open, `draw_panel_map(rect)` is called after the panel
     // background and before its frame/arrow/text, with a clip rect already set to
     // `rect`; the app draws the enlarged map + route there (may be empty).
-    auto draw(const Renderer& r, TextCache& text, const UiState& s, int w, int h,
-              const std::function<void(SDL_FRect)>& draw_panel_map = {}) -> void;
 
-  private:
+    auto      draw(const Renderer& r, TextCache& text, const UiState& s, int w, int h,
+                   const std::function<void(SDL_FRect)>& draw_panel_map = {}) -> void;
     GeomBatch batch;
     float     status_w = 160; // width of the status strip at the last draw
 
@@ -99,5 +97,5 @@ auto draw_maneuver_icon(GeomBatch& b, float cx, float cy, float size, ManeuverTy
 // on cy; returns its width
 auto draw_shield(const Renderer& r, TextCache& text, FontSize f, const std::string& ref, float x, float cy, bool expressway) -> float;
 
-auto fmt_distance(double meters) -> std::string; // "300m" / "1.2km" / "123km"
+auto fmt_distance(double meters) -> std::string;      // "300m" / "1.2km" / "123km"
 auto fmt_clock(double seconds_of_day) -> std::string; // "14:05"

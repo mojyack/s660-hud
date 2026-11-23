@@ -24,7 +24,7 @@
 
 #include "../../src/args.hpp"
 #include "../../src/presets.hpp"
-#include "../../src/valhalla_router.hpp"
+#include "../../src/valhalla-router.hpp"
 
 namespace {
 struct Xy {
@@ -74,8 +74,8 @@ auto diff_length(const std::vector<LatLon>& a, const std::vector<LatLon>& b, con
     auto prev  = to_xy(b[0], lat0);
     auto pfar  = far(prev);
     for(auto i = size_t(1); i < b.size(); i += 1) {
-        const auto cur  = to_xy(b[i], lat0);
-        const auto len  = std::hypot(cur.x - prev.x, cur.y - prev.y);
+        const auto cur = to_xy(b[i], lat0);
+        const auto len = std::hypot(cur.x - prev.x, cur.y - prev.y);
         // sample the midpoint too, so long straight segments are judged fairly
         const auto mid  = Xy{(cur.x + prev.x) / 2, (cur.y + prev.y) / 2};
         const auto cfar = far(cur);
@@ -227,7 +227,7 @@ auto main(const int argc, char** const argv) -> int {
         if(speeds) {
             // km per (road class, target speed km/h): what DummyGnss will drive
             static const char* const cls[] = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service"};
-            auto hist = std::vector<std::vector<double>>(8, std::vector<double>(15, 0.0));
+            auto                     hist  = std::vector<std::vector<double>>(8, std::vector<double>(15, 0.0));
             for(auto k = size_t(1); k < r.shape.size(); k += 1) {
                 const auto c = std::min<size_t>(r.road_class[k - 1], 7);
                 const auto v = std::min<size_t>(size_t(r.speed_mps[k - 1] * 3.6f + 0.5f) / 10, 14);
