@@ -26,11 +26,32 @@ namespace {
 constexpr auto default_font = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
 constexpr auto default_bold = "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc";
 
-// ground meters-per-pixel from speed: tighter zoom in town, wider on the open
-// road (§3). The app eases toward this target (SmoothZoom) so it never jumps.
+// ground meters-per-pixel from speed: detailed in town, wide on the expressway
+// (§3). Piecewise log-linear through (km/h, m/px) points chosen from the PNGs:
+// <= 20 km/h ~2.5 (every side street), 40 ~4, 60 ~7, 80 ~14, >= 100 ~28. The
+// app eases toward it (SmoothZoom), so speed changes never make it jump.
 auto zoom_for_speed(const double mps) -> double {
+    struct P {
+        double kmh, mpp;
+    };
+    static constexpr P table[] = {{0, 2.5}, {20, 2.5}, {40, 4.0}, {60, 7.0}, {80, 14.0}, {100, 28.0}, {130, 34.0}};
     const auto kmh = mps * 3.6;
-    return std::max(3.0, std::min(14.0, 3.0 + kmh * 0.09));
+    if(kmh <= table[0].kmh) {
+        return table[0].mpp;
+    }
+    for(auto i = size_t(1); i < std::size(table); i += 1) {
+        if(kmh <= table[i].kmh) {
+            const auto t = (kmh - table[i - 1].kmh) / (table[i].kmh - table[i - 1].kmh);
+            return std::exp(std::log(table[i - 1].mpp) + (std::log(table[i].mpp) - std::log(table[i - 1].mpp)) * t);
+        }
+    }
+    return std::end(table)[-1].mpp;
+}
+
+// enlarge panel scale: fit the car and the point (the point sits ~88 px above
+// the bottom of the panel map), within a range per road type
+auto panel_mpp(const double dist_m, const bool highway) -> double {
+    return highway ? std::clamp(dist_m / 76.0, 3.0, 13.0) : std::clamp(dist_m / 76.0, 1.3, 4.0);
 }
 
 auto exe_dir() -> std::string {
@@ -180,6 +201,11 @@ auto App::init(const Options& o) -> bool {
         return false;
     }
 
+    // NAV_ICON_SHEET=<png>: draw every maneuver icon once and exit (UI check)
+    if(const auto* const e = std::getenv("NAV_ICON_SHEET"); e != nullptr && e[0] != '\0') {
+        draw_icon_sheet(e);
+        return false;
+    }
     sound.init(!opts.headless);
     open_map();
     {
@@ -255,6 +281,7 @@ auto App::open_map() -> void {
     auto tiles = std::make_unique<TileMap>();
     if(tiles->open(path)) {
         tiles->set_text(&text);
+        tile_map = tiles.get();
         const auto sw = tiles->extent_sw();
         const auto ne = tiles->extent_ne();
         LOG_INFO(logger, "map: {} (lat {:.3f}..{:.3f}, lon {:.3f}..{:.3f})", path, sw.lat, ne.lat, sw.lon, ne.lon);
@@ -348,6 +375,9 @@ auto App::poll_router() -> void {
     route_error.clear();
     LOG_INFO(logger, "route ready: {:.1f} km, {:.0f} s, {} maneuvers", route->length_m / 1000.0, route->duration_s, route->maneuvers.size());
     current_route = std::move(*route);
+    route_cum     = geo::cumulative_lengths(current_route.shape);
+    along_m       = 0;
+    panel_zoom_for = SIZE_MAX;
     gnss.set_route(current_route);
     tracker.set_route(current_route);
     arrived_at = -1;
@@ -475,10 +505,33 @@ auto App::log_guidance(const GuidanceEvent& e) -> void {
     }
 }
 
-auto App::build_ui_state(const TrackState& track) const -> UiState {
+auto App::junction_for(const size_t maneuver) -> const std::string& {
+    if(junction_route != current_route.id || junction_maneuver != maneuver) {
+        junction_route    = current_route.id;
+        junction_maneuver = maneuver;
+        junction_name.clear();
+        const auto& ms = current_route.maneuvers;
+        if(maneuver < ms.size()) {
+            junction_name = ms[maneuver].junction;
+            // general roads: Valhalla rarely has the name; take a named traffic
+            // signal within 40 m of the point from the map
+            if(junction_name.empty() && tile_map != nullptr && !ms[maneuver].is_highway &&
+               ms[maneuver].type != ManeuverType::destination && !current_route.shape.empty()) {
+                const auto idx = std::min(ms[maneuver].shape_index, current_route.shape.size() - 1);
+                junction_name  = tile_map->nearest_label(nmap::LabelKind::junction, current_route.shape[idx], 40.0);
+            }
+        }
+    }
+    return junction_name;
+}
+
+auto App::build_ui_state(const TrackState& track) -> UiState {
     auto s        = UiState{};
     s.has_route   = tracker.active();
     s.routing     = routing;
+    if(!route_error.empty() && real_time - route_error_at < 6.0) {
+        s.error = route_error;
+    }
     s.north_up    = north_up;
     s.paused      = clock.is_paused();
     s.speed_mult  = clock.speed();
@@ -489,15 +542,21 @@ auto App::build_ui_state(const TrackState& track) const -> UiState {
     if(s.has_route) {
         s.approaching    = track.approaching;
         s.arrived        = track.arrived;
+        s.rerouting      = track.rerouting;
+        s.off_route      = !track.on_route && !track.arrived;
         s.dist_to_next_m = track.dist_to_next_m;
         s.remaining_m    = track.remaining_m;
         s.eta_clock_sec  = eta_base_sod + clock.now() + track.eta_s;
         if(track.next_maneuver < current_route.maneuvers.size()) {
             const auto& m     = current_route.maneuvers[track.next_maneuver];
-            s.next_dir        = m.dir;
-            s.next_is_highway = m.is_highway;
-            s.next_road       = m.road_name;
-            s.next_toward     = m.toward;
+            s.next_type        = m.type;
+            s.next_dir         = m.dir;
+            s.next_turn_degree = m.turn_degree;
+            s.next_is_highway  = m.is_highway;
+            s.next_road        = m.road_name;
+            s.next_ref         = m.road_ref;
+            s.next_toward      = m.toward;
+            s.next_junction    = junction_for(track.next_maneuver);
         }
     }
     return s;
@@ -505,14 +564,10 @@ auto App::build_ui_state(const TrackState& track) const -> UiState {
 
 auto App::draw_route(const MapView& view, const int w, const int h, const bool emphasis) -> void {
     const auto& shape = current_route.shape;
-    if(!tracker.active() || shape.size() < 2) {
+    if(!tracker.active() || shape.size() < 2 || route_cum.size() != shape.size()) {
         return;
     }
-    // project once, then draw casing + fill so the route reads on any background
-    route_px.clear();
-    for(const auto& p : shape) {
-        route_px.push_back(map->project(view, w, h, p));
-    }
+    project_route(view);
     // cull segments entirely off one side of the canvas (routes can have
     // thousands of points; only a few dozen are on screen)
     constexpr auto mg  = 16.f;
@@ -520,33 +575,149 @@ auto App::draw_route(const MapView& view, const int w, const int h, const bool e
         return (a.x < -mg && b.x < -mg) || (a.y < -mg && b.y < -mg) ||
                (a.x > w + mg && b.x > w + mg) || (a.y > h + mg && b.y > h + mg);
     };
-    const auto wfill = emphasis ? 7.f : 5.f;
+    // casing (2 px each side) under everything, then the fill: the part
+    // already driven greyed out, the rest in the route colour
+    const auto wfill = emphasis ? 8.f : 6.f;
+    const auto ahead = emphasis ? colors::route_hi : colors::route;
     for(const auto pass : {0, 1}) {
-        const auto wd  = pass == 0 ? wfill + 3 : wfill;
-        const auto col = pass == 0 ? colors::route_casing : (emphasis ? colors::route_hi : colors::route);
+        const auto wd = pass == 0 ? wfill + 4 : wfill;
         for(auto i = size_t(1); i < route_px.size(); i += 1) {
-            const auto a = route_px[i - 1];
-            const auto b = route_px[i];
+            auto a = route_px[i - 1];
+            auto b = route_px[i];
             if(off(a, b)) {
                 continue;
             }
-            renderer->line(a.x, a.y, b.x, b.y, wd, col);
-            // joint disc at the segment start, to round off corners
-            renderer->arc(a.x, a.y, 0, wd / 2, 0, 360, col);
+            if(pass == 0) {
+                geom.line(a, b, wd, colors::route_casing);
+                geom.disc(a, wd / 2, colors::route_casing, 10);
+                continue;
+            }
+            const auto c0 = route_cum[i - 1];
+            const auto c1 = route_cum[i];
+            if(c1 <= along_m) {
+                geom.line(a, b, wd, colors::route_passed);
+                geom.disc(a, wd / 2, colors::route_passed, 10);
+            } else if(c0 >= along_m) {
+                geom.line(a, b, wd, ahead);
+                geom.disc(a, wd / 2, ahead, 10);
+            } else {
+                const auto t = float((along_m - c0) / std::max(1e-6, c1 - c0));
+                const auto m = SDL_FPoint{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+                geom.line(a, m, wd, colors::route_passed);
+                geom.disc(a, wd / 2, colors::route_passed, 10);
+                geom.line(m, b, wd, ahead);
+                geom.disc(m, wd / 2, ahead, 10);
+            }
         }
+        const auto last = route_px.back();
+        if(last.x > -mg && last.y > -mg && last.x < w + mg && last.y < h + mg) {
+            geom.disc(last, wd / 2, pass == 0 ? colors::route_casing : ahead, 10);
+        }
+        geom.flush(*renderer);
+    }
+    // destination marker
+    const auto d = route_px.back();
+    if(d.x > -mg && d.y > -mg && d.x < w + mg && d.y < h + mg) {
+        geom.disc(d, 8, colors::bg1);
+        geom.disc(d, 6, colors::txt);
+        geom.disc(d, 4, colors::red);
+        geom.flush(*renderer);
     }
 }
+
+auto App::project_route(const MapView& view) -> void {
+    route_px.clear();
+    if(!tracker.active()) {
+        return;
+    }
+    for(const auto& p : current_route.shape) {
+        route_px.push_back(map->project(view, canvas_w, canvas_h, p));
+    }
+}
+
+// keep map labels off the route line and the car marker
+auto App::set_label_keepout(const MapView& view, std::vector<SDL_FRect> mask, const float route_hw) -> void {
+    if(tile_map == nullptr) {
+        return;
+    }
+    const auto car = map->project(view, canvas_w, canvas_h, last_fix.pos);
+    mask.push_back(SDL_FRect{car.x - 16, car.y - 16, 32, 32});
+    tile_map->set_label_mask(mask);
+    project_route(view);
+    tile_map->set_label_avoid(route_px, route_hw);
+}
+
+// the maneuver point in the enlarged view: a white ring on the route
+auto App::draw_maneuver_point(const MapView& view, const size_t maneuver) -> void {
+    const auto& ms = current_route.maneuvers;
+    if(maneuver >= ms.size() || current_route.shape.empty()) {
+        return;
+    }
+    const auto idx = std::min(ms[maneuver].shape_index, current_route.shape.size() - 1);
+    const auto p   = map->project(view, canvas_w, canvas_h, current_route.shape[idx]);
+    geom.ring(p, 6, 10, colors::bg1);
+    geom.ring(p, 7, 9, colors::txt);
+    geom.flush(*renderer);
+}
+
+namespace {
+// polygon offset outward by d (miter joins); p is a simple polygon
+auto offset_polygon(const std::array<SDL_FPoint, 4>& p, const float d) -> std::array<SDL_FPoint, 4> {
+    auto area = 0.f;
+    for(auto i = size_t(0); i < p.size(); i += 1) {
+        const auto& a = p[i];
+        const auto& b = p[(i + 1) % p.size()];
+        area += a.x * b.y - b.x * a.y;
+    }
+    const auto sgn = area > 0 ? -1.f : 1.f;
+    // outward normal of edge i (p[i] -> p[i+1])
+    const auto normal = [&](const size_t i) {
+        const auto& a  = p[i];
+        const auto& b  = p[(i + 1) % p.size()];
+        const auto  dx = b.x - a.x;
+        const auto  dy = b.y - a.y;
+        const auto  l  = std::sqrt(dx * dx + dy * dy);
+        return SDL_FPoint{sgn * dy / l, -sgn * dx / l};
+    };
+    auto out = p;
+    for(auto i = size_t(0); i < p.size(); i += 1) {
+        const auto n0 = normal((i + p.size() - 1) % p.size());
+        const auto n1 = normal(i);
+        auto       mx = n0.x + n1.x;
+        auto       my = n0.y + n1.y;
+        const auto ml = std::sqrt(mx * mx + my * my);
+        if(ml < 1e-4f) {
+            continue;
+        }
+        mx /= ml;
+        my /= ml;
+        const auto cosh = mx * n1.x + my * n1.y; // cos of half the turn
+        const auto len  = d / std::max(0.25f, cosh);
+        out[i]          = {p[i].x + mx * len, p[i].y + my * len};
+    }
+    return out;
+}
+} // namespace
 
 auto App::draw_car(const SDL_FPoint at, const double rot_deg) -> void {
     const auto ang = rot_deg * geo::deg2rad;
     const auto ca  = float(std::cos(ang));
     const auto sa  = float(std::sin(ang));
-    const auto rot = [&](const float x, const float y) {
-        return SDL_FPoint{at.x + x * ca - y * sa, at.y + x * sa + y * ca};
+    const auto rot = [&](const SDL_FPoint q) {
+        return SDL_FPoint{at.x + q.x * ca - q.y * sa, at.y + q.x * sa + q.y * ca};
     };
-    // dark outline then the marker, so it stays visible on top of the route
-    renderer->triangle(rot(0, -13), rot(-9, 10), rot(9, 10), colors::bg1);
-    renderer->triangle(rot(0, -10), rot(-7, 8), rot(7, 8), colors::car);
+    // chevron (tip, right wing, notch, left wing), centred on the position;
+    // dark rim + 2.5 px white border + green fill: visible on land, water,
+    // roads and the route alike (§2-8, task 07)
+    constexpr auto shape = std::array<SDL_FPoint, 4>{{{0, -12}, {9.5f, 10}, {0, 5}, {-9.5f, 10}}};
+    const auto     layer = [&](const std::array<SDL_FPoint, 4>& q, const Color c) {
+        geom.tri(rot(q[0]), rot(q[1]), rot(q[2]), c);
+        geom.tri(rot(q[0]), rot(q[2]), rot(q[3]), c);
+    };
+    layer(offset_polygon(shape, 4.5f), colors::bg1);
+    layer(offset_polygon(shape, 2.5f), colors::txt);
+    layer(shape, colors::car);
+    geom.flush(*renderer);
 }
 
 // --overview: north-up, scaled so the whole route (or --overview-box) fits
@@ -617,40 +788,52 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     SDL_SetRenderDrawColor(sdl, colors::bg1.r, colors::bg1.g, colors::bg1.b, 255);
     SDL_RenderClear(sdl);
 
-    const auto panel = Ui::panel_open(ui_state);
+    const auto panel = Ui::panel_open(ui_state) && !opts.overview;
 
-    // main map: follows the vehicle; while the panel is open its anchor moves
-    // into the right half so the car stays visible
-    auto view = opts.overview ? overview_view() : MapView{last_fix.pos, last_fix.heading, zoom.current(), north_up};
-    if(panel && !opts.overview) {
-        view.anchor_x = canvas_w * 0.75f;
+    // main map: follows the vehicle. Heading-up: eased heading, car low on
+    // the screen (more road ahead); north-up: car in the middle of the map
+    // area. While the panel is open the car moves to the right half's centre.
+    auto view = opts.overview ? overview_view() : MapView{last_fix.pos, view_heading.current(), zoom.current(), north_up};
+    if(!opts.overview) {
+        const auto map_h = canvas_h - Ui::band_h;
+        view.anchor_x    = panel ? canvas_w * 0.75f : canvas_w * 0.5f;
+        view.anchor_y    = north_up ? (Ui::status_h + map_h) / 2 : map_h * 0.74f;
+    }
+    {
+        auto us        = ui_state;
+        us.approaching = panel;
+        set_label_keepout(view, ui.chrome_rects(us, canvas_w, canvas_h), 5);
     }
     auto map_t0 = SDL_GetTicksNS();
     map->draw(*renderer, view, canvas_w, canvas_h);
     auto map_ns = SDL_GetTicksNS() - map_t0;
     draw_route(view, canvas_w, canvas_h, false);
-    // car marker: heading-up points up, north-up rotates the marker only (§2-5)
-    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), (north_up || opts.overview) ? last_fix.heading : 0.0);
+    // car marker: heading-up points (nearly) up, north-up rotates the marker only (§2-5)
+    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos),
+             (north_up || opts.overview) ? last_fix.heading : geo::angle_diff_deg(view.heading_deg, last_fix.heading));
 
     // enlarged view around the next maneuver point (§2-6)
     const auto draw_panel_map = [&](const SDL_FRect rect) {
         const auto& m = current_route.maneuvers;
-        if(track.next_maneuver >= m.size() || current_route.shape.empty()) {
+        if(track.next_maneuver >= m.size() || current_route.shape.empty() || route_cum.size() != current_route.shape.size()) {
             return;
         }
-        const auto  idx = std::min(m[track.next_maneuver].shape_index, current_route.shape.size() - 1);
-        const auto  pt  = current_route.shape[idx];
-        // heading-up: approach direction points up; north-up: north up
-        const auto approach = idx > 0 ? geo::bearing_deg(current_route.shape[idx - 1], pt) : last_fix.heading;
-        auto pv     = MapView{pt, approach, ui_state.next_is_highway ? 4.0 : 1.5, north_up};
-        pv.anchor_x = rect.x + rect.w / 2;
-        pv.anchor_y = rect.y + rect.h * 0.55f;
+        const auto idx = std::min(m[track.next_maneuver].shape_index, current_route.shape.size() - 1);
+        const auto pt  = current_route.shape[idx];
+        // heading-up: the approach (the last ~30 m before the point) points up
+        const auto before   = geo::point_at(current_route.shape, route_cum, route_cum[idx] - 30.0);
+        const auto approach = geo::distance_m(before, pt) > 1.0 ? geo::bearing_deg(before, pt) : last_fix.heading;
+        auto       pv       = MapView{pt, approach, panel_zoom.current(), north_up};
+        pv.anchor_x         = rect.x + rect.w / 2;
+        pv.anchor_y         = rect.y + rect.h - 88;
+        set_label_keepout(pv, {Ui::panel_arrow_rect(canvas_w, canvas_h), SDL_FRect{rect.x + rect.w - 44, rect.y, 44, 26}}, 6);
         map_t0 = SDL_GetTicksNS();
         map->draw(*renderer, pv, canvas_w, canvas_h);
         map_ns += SDL_GetTicksNS() - map_t0;
         draw_route(pv, canvas_w, canvas_h, true);
+        draw_maneuver_point(pv, track.next_maneuver);
         draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos),
-                 north_up ? last_fix.heading : last_fix.heading - approach);
+                 north_up ? last_fix.heading : geo::angle_diff_deg(approach, last_fix.heading));
     };
     if(opts.overview) {
         auto us        = ui_state;
@@ -660,20 +843,52 @@ auto App::render(const UiState& ui_state, const TrackState& track) -> void {
     } else {
         ui.draw(*renderer, text, ui_state, canvas_w, canvas_h, draw_panel_map);
     }
-    // a failed search: short notice for a few seconds (details are in the log)
-    if(!route_error.empty() && real_time - route_error_at < 6.0) {
-        const auto msg = std::string("経路が見つかりません");
-        auto       tw = 0, th = 0;
-        text.measure(FontSize::md, msg, &tw, &th);
-        const auto bx = (canvas_w - tw) / 2.f - 10;
-        const auto by = 40.f;
-        renderer->fill_rect(bx, by, tw + 20.f, th + 10.f, colors::band_bg);
-        renderer->line(bx, by + 1, bx + tw + 20.f, by + 1, 2, colors::red);
-        text.draw(FontSize::md, msg, canvas_w / 2.f, by + 5, Align::center, colors::orange);
-    }
     text.frame_end();
     stat_map_ns += map_ns;
     stat_map_max_ns = std::max(stat_map_max_ns, map_ns);
+}
+
+auto App::draw_icon_sheet(const std::string& path) -> void {
+    struct Item {
+        ManeuverType t;
+        TurnDir      d;
+        int          deg;
+        const char*  label;
+    };
+    static constexpr Item items[] = {
+        {ManeuverType::turn, TurnDir::straight, 0, "直進"},
+        {ManeuverType::turn, TurnDir::slight_right, 35, "斜め右"},
+        {ManeuverType::turn, TurnDir::right, 90, "右折"},
+        {ManeuverType::turn, TurnDir::sharp_right, 140, "鋭角右"},
+        {ManeuverType::turn, TurnDir::slight_left, 325, "斜め左"},
+        {ManeuverType::turn, TurnDir::left, 270, "左折"},
+        {ManeuverType::turn, TurnDir::sharp_left, 220, "鋭角左"},
+        {ManeuverType::turn, TurnDir::uturn, 180, "Uターン"},
+        {ManeuverType::exit, TurnDir::slight_left, 340, "出口左"},
+        {ManeuverType::exit, TurnDir::slight_right, 20, "出口右"},
+        {ManeuverType::fork, TurnDir::slight_left, 340, "分岐左"},
+        {ManeuverType::fork, TurnDir::slight_right, 20, "分岐右"},
+        {ManeuverType::merge, TurnDir::slight_right, 10, "合流右"},
+        {ManeuverType::merge, TurnDir::slight_left, 350, "合流左"},
+        {ManeuverType::roundabout, TurnDir::right, 90, "環状 右"},
+        {ManeuverType::roundabout, TurnDir::straight, 0, "環状 直"},
+        {ManeuverType::roundabout, TurnDir::left, 270, "環状 左"},
+        {ManeuverType::destination, TurnDir::none, 0, "目的地"},
+    };
+    renderer->vgrad(0, 0, canvas_w, canvas_h, colors::bg0, colors::bg1);
+    auto b = GeomBatch();
+    for(auto i = size_t(0); i < std::size(items); i += 1) {
+        const auto cx = 40.f + float(i % 6) * 80.f;
+        const auto cy = 38.f + float(i / 6) * 88.f;
+        renderer->fill_rect(cx - 36, cy - 36, 72, 72, colors::band_bg);
+        draw_maneuver_icon(b, cx, cy, 64, items[i].t, items[i].d, items[i].deg);
+        b.flush(*renderer);
+        draw_maneuver_icon(b, cx + 26, cy + 44, 26, items[i].t, items[i].d, items[i].deg);
+        b.flush(*renderer);
+        text.draw(FontSize::xs, items[i].label, cx - 36, cy + 36, Align::left, colors::txt);
+    }
+    save_png(path);
+    LOG_INFO(logger, "icon sheet: {}", path);
 }
 
 auto App::save_png(const std::string& path) -> void {
@@ -694,6 +909,10 @@ auto App::screenshot(const std::string& dir) -> void {
     localtime_r(&now, &tmv);
     auto name = std::array<char, 64>();
     std::strftime(name.data(), name.size(), "screenshot-%Y%m%d-%H%M%S.png", &tmv);
+    if(opts.headless) {
+        // reproducible runs: name the shot by the simulation time instead
+        std::snprintf(name.data(), name.size(), "shot-t%05d.png", int(clock.now()));
+    }
     // several shots within the same second get a -N suffix instead of overwriting
     const auto base = (dir.empty() ? std::string(".") : dir) + "/" + std::string(name.data(), std::strlen(name.data()) - 4);
     auto       path = base + ".png";
@@ -767,7 +986,32 @@ auto App::step(const double real_dt) -> void {
                  track.remaining_m, track.eta_s, gnss.is_diverted() ? " diverted" : "");
     }
 
-    zoom.update(zoom_for_speed(last_fix.speed), real_dt);
+    along_m = track.along_m;
+    {
+        // on an expressway (Valhalla road class 0) the view goes wider than the
+        // speed alone gives: 80 km/h -> ~22 m/px, 100+ -> 34 (§3: 20-40 m/px)
+        auto target = zoom_for_speed(last_fix.speed);
+        const auto& rc = current_route.road_class;
+        if(tracker.active() && track.on_route && rc.size() + 1 >= route_cum.size() && route_cum.size() >= 2) {
+            const auto it = std::upper_bound(route_cum.begin(), route_cum.end(), along_m);
+            const auto i  = std::min(rc.size() - 1, size_t(std::max<ptrdiff_t>(1, it - route_cum.begin()) - 1));
+            if(!rc.empty() && rc[i] == 0) {
+                target = std::min(34.0, target * 1.6);
+            }
+        }
+        zoom.update(target, real_dt);
+    }
+    view_heading.update(last_fix.heading, real_dt);
+    if(tracker.active() && track.approaching && !track.arrived) {
+        if(panel_zoom_for != track.next_maneuver) {
+            panel_zoom.reset(); // a new point: start at its own scale
+            panel_zoom_for = track.next_maneuver;
+        }
+        const auto hw = track.next_maneuver < current_route.maneuvers.size() && current_route.maneuvers[track.next_maneuver].is_highway;
+        panel_zoom.update(panel_mpp(track.dist_to_next_m, hw), real_dt);
+    } else {
+        panel_zoom_for = SIZE_MAX;
+    }
     const auto ui_state = build_ui_state(track);
     render(ui_state, track);
 

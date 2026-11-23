@@ -53,6 +53,21 @@ class TileMap final : public MapRenderer {
     auto set_new_label_budget(const int n) -> void {
         new_label_budget = n;
     }
+    // screen rects (logical px) where no label is placed: the UI draws over
+    // them (status strip, info band, enlarge panel). Applies to later draw()s.
+    auto set_label_mask(const std::vector<SDL_FRect>& rects) -> void {
+        mask = rects;
+    }
+    // a screen polyline (the route overlay) no label may cover, with its half
+    // width; empty = none. Applies to later draw()s.
+    auto set_label_avoid(const std::vector<SDL_FPoint>& polyline, const float half_width) -> void {
+        avoid = polyline;
+        avoid_hw = half_width;
+    }
+    // text of the nearest label of `kind` within `radius_m` (ground) of `p`,
+    // looked up in the most detailed level; "" if none. Used for 交差点名
+    // (LabelKind::junction) when the route has no junction name.
+    auto nearest_label(nmap::LabelKind kind, LatLon p, double radius_m) const -> std::string;
     auto stats() const -> const FrameStats& {
         return last;
     }
@@ -123,6 +138,9 @@ class TileMap final : public MapRenderer {
     };
     std::vector<QueuedLabel> queue;
     int                      new_label_budget = 6;
+    std::vector<SDL_FRect>   mask;
+    std::vector<SDL_FPoint>  avoid;
+    float                    avoid_hw = 0;
     float                   clip_x0 = 0, clip_y0 = 0, clip_x1 = 0, clip_y1 = 0; // cull rect (screen + margin)
 
     auto flush(const Renderer& r) -> void;
@@ -130,6 +148,6 @@ class TileMap final : public MapRenderer {
     auto stroke(const SDL_FPoint* p, size_t n, float half, SDL_FColor col, bool caps) -> void;
     auto project_line(const VisTile& v, const nmap::LineRec& l) -> size_t;
     auto draw_lines_pass(const Renderer& r, int pass, double mpp) -> void;
-    auto place_labels(int level) -> void;
+    auto place_labels(int level, double mpp) -> void;
     auto render_labels(const Renderer& r) -> void;
 };

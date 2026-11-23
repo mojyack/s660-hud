@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -28,14 +29,22 @@
 class SmoothZoom {
   private:
     double mpp = -1;
+    double tau = 1.5;
 
   public:
+    SmoothZoom(const double time_constant = 1.5)
+        : tau(time_constant) {}
+
+    auto reset() -> void {
+        mpp = -1;
+    }
+
     auto update(const double target, const double dt) -> void {
         if(mpp <= 0) {
             mpp = target;
             return;
         }
-        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / 1.5);
+        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / tau);
         mpp          = std::exp(std::log(mpp) + (std::log(target) - std::log(mpp)) * k);
     }
 
@@ -43,6 +52,39 @@ class SmoothZoom {
         return mpp > 0 ? mpp : 6.0;
     }
 };
+
+// eases the displayed map heading toward the vehicle heading (shortest way
+// round), so a 90-degree turn at a junction rotates the heading-up map over a
+// fraction of a second instead of snapping (§2-5). Real frame time, like SmoothZoom.
+class SmoothHeading {
+  private:
+    double deg = 0;
+    bool   init = false;
+    double tau  = 0.35;
+
+  public:
+    auto update(const double target, const double dt) -> void {
+        if(!init) {
+            deg  = target;
+            init = true;
+            return;
+        }
+        auto d = std::fmod(target - deg, 360.0);
+        if(d > 180) {
+            d -= 360;
+        } else if(d <= -180) {
+            d += 360;
+        }
+        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / tau);
+        deg          = std::fmod(deg + d * k + 360.0, 360.0);
+    }
+
+    auto current() const -> double {
+        return deg;
+    }
+};
+
+class TileMap;
 
 class App {
   public:
@@ -71,6 +113,7 @@ class App {
     RouteTracker                  tracker;
     Ui                            ui;
     std::unique_ptr<MapRenderer>  map;
+    TileMap*                      tile_map = nullptr; // == map.get() when the real tiles are open
 
     // routing state
     SearchOptions options;
@@ -93,6 +136,16 @@ class App {
     double arrived_at  = -1; // sim time of arrival (headless stops ~2s later)
     double eta_base_sod = 0; // seconds-of-day the sim clock's t=0 corresponds to
     SmoothZoom zoom;
+    SmoothHeading view_heading;          // heading-up map rotation (eased)
+    SmoothZoom    panel_zoom{0.6};       // enlarge panel scale (eases in as the point nears)
+    size_t        panel_zoom_for = SIZE_MAX; // maneuver the panel zoom belongs to
+    std::vector<double> route_cum;       // cumulative length of current_route.shape (m)
+    double        along_m = 0;           // our progress along the route (for the passed part)
+    // 交差点名 for the next maneuver, looked up in the map when the route has none
+    uint64_t      junction_route = 0;
+    size_t        junction_maneuver = SIZE_MAX;
+    std::string   junction_name;
+    GeomBatch     geom;                  // route / car marker batch
     // guidance bookkeeping / logs (task 06)
     bool   was_approaching = false;
     size_t approach_maneuver = 0;
@@ -117,6 +170,10 @@ class App {
     auto step(double real_dt) -> void;
     auto record_frame() -> void;
     auto draw_route(const MapView& view, int w, int h, bool emphasis) -> void;
+    auto draw_maneuver_point(const MapView& view, size_t maneuver) -> void;
+    auto project_route(const MapView& view) -> void;
+    auto set_label_keepout(const MapView& view, std::vector<SDL_FRect> mask, float route_hw) -> void;
+    auto junction_for(size_t maneuver) -> const std::string&;
     auto draw_car(SDL_FPoint at, double rot_deg) -> void;
     auto update_stats(uint64_t frame_ns) -> void;
     auto create_window() -> bool;
@@ -131,8 +188,9 @@ class App {
     auto overview_view() const -> MapView;
     auto draw_overview_overlay() -> void;
     auto poll_router() -> void;
-    auto build_ui_state(const TrackState& track) const -> UiState;
+    auto build_ui_state(const TrackState& track) -> UiState;
     auto render(const UiState& ui_state, const TrackState& track) -> void;
     auto save_png(const std::string& path) -> void;
+    auto draw_icon_sheet(const std::string& path) -> void;
     auto screenshot(const std::string& dir) -> void;
 };

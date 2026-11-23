@@ -67,6 +67,7 @@ enum class LabelKind : uint8_t {
     station,
     road_ref,     // route number, drawn in a shield ("56")
     road_name,    // street / expressway name
+    junction,     // named intersection (highway=traffic_signals + name), "交差点" suffix stripped
     count,
 };
 

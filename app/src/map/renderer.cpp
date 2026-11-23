@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 
 // Map style and drawing. All sizes are logical px on the 480x272 canvas;
 // §2-8: lines >= 2px, roads >= 3px, text >= 12px.
@@ -181,6 +182,8 @@ auto label_style(const LabelKind k, const int level) -> LabelStyle {
         return {FontSize::xs, {214, 198, 255}};
     case LabelKind::road_ref:
         return {FontSize::xs, {245, 248, 255}};
+    case LabelKind::junction:
+        return {FontSize::xs, {255, 226, 150}};
     case LabelKind::road_name:
     default:
         return {FontSize::xs, {176, 186, 200}};
@@ -195,6 +198,44 @@ auto shield_col(const uint8_t sub) -> Color {
         return {36, 72, 150};
     default:
         return {64, 74, 92};
+    }
+}
+
+// Placement priority (lower = placed first), or -1 to hide. Re-ranks the
+// converter's ranks for a navigation display (task 07): in the detailed views
+// what helps the driver is road numbers / names, stations, named junctions and
+// the main place names, not the dense 町 / 丁目 (quarter / neighbourhood) grid.
+auto label_priority(const LabelKind kind, const uint8_t rank, const uint8_t sub, const double mpp) -> int {
+    const auto road = LineKind(sub);
+    switch(kind) {
+    case LabelKind::city:
+        return 0;
+    case LabelKind::town:
+        return 1;
+    case LabelKind::station:
+        return rank <= 2 ? 2 : mpp < 5 ? 9 : -1; // halts: only close in
+    case LabelKind::junction:
+        return mpp < 8 ? 3 : -1;
+    case LabelKind::road_ref:
+        return road >= LineKind::trunk ? 4 : road == LineKind::primary ? 5 : road == LineKind::secondary ? 7 : 8;
+    case LabelKind::road_name:
+        if(road == LineKind::motorway) {
+            return 4;
+        }
+        if(road >= LineKind::primary) {
+            return 6;
+        }
+        if(road >= LineKind::tertiary) {
+            return 8;
+        }
+        return mpp < 3 ? 10 : -1;
+    case LabelKind::village:
+        return 7;
+    case LabelKind::suburb:
+        // rank 5 suburb, 6 quarter (町), 7 neighbourhood (丁目: never)
+        return rank <= 5 ? 9 : rank == 6 ? 11 : -1;
+    default:
+        return 12;
     }
 }
 
@@ -220,7 +261,9 @@ struct Circles {
 const auto circles = Circles();
 
 constexpr auto flush_verts = size_t(1) << 16;
-constexpr auto max_labels  = 40;
+constexpr auto max_labels  = 22;
+constexpr auto max_areas   = 5; // quarter / suburb names per view (they fill every block otherwise)
+constexpr auto label_gap   = 5.f; // extra free space around each label box
 } // namespace
 
 auto TileMap::open(const std::string& path) -> bool {
@@ -385,12 +428,55 @@ auto TileMap::draw_lines_pass(const Renderer& r, const int pass, const double mp
     flush(r);
 }
 
+// does the segment a-b pass through the rect (Liang-Barsky clip)?
+static auto segment_hits_rect(const SDL_FPoint a, const SDL_FPoint b, const float x0, const float y0, const float x1, const float y1) -> bool {
+    auto       t0 = 0.f, t1 = 1.f;
+    const auto dx = b.x - a.x;
+    const auto dy = b.y - a.y;
+    const float p[4] = {-dx, dx, -dy, dy};
+    const float q[4] = {a.x - x0, x1 - a.x, a.y - y0, y1 - a.y};
+    for(auto i = 0; i < 4; i += 1) {
+        if(p[i] == 0) {
+            if(q[i] < 0) {
+                return false;
+            }
+            continue;
+        }
+        const auto t = q[i] / p[i];
+        if(p[i] < 0) {
+            t0 = std::max(t0, t);
+        } else {
+            t1 = std::min(t1, t);
+        }
+        if(t0 > t1) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <class B>
+static auto box_hits_polyline(const B& box, const std::vector<SDL_FPoint>& pl, const float hw) -> bool {
+    const auto x0 = box.x0 - hw, y0 = box.y0 - hw, x1 = box.x1 + hw, y1 = box.y1 + hw;
+    for(auto i = size_t(1); i < pl.size(); i += 1) {
+        const auto a = pl[i - 1];
+        const auto b = pl[i];
+        if((a.x < x0 && b.x < x0) || (a.x > x1 && b.x > x1) || (a.y < y0 && b.y < y0) || (a.y > y1 && b.y > y1)) {
+            continue;
+        }
+        if(segment_hits_rect(a, b, x0, y0, x1, y1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // rough text box before the string has been shaped: CJK glyphs are ~1 em
 // wide, ASCII ~0.6 em; line box ~1.45 em (Noto Sans CJK). Used only for the
 // collision test of labels never measured, so no TTF_Text is created for
 // candidates that end up hidden.
 static auto estimate_text(const FontSize f, const char* s, int& w, int& h) -> void {
-    static constexpr float px[] = {13, 15, 20, 28};
+    static constexpr float px[] = {13, 15, 20, 28, 36};
     const auto             em   = px[size_t(f)];
     auto                   ems  = 0.f;
     for(const auto* p = reinterpret_cast<const unsigned char*>(s); *p != 0; p += 1) {
@@ -409,7 +495,7 @@ static auto estimate_text(const FontSize f, const char* s, int& w, int& h) -> vo
 // renderer (v3d) that upload waits until everything queued so far has been
 // rendered. Measured in the app: 4-50 ms per new string when done after the
 // line passes, i.e. 0.5-1.8 s frames whenever the zoom level changed.
-auto TileMap::place_labels(const int level) -> void {
+auto TileMap::place_labels(const int level, const double mpp) -> void {
     cands.clear();
     queue.clear();
     for(const auto& v : vis) {
@@ -420,7 +506,11 @@ auto TileMap::place_labels(const int level) -> void {
             if(x < clip_x0 || y < clip_y0 || x > clip_x1 || y > clip_y1) {
                 continue;
             }
-            cands.push_back(Candidate{reader.str(l.name), x, y, LabelKind(l.kind), l.rank, l.sub, l.name});
+            const auto prio = label_priority(LabelKind(l.kind), l.rank, l.sub, mpp);
+            if(prio < 0) {
+                continue;
+            }
+            cands.push_back(Candidate{reader.str(l.name), x, y, LabelKind(l.kind), uint8_t(prio), l.sub, l.name});
         }
     }
     // deterministic priority: rank, then the string itself (stable across frames)
@@ -431,6 +521,7 @@ auto TileMap::place_labels(const int level) -> void {
     placed.clear();
     names.clear();
     auto count  = 0;
+    auto areas  = 0;
     auto budget = new_label_budget > 0 ? new_label_budget : 1 << 30;
 
     for(const auto& c : cands) {
@@ -438,6 +529,15 @@ auto TileMap::place_labels(const int level) -> void {
             break;
         }
         if(c.str[0] == '\0') {
+            continue;
+        }
+        if(c.kind == LabelKind::suburb && areas >= max_areas) {
+            continue;
+        }
+        // municipal road names ("松山市道裁判所前南堀端町線") are long and not
+        // signposted: the route-number shields and the main names say more
+        if(c.kind == LabelKind::road_name && (std::strstr(c.str, "市道") != nullptr || std::strstr(c.str, "町道") != nullptr ||
+                                              std::strstr(c.str, "村道") != nullptr)) {
             continue;
         }
         // the same text again nearby (a road split across tiles): skip
@@ -480,15 +580,30 @@ auto TileMap::place_labels(const int level) -> void {
         if(box.x0 < clip_x0 || box.y0 < clip_y0 || box.x1 > clip_x1 || box.y1 > clip_y1) {
             continue;
         }
+        // never under the UI chrome (status strip, info band, enlarge panel)
         auto hit = false;
-        for(const auto& p : placed) {
-            if(!(box.x1 < p.x0 || box.x0 > p.x1 || box.y1 < p.y0 || box.y0 > p.y1)) {
+        for(const auto& m : mask) {
+            if(!(box.x1 < m.x || box.x0 > m.x + m.w || box.y1 < m.y || box.y0 > m.y + m.h)) {
                 hit = true;
                 break;
             }
         }
+        if(!hit && avoid.size() >= 2) {
+            hit = box_hits_polyline(box, avoid, avoid_hw);
+        }
+        for(const auto& p : placed) {
+            if(hit) {
+                break;
+            }
+            if(!(box.x1 + label_gap < p.x0 || box.x0 - label_gap > p.x1 || box.y1 + label_gap < p.y0 || box.y0 - label_gap > p.y1)) {
+                hit = true;
+            }
+        }
         if(hit) {
             continue;
+        }
+        if(c.kind == LabelKind::suburb) {
+            areas += 1;
         }
         // the box is reserved either way, so a label waiting for its budget
         // doesn't let lower-priority ones flicker into its place
@@ -609,7 +724,7 @@ auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const in
 
     const auto with_labels = text != nullptr && labels_on;
     if(with_labels) {
-        place_labels(int(lvl));
+        place_labels(int(lvl), view.zoom_mpp);
     }
     r.fill_rect(0, 0, float(w), float(h), land_col);
 
@@ -643,4 +758,43 @@ auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const in
         render_labels(r);
     }
     last.draw_ns = SDL_GetTicksNS() - t0;
+}
+
+auto TileMap::nearest_label(const nmap::LabelKind kind, const LatLon p, const double radius_m) const -> std::string {
+    if(!reader.is_open() || reader.level_count() == 0) {
+        return {};
+    }
+    const auto& L    = reader.level(0);
+    const auto  m    = mapns::to_merc(p);
+    const auto  rad  = radius_m * mapns::merc_scale(p.lat); // mercator m
+    const auto  S    = L.tile_size;
+    const auto  u    = S / nmap::tile_extent;
+    const auto  c0   = int64_t(std::floor((m.x - rad - L.grid_x0) / S));
+    const auto  c1   = int64_t(std::floor((m.x + rad - L.grid_x0) / S));
+    const auto  r0   = int64_t(std::floor((m.y - rad - L.grid_y0) / S));
+    const auto  r1   = int64_t(std::floor((m.y + rad - L.grid_y0) / S));
+    auto        best = rad * rad;
+    auto        name = nmap::no_string;
+    for(auto row = r0; row <= r1; row += 1) {
+        for(auto col = c0; col <= c1; col += 1) {
+            const auto tv = reader.tile(L, col, row);
+            if(tv.empty()) {
+                continue;
+            }
+            for(auto i = uint32_t(0); i < tv.hdr->label_count; i += 1) {
+                const auto& l = tv.labels[i];
+                if(l.kind != uint8_t(kind)) {
+                    continue;
+                }
+                const auto dx = L.grid_x0 + col * S + l.x * u - m.x;
+                const auto dy = L.grid_y0 + row * S + l.y * u - m.y;
+                const auto d2 = dx * dx + dy * dy;
+                if(d2 < best) {
+                    best = d2;
+                    name = l.name;
+                }
+            }
+        }
+    }
+    return name == nmap::no_string ? std::string() : std::string(reader.str(name));
 }

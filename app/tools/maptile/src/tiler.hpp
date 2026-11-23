@@ -431,7 +431,8 @@ class Tiler {
     auto build_labels() -> void {
         for(const auto& la : store.labels) {
             if(la.max_level >= level_index) {
-                add_label(la.kind, la.rank, 0, to_pt(la.pos), la.name);
+                // both carriageways of a junction often carry the name: once per 120 m
+                add_label(la.kind, la.rank, 0, to_pt(la.pos), la.name, la.kind == LabelKind::junction ? 120.0 * stretch(to_pt(la.pos).y) : 0.0);
             }
         }
     }

@@ -268,6 +268,25 @@ class Collector : public osmium::handler::Handler {
             kind  = LabelKind::station;
             rank  = eq(rw, "station") ? 2 : 6;
             level = eq(rw, "station") ? 2 : 0;
+        } else if(eq(t.get_value_by_key("highway"), "traffic_signals")) {
+            // named intersection (交差点名): detailed levels only. Most names end
+            // in "交差点", which says nothing on a map: strip it.
+            kind  = LabelKind::junction;
+            rank  = 3;
+            level = 1;
+            auto s = std::string(name);
+            constexpr auto suffix = std::string_view("交差点");
+            if(s.size() > suffix.size() && s.ends_with(suffix)) {
+                s.resize(s.size() - suffix.size());
+            }
+            const auto w = to_wpt(n.location().lat(), n.location().lon());
+            auto       r = Rect();
+            r.add(to_pt(w));
+            if(store.outside(r)) {
+                return;
+            }
+            store.labels.push_back(RawLabel{kind, uint8_t(rank), uint8_t(level), w, store.strings.intern(s)});
+            return;
         }
         if(kind == LabelKind::count) {
             return;
