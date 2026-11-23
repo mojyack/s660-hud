@@ -40,6 +40,8 @@ constexpr auto road_styles = std::array<RoadStyle, size_t(LineKind::count)>{{
 
 // above this scale roads are drawn thin and without casing (overview maps)
 constexpr auto overview_mpp = 60.0;
+// service roads are hidden above this scale (dense, and the bulk of the vertices)
+constexpr auto service_max_mpp = 6.0;
 // below this scale bridges are layered over the roads they cross
 constexpr auto bridge_mpp = 8.0;
 
@@ -132,6 +134,10 @@ auto line_style(const int pass, const nmap::LineRec& l, const double mpp, float&
     case pass_bridge_casing:
     case pass_bridge_fill: {
         if(is_tunnel(l)) {
+            return false;
+        }
+        // service roads (parking aisles, driveways) only in the detailed view
+        if(kind == LineKind::service && mpp > service_max_mpp) {
             return false;
         }
         const auto bridge_pass = pass == pass_bridge_casing || pass == pass_bridge_fill;
@@ -305,7 +311,8 @@ auto TileMap::stroke(const SDL_FPoint* const p, const size_t n, const float half
         const auto nx = -uy * half;
         const auto ny = ux * half;
         // round join where the turn would leave a visible notch
-        if(prev && half >= 1.5f && (pdx * ux + pdy * uy) < 0.995f) {
+        // (thin lines tolerate gentle bends without one: the gap is < 0.3px)
+        if(prev && half >= 1.5f && (pdx * ux + pdy * uy) < (half < 3.f ? 0.95f : 0.995f)) {
             disc(a, half, col);
         }
         const auto base = int(vbuf.size());
@@ -324,7 +331,7 @@ auto TileMap::stroke(const SDL_FPoint* const p, const size_t n, const float half
     }
 }
 
-// tile-local points -> screen, dropping points closer than ~0.6px
+// tile-local points -> screen, dropping points closer than 1px
 auto TileMap::project_line(const VisTile& v, const nmap::LineRec& l) -> size_t {
     pts.clear();
     const auto* const src = v.t.pts + l.first;
@@ -334,7 +341,7 @@ auto TileMap::project_line(const VisTile& v, const nmap::LineRec& l) -> size_t {
         if(!pts.empty() && i + 1 < l.count) {
             const auto dx = s.x - pts.back().x;
             const auto dy = s.y - pts.back().y;
-            if(dx * dx + dy * dy < 0.36f) {
+            if(dx * dx + dy * dy < 1.0f) {
                 continue;
             }
         }
@@ -378,8 +385,33 @@ auto TileMap::draw_lines_pass(const Renderer& r, const int pass, const double mp
     flush(r);
 }
 
-auto TileMap::draw_labels(const Renderer& r, const int level) -> void {
+// rough text box before the string has been shaped: CJK glyphs are ~1 em
+// wide, ASCII ~0.6 em; line box ~1.45 em (Noto Sans CJK). Used only for the
+// collision test of labels never measured, so no TTF_Text is created for
+// candidates that end up hidden.
+static auto estimate_text(const FontSize f, const char* s, int& w, int& h) -> void {
+    static constexpr float px[] = {13, 15, 20, 28};
+    const auto             em   = px[size_t(f)];
+    auto                   ems  = 0.f;
+    for(const auto* p = reinterpret_cast<const unsigned char*>(s); *p != 0; p += 1) {
+        if(*p < 0x80) {
+            ems += 0.6f;
+        } else if((*p & 0xc0) != 0x80) {
+            ems += 1.0f; // lead byte of a multibyte sequence
+        }
+    }
+    w = int(std::ceil(ems * em));
+    h = int(std::ceil(em * 1.45f));
+}
+
+// Choose the labels to draw. Runs BEFORE any map geometry is queued: shaping a
+// new string (TTF_CreateText) uploads glyphs to the text atlas, and on a GPU
+// renderer (v3d) that upload waits until everything queued so far has been
+// rendered. Measured in the app: 4-50 ms per new string when done after the
+// line passes, i.e. 0.5-1.8 s frames whenever the zoom level changed.
+auto TileMap::place_labels(const int level) -> void {
     cands.clear();
+    queue.clear();
     for(const auto& v : vis) {
         for(auto i = uint32_t(0); i < v.t.hdr->label_count; i += 1) {
             const auto& l = v.t.labels[i];
@@ -397,8 +429,9 @@ auto TileMap::draw_labels(const Renderer& r, const int level) -> void {
     });
 
     placed.clear();
-    auto count = 0;
     names.clear();
+    auto count  = 0;
+    auto budget = new_label_budget > 0 ? new_label_budget : 1 << 30;
 
     for(const auto& c : cands) {
         if(count >= max_labels) {
@@ -418,9 +451,17 @@ auto TileMap::draw_labels(const Renderer& r, const int level) -> void {
         if(dup) {
             continue;
         }
-        const auto st = label_style(c.kind, level);
-        auto       tw = 0, th = 0;
-        text->measure(st.font, c.str, &tw, &th);
+        const auto st    = label_style(c.kind, level);
+        auto       tw    = 0, th = 0;
+        const auto skey  = uint64_t(st.font) << 32 | c.name;
+        const auto it    = sizes.find(skey);
+        const auto known = it != sizes.end();
+        if(known) {
+            tw = it->second.w;
+            th = it->second.h;
+        } else {
+            estimate_text(st.font, c.str, tw, th);
+        }
         if(tw <= 0) {
             continue;
         }
@@ -430,9 +471,9 @@ auto TileMap::draw_labels(const Renderer& r, const int level) -> void {
         const auto bw      = tw + padx * 2;
         const auto bh      = shield ? th * 0.85f + 2 : th * 0.85f;
         // text box: centred on the point; stations put the text above a dot
-        auto bx = c.x - bw / 2;
-        auto by = station ? c.y - 5 - bh : c.y - bh / 2;
-        auto box = Box{bx - 2, by - 1, bx + bw + 2, by + bh + 1};
+        const auto bx  = c.x - bw / 2;
+        const auto by  = station ? c.y - 5 - bh : c.y - bh / 2;
+        auto       box = Box{bx - 2, by - 1, bx + bw + 2, by + bh + 1};
         if(station) {
             box.y1 = c.y + 5;
         }
@@ -449,40 +490,68 @@ auto TileMap::draw_labels(const Renderer& r, const int level) -> void {
         if(hit) {
             continue;
         }
+        // the box is reserved either way, so a label waiting for its budget
+        // doesn't let lower-priority ones flicker into its place
         placed.push_back(box);
         names.push_back(PlacedName{c.name, c.x, c.y});
         count += 1;
+        if(!known) {
+            if(budget <= 0) {
+                continue; // shaped in a later frame
+            }
+            budget -= 1;
+            text->measure(st.font, c.str, &tw, &th); // creates the TTF_Text (glyph upload) now
+            if(sizes.size() >= 65536) {
+                sizes.clear(); // bound the memo
+            }
+            sizes.emplace(skey, TextSize{int16_t(tw), int16_t(th)});
+            if(tw <= 0) {
+                continue;
+            }
+        }
+        queue.push_back(QueuedLabel{c.str, c.x, c.y, st.font, st.text, c.kind, c.sub, int16_t(tw), int16_t(th)});
+    }
+    last.labels = int(queue.size());
+}
 
+auto TileMap::render_labels(const Renderer& r) -> void {
+    for(const auto& q : queue) {
+        const auto shield  = q.kind == LabelKind::road_ref;
+        const auto station = q.kind == LabelKind::station;
+        const auto padx    = shield ? 4.f : 1.f;
+        const auto bw      = q.tw + padx * 2;
+        const auto bh      = shield ? q.th * 0.85f + 2 : q.th * 0.85f;
+        const auto bx      = q.x - bw / 2;
+        const auto by      = station ? q.y - 5 - bh : q.y - bh / 2;
         // text_y: TextCache draws from the top of the line box; glyphs sit a
         // bit low in Noto's line box, so centre on 0.85*height
-        const auto ty = by - th * 0.08f + (shield ? 1.f : 0.f);
+        const auto ty = by - q.th * 0.08f + (shield ? 1.f : 0.f);
         if(shield) {
-            const auto bg = shield_col(c.sub);
+            const auto bg = shield_col(q.sub);
             r.fill_rect(bx - 1, by - 1, bw + 2, bh + 2, mix(bg, Color{255, 255, 255}, 0.35f));
             r.fill_rect(bx, by, bw, bh, bg);
-            text->draw(st.font, c.str, bx + bw / 2, ty, Align::center, st.text);
+            text->draw(q.font, q.str, bx + bw / 2, ty, Align::center, q.col);
             continue;
         }
         if(station) {
-            r.fill_rect(c.x - 4, c.y - 4, 8, 8, halo_col);
-            r.fill_rect(c.x - 2.5f, c.y - 2.5f, 5, 5, st.text);
+            r.fill_rect(q.x - 4, q.y - 4, 8, 8, halo_col);
+            r.fill_rect(q.x - 2.5f, q.y - 2.5f, 5, 5, q.col);
         }
         const auto cx = bx + bw / 2;
         // 1px dark halo (8 directions) keeps text readable over roads
         static constexpr float off[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
         for(const auto& o : off) {
-            text->draw(st.font, c.str, cx + o[0], ty + o[1], Align::center, halo_col);
+            text->draw(q.font, q.str, cx + o[0], ty + o[1], Align::center, halo_col);
         }
-        text->draw(st.font, c.str, cx, ty, Align::center, st.text);
+        text->draw(q.font, q.str, cx, ty, Align::center, q.col);
     }
-    last.labels = count;
 }
 
 auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const int h) -> void {
     const auto t0 = SDL_GetTicksNS();
     last          = FrameStats();
-    r.fill_rect(0, 0, float(w), float(h), land_col);
     if(!reader.is_open()) {
+        r.fill_rect(0, 0, float(w), float(h), land_col);
         return;
     }
 
@@ -538,6 +607,12 @@ auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const in
     }
     last.tiles = int(vis.size());
 
+    const auto with_labels = text != nullptr && labels_on;
+    if(with_labels) {
+        place_labels(int(lvl));
+    }
+    r.fill_rect(0, 0, float(w), float(h), land_col);
+
     // water
     const auto wc = water_col.fcolor();
     for(const auto& v : vis) {
@@ -564,8 +639,8 @@ auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const in
         draw_lines_pass(r, pass, view.zoom_mpp);
     }
 
-    if(text != nullptr && labels_on) {
-        draw_labels(r, int(lvl));
+    if(with_labels) {
+        render_labels(r);
     }
     last.draw_ns = SDL_GetTicksNS() - t0;
 }

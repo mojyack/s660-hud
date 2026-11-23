@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -45,6 +46,12 @@ class TileMap final : public MapRenderer {
     }
     auto set_labels(const bool on) -> void {
         labels_on = on;
+    }
+    // max. strings shaped for the first time per draw() (each costs a glyph
+    // upload; the rest appear over the next frames). <= 0 = unlimited (used by
+    // tools/mapview, which renders a single frame).
+    auto set_new_label_budget(const int n) -> void {
+        new_label_budget = n;
     }
     auto stats() const -> const FrameStats& {
         return last;
@@ -96,6 +103,26 @@ class TileMap final : public MapRenderer {
     std::vector<Candidate>  cands;
     std::vector<Box>        placed;
     std::vector<PlacedName> names;
+    // label text size memo, keyed by (font << 32 | string offset). Measuring
+    // through TextCache creates a TTF_Text that is evicted again at frame_end
+    // if the label loses the collision test, so without this every candidate
+    // was re-shaped each frame (and many at once when the view jumped).
+    struct TextSize {
+        int16_t w, h;
+    };
+    std::unordered_map<uint64_t, TextSize> sizes;
+    // labels chosen by place_labels(), drawn after the geometry
+    struct QueuedLabel {
+        const char*     str;
+        float           x, y;
+        FontSize        font;
+        Color           col;
+        nmap::LabelKind kind;
+        uint8_t         sub;
+        int16_t         tw, th;
+    };
+    std::vector<QueuedLabel> queue;
+    int                      new_label_budget = 6;
     float                   clip_x0 = 0, clip_y0 = 0, clip_x1 = 0, clip_y1 = 0; // cull rect (screen + margin)
 
     auto flush(const Renderer& r) -> void;
@@ -103,5 +130,6 @@ class TileMap final : public MapRenderer {
     auto stroke(const SDL_FPoint* p, size_t n, float half, SDL_FColor col, bool caps) -> void;
     auto project_line(const VisTile& v, const nmap::LineRec& l) -> size_t;
     auto draw_lines_pass(const Renderer& r, int pass, double mpp) -> void;
-    auto draw_labels(const Renderer& r, int level) -> void;
+    auto place_labels(int level) -> void;
+    auto render_labels(const Renderer& r) -> void;
 };

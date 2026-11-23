@@ -1,0 +1,27 @@
+== matsuyama-3mpp --center 33.836,132.763 --mpp 3
+bench 50 frames: map draw (tessellate+submit) avg 0.558 ms max 0.608 ms; incl. rasterization (opengl) avg 1.895 ms
+level 0 tiles 6 lines 1692 verts 19649 labels 22 draw 0.546 ms
+== matsuyama-3mpp-rot30 --center 33.836,132.763 --mpp 3 --heading 30 --anchor 240,136
+bench 50 frames: map draw (tessellate+submit) avg 0.644 ms max 0.706 ms; incl. rasterization (opengl) avg 2.058 ms
+level 0 tiles 7 lines 2206 verts 21775 labels 25 draw 0.633 ms
+== expressway-25mpp --center 33.80,132.90 --mpp 25
+bench 50 frames: map draw (tessellate+submit) avg 0.765 ms max 0.822 ms; incl. rasterization (opengl) avg 2.455 ms
+level 2 tiles 4 lines 1336 verts 37589 labels 7 draw 0.765 ms
+== expressway-40mpp --center 33.80,133.62 --mpp 40
+bench 50 frames: map draw (tessellate+submit) avg 1.458 ms max 1.562 ms; incl. rasterization (opengl) avg 3.291 ms
+level 3 tiles 4 lines 4123 verts 61534 labels 3 draw 1.457 ms
+== shikoku-650mpp --center 33.65,133.45 --mpp 650
+bench 50 frames: map draw (tessellate+submit) avg 1.967 ms max 2.105 ms; incl. rasterization (opengl) avg 6.003 ms
+level 4 tiles 4 lines 439 verts 109248 labels 19 draw 1.939 ms
+== matsuyama-port-6mpp --center 33.865,132.705 --mpp 6
+bench 50 frames: map draw (tessellate+submit) avg 1.161 ms max 1.224 ms; incl. rasterization (opengl) avg 2.701 ms
+level 1 tiles 4 lines 10222 verts 29162 labels 9 draw 1.154 ms
+== kochi-port-6mpp --center 33.545,133.555 --mpp 6
+bench 50 frames: map draw (tessellate+submit) avg 0.778 ms max 0.830 ms; incl. rasterization (opengl) avg 2.673 ms
+level 1 tiles 2 lines 2038 verts 37560 labels 12 draw 0.772 ms
+== kochi-port-12mpp --center 33.53,133.56 --mpp 12
+bench 50 frames: map draw (tessellate+submit) avg 0.371 ms max 0.418 ms; incl. rasterization (opengl) avg 1.270 ms
+level 2 tiles 2 lines 885 verts 19084 labels 2 draw 0.369 ms
+== matsuyama-9mpp-rot30 --center 33.845,132.775 --mpp 9 --heading 30
+bench 50 frames: map draw (tessellate+submit) avg 4.935 ms max 5.175 ms; incl. rasterization (opengl) avg 12.826 ms
+level 1 tiles 5 lines 19197 verts 165916 labels 25 draw 4.899 ms

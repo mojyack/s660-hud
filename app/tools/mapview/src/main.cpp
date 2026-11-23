@@ -8,8 +8,9 @@
 
 #include "../../../src/map/renderer.hpp"
 
-// mapview: render one 480x272 view of a .nmap file to PNG (offscreen, software
-// renderer), optionally timing N frames.
+// mapview: render one 480x272 view of a .nmap file to PNG (offscreen video
+// driver; SDL picks its default renderer, opengl/v3d on the Pi 5;
+// SDL_RENDER_DRIVER=software forces the software one), optionally timing N frames.
 //
 //   mapview --map data/map/shikoku.nmap --center 33.836,132.763 --mpp 3
 //           [--heading DEG] (heading-up; default north-up) [--anchor X,Y]
@@ -94,6 +95,7 @@ auto main(const int argc, const char* const* const argv) -> int {
     }
     map.set_text(&text);
     map.set_labels(labels);
+    map.set_new_label_budget(0); // single frame: shape every label now
 
     const auto frame = [&]() {
         map.draw(renderer, view, canvas_w, canvas_h);
@@ -114,14 +116,20 @@ auto main(const int argc, const char* const* const argv) -> int {
             const auto t0 = SDL_GetTicksNS();
             frame();
             const auto t1 = SDL_GetTicksNS();
-            SDL_FlushRenderer(sdl); // software rasterization happens here
+            SDL_FlushRenderer(sdl);
+            {
+                // 1x1 readback: waits until the GPU (or the software rasterizer) is done
+                auto        rr = SDL_Rect{0, 0, 1, 1};
+                auto* const s1 = SDL_RenderReadPixels(sdl, &rr);
+                SDL_DestroySurface(s1);
+            }
             const auto t2 = SDL_GetTicksNS();
             cpu_ns += t1 - t0;
             cpu_max = std::max(cpu_max, t1 - t0);
             total_ns += t2 - t0;
         }
-        printf("bench %d frames: map draw (tessellate+submit) avg %.3f ms max %.3f ms; incl. software raster avg %.3f ms\n",
-               bench, cpu_ns / 1e6 / bench, cpu_max / 1e6, total_ns / 1e6 / bench);
+        printf("bench %d frames: map draw (tessellate+submit) avg %.3f ms max %.3f ms; incl. rasterization (%s) avg %.3f ms\n",
+               bench, cpu_ns / 1e6 / bench, cpu_max / 1e6, SDL_GetRendererName(sdl), total_ns / 1e6 / bench);
     }
     const auto& st = map.stats();
     printf("level %d tiles %d lines %d verts %lu labels %d draw %.3f ms\n", st.level, st.tiles, st.lines,

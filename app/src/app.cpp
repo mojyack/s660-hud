@@ -594,6 +594,14 @@ auto App::run() -> int {
             const auto t0 = SDL_GetTicksNS();
             clock.advance_fixed(opts.fps);
             step(1.0 / opts.fps);
+            // no vsync here, so nothing else stops the CPU from queueing frames
+            // far ahead of the GPU; the next texture upload (a new label's
+            // glyphs) then waits for the whole backlog (0.5-2 s stalls seen).
+            // A 1x1 readback waits for this frame, like vsync does on the HU,
+            // and makes --stats include the GPU time.
+            if(auto r = SDL_Rect{0, 0, 1, 1}; auto* const s = SDL_RenderReadPixels(sdl, &r)) {
+                SDL_DestroySurface(s);
+            }
             update_stats(SDL_GetTicksNS() - t0);
             // cap on schedule time so a paused sim still terminates
             if(opts.max_sim_time > 0 && clock.sched() >= opts.max_sim_time) {

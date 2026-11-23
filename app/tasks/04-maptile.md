@@ -57,4 +57,4 @@ OSM の PBF から独自形式の地図タイルを作る変換ツールと、�
   - ビルドディレクトリは `nav/build-04/`。`./build-04/s660-nav --headless --preset city --record ... --max-sim-time 300` で、地図の上に経路・自車・拡大パネル（パネル内にも地図）が描かれることを PNG で確認する（プリセットの座標は仮でよい。経路はスタブの L 字）。ヘディングアップとノースアップの両方で、文字が正立していること。
   - 地図の描画時間（1 フレーム）を `--stats` で測る。
 - cutil の `LOG_*` マクロは無名名前空間の関数の中で使うと ASan ビルドでコンパイルエラーになる。ログを出す関数は無名名前空間の外に置くか `static` にする。
-- `nav/src/router*`・`dummy_gnss.hpp`・`route_tracker.hpp`・`nav/valhalla/` は別のワーカー（Valhalla）が並列で動いているので触らない。
+- `nav/src/router*`・`dummy_gnss.hpp`・`route_tracker.hpp`・`nav/valhalla/` は担当外なので触らない。今は他のワーカーは動いていない（メモリ不足で前回止まったので、ビルドは `-j3` まで、同時に重い処理を複数走らせない）。
