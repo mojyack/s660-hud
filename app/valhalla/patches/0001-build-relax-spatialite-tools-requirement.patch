@@ -1,0 +1,16 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f9db27a1c..f14bc4853 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -320,7 +320,10 @@ if(ENABLE_DATA_TOOLS)
+   find_program(SPATIALITE_TOOL_EXECUTABLE NAMES spatialite_tool)
+   find_program(SPATIALITE_EXECUTABLE NAMES spatialite)
+   if(NOT SPATIALITE_TOOL_EXECUTABLE OR NOT SPATIALITE_EXECUTABLE)
+-    message(FATAL_ERROR "spatialite-tools not found: need both 'spatialite_tool' and 'spatialite', install the correct package for your system.")
++    # s660-hud nav fork: these CLI tools are only used by valhalla_build_timezones
++    # to build the optional tz.sqlite; libvalhalla and valhalla_build_tiles do not
++    # need them. Arch packages only libspatialite, so warn instead of failing.
++    message(WARNING "spatialite-tools (spatialite_tool / spatialite) not found: timezone/admin database build scripts will not work, but tile building and libvalhalla are unaffected.")
+   endif()
+   pkg_check_modules(LuaJIT REQUIRED IMPORTED_TARGET luajit)
+   pkg_check_modules(GEOS REQUIRED IMPORTED_TARGET geos)

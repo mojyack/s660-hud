@@ -4,3 +4,5 @@ build*/
 logs/
 *.o
 third_party/
+
+screenshot-*.png

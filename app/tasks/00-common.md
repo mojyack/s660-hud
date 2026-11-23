@@ -15,8 +15,8 @@
 - ホスト: Raspberry Pi 5（aarch64 Arch Linux ARM、4 コア、8GB RAM + 8GB swap）。`doas pacman -S --needed --noconfirm ...` でパッケージを入れてよい（AUR は無い）。
 - 既に入っているもの: meson, ninja, cmake, boost, protobuf, lz4, curl, sqlite, libspatialite, geos, luajit, gdal, rapidjson, libosmium, protozero, sdl3, sdl3_ttf, freetype2, noto-fonts-cjk, ffmpeg, python。`osmium-tool` は pacman に無い。
 - 作業ディレクトリ: `/home/mojyack/build/s660-hud/nav`（git リポジトリ。以下 `nav/`）。
-- **ほかのワーカーが並列で動いています**。CPU とメモリを独占しない: **ビルドの並列数は `-j2` まで**（Valhalla も `-j2`）。
-- **電源が弱い**: 全コアを長時間使うと電圧低下で電源が落ちる（一度落ちた）。マスターが CPU を 1.5GHz に制限している。`-j` を増やさない、cpufreq を変えない、ストレステストをしない。meson のビルドディレクトリは、タスクの指示書で指定された名前を使う。
+- **ほかのワーカーが並列で動いています**。CPU とメモリを独占しない: 重いビルドは `-j3` 以下（Valhalla は `-j2`〜`-j3`、OOM 注意）。
+- 電源を交換した直後で安定性を確認中。cpufreq を変えない、ストレステストをしない。meson のビルドディレクトリは、タスクの指示書で指定された名前を使う。
 - 長時間かかるコマンド（10 分以上）は、ログをファイルに出しながら実行し、途中で状態を確認できるようにする。
 
 ## コードの書き方（C++）

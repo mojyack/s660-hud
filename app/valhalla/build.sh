@@ -1,0 +1,83 @@
+#!/bin/sh
+# Fetch, patch, build and install the s660-hud Valhalla fork.
+#
+# Reproducible from nothing: clones upstream valhalla at the pinned commit
+# (UPSTREAM_COMMIT), applies the patches in patches/, then configures, builds
+# (-j2, for the weak PSU / limited RAM) and installs into third_party/prefix/.
+#
+# Idempotent / resumable: re-running skips steps already done. To force a clean
+# rebuild, remove nav/third_party/valhalla and nav/third_party/prefix first.
+#
+# Env overrides: JOBS (default 2), BUILD_TYPE (default Release).
+set -eu
+
+# --- paths -----------------------------------------------------------------
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # nav/valhalla
+NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # nav
+SRC_DIR="$NAV_DIR/third_party/valhalla"
+BUILD_DIR="$SRC_DIR/build"
+PREFIX_DIR="$NAV_DIR/third_party/prefix"
+LOG="$NAV_DIR/logs/valhalla-build.log"
+PATCH_DIR="$SCRIPT_DIR/patches"
+UPSTREAM_COMMIT=$(cat "$SCRIPT_DIR/UPSTREAM_COMMIT")
+UPSTREAM_URL="https://github.com/valhalla/valhalla"
+
+JOBS="${JOBS:-2}"
+BUILD_TYPE="${BUILD_TYPE:-Release}"
+
+mkdir -p "$NAV_DIR/logs"
+
+echo "=== valhalla build.sh: commit $UPSTREAM_COMMIT, -j$JOBS, $BUILD_TYPE ==="
+
+# --- 1. clone (recursive; valhalla uses git submodules) --------------------
+if [ ! -d "$SRC_DIR/.git" ]; then
+    echo "--- cloning $UPSTREAM_URL ---"
+    git clone "$UPSTREAM_URL" "$SRC_DIR"
+    git -C "$SRC_DIR" checkout "$UPSTREAM_COMMIT"
+    git -C "$SRC_DIR" submodule update --init --recursive
+else
+    echo "--- source already present at $SRC_DIR (skipping clone) ---"
+    # make sure we are on the pinned commit
+    if [ "$(git -C "$SRC_DIR" rev-parse HEAD)" != "$UPSTREAM_COMMIT" ]; then
+        echo "WARNING: HEAD != pinned commit. Not touching a dirty tree automatically." >&2
+    fi
+fi
+
+# --- 2. apply patches (skip any already applied) ---------------------------
+for p in "$PATCH_DIR"/*.patch; do
+    [ -e "$p" ] || continue
+    name=$(basename "$p")
+    if git -C "$SRC_DIR" apply --reverse --check "$p" >/dev/null 2>&1; then
+        echo "--- patch already applied: $name ---"
+    elif git -C "$SRC_DIR" apply --check "$p" >/dev/null 2>&1; then
+        echo "--- applying patch: $name ---"
+        git -C "$SRC_DIR" apply "$p"
+    else
+        echo "ERROR: patch does not apply cleanly: $name" >&2
+        exit 1
+    fi
+done
+
+# --- 3. configure ----------------------------------------------------------
+echo "--- configuring (cmake) ---"
+cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
+    -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+    -DCMAKE_INSTALL_PREFIX="$PREFIX_DIR" \
+    -DENABLE_DATA_TOOLS=ON \
+    -DENABLE_SERVICES=OFF \
+    -DENABLE_HTTP=OFF \
+    -DENABLE_PYTHON_BINDINGS=OFF \
+    -DENABLE_NODE_BINDINGS=OFF \
+    -DENABLE_TESTS=OFF \
+    -DENABLE_BENCHMARKS=OFF \
+    -DENABLE_CCACHE=OFF \
+    -DENABLE_SINGLE_FILES_WERROR=OFF
+
+# --- 4. build + install ----------------------------------------------------
+echo "--- building (this can take > 1 hour) ; log: $LOG ---"
+echo "BUILD START: $(date)" >> "$LOG"
+nice -n 10 cmake --build "$BUILD_DIR" -j"$JOBS" 2>&1 | tee -a "$LOG"
+cmake --install "$BUILD_DIR" 2>&1 | tee -a "$LOG"
+echo "BUILD OK: $(date)" >> "$LOG"
+
+echo "=== done. prefix: $PREFIX_DIR ==="

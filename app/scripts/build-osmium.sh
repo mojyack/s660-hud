@@ -12,8 +12,11 @@ BUILD="$TP/build"
 OSMIUM_TAG="v1.19.1"
 OSMIUM_URL="https://github.com/osmcode/osmium-tool.git"
 
+# The cmake build produces the real binary at build/src/osmium; build/osmium
+# is only a shell wrapper. Test the real binary for the idempotency check.
 OSMIUM_BIN="$BUILD/osmium"
-if [ -x "$OSMIUM_BIN" ]; then
+OSMIUM_REAL="$BUILD/src/osmium"
+if [ -x "$OSMIUM_REAL" ]; then
     echo "osmium already built: $OSMIUM_BIN"
     "$OSMIUM_BIN" --version | head -1
     exit 0
