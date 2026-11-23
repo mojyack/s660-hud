@@ -7,7 +7,7 @@ Geofabrik の日本全域 PBF から四国を切り出し、以降のタイル�
 
 ## 現状
 - マスターが `nav/data/src/japan-latest.osm.pbf` のダウンロードを curl でバックグラウンド実行中（約 2.6GB）。完了しているか確認すること（`pgrep -f japan-latest` で curl が動いていないこと、`osmium fileinfo` または libosmium で読めること）。動いている間は待つ（`sleep 60` を繰り返してよい）。途中で止まっていたら `curl -C -` で再開してよい。
-- `osmium-tool` は pacman に無い。**ソースからビルドする**（https://github.com/osmcode/osmium-tool 、最新リリースのタグ。libosmium・protozero・boost は pacman で入っている。足りない依存は pacman で入れる）。ソースとビルドは `nav/third_party/osmium-tool/` に置き、バイナリのパスをスクリプトから使う。ビルドは `-j3`。
+- `osmium-tool` は pacman に無い。**ソースからビルドする**（https://github.com/osmcode/osmium-tool 、最新リリースのタグ。libosmium・protozero・boost は pacman で入っている。足りない依存は pacman で入れる）。ソースとビルドは `nav/third_party/osmium-tool/` に置き、バイナリのパスをスクリプトから使う。ビルドは `-j2`。
 
 ## 担当範囲（書き換えてよい場所）
 - `nav/scripts/`（新規作成）
