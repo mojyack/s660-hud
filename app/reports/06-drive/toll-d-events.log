@@ -1,0 +1,171 @@
+INFO route request #1: toll=true wind=false wide=false
+INFO script /tmp/nav06/d1200.txt: 1 entries
+INFO route ready: 153.8 km, 7296 s, 16 maneuvers
+INFO GUIDE prenotice maneuver=#1 type=turn/left dist=257m t=45.33
+INFO SE prenotice t=45.33
+INFO PANEL open maneuver=#1 dist=257m t=45.33
+INFO GUIDE imminent maneuver=#1 type=turn/left dist=98m t=66.67
+INFO SE imminent t=66.67
+INFO GUIDE pass maneuver=#1 type=turn/left dist=-21m t=82.67
+INFO SE pass t=82.67
+INFO PANEL close maneuver=#1 t=82.67
+INFO GUIDE prenotice maneuver=#2 type=turn/left dist=295m t=166.40
+INFO SE prenotice t=166.40
+INFO PANEL open maneuver=#2 dist=295m t=166.40
+INFO GUIDE imminent maneuver=#2 type=turn/left dist=95m t=182.40
+INFO SE imminent t=182.40
+INFO GUIDE pass maneuver=#2 type=turn/left dist=-22m t=195.20
+INFO SE pass t=195.20
+INFO PANEL close maneuver=#2 t=195.20
+INFO GUIDE prenotice maneuver=#3 type=turn/left dist=297m t=365.87
+INFO SE prenotice t=365.87
+INFO PANEL open maneuver=#3 dist=297m t=365.87
+INFO GUIDE imminent maneuver=#3 type=turn/left dist=95m t=384.00
+INFO SE imminent t=384.00
+INFO GUIDE pass maneuver=#3 type=turn/left dist=-21m t=397.33
+INFO SE pass t=397.33
+INFO PANEL open maneuver=#4 dist=911m t=397.33
+INFO GUIDE prenotice maneuver=#4 type=exit/slight_right hw dist=896m t=398.93
+INFO SE prenotice t=398.93
+INFO GUIDE imminent maneuver=#4 type=exit/slight_right hw dist=300m t=460.27
+INFO SE imminent t=460.27
+INFO GUIDE pass maneuver=#4 type=exit/slight_right hw dist=-22m t=494.40
+INFO SE pass t=494.40
+INFO PANEL open maneuver=#5 dist=628m t=494.40
+INFO GUIDE prenotice maneuver=#5 type=exit/slight_left hw dist=617m t=496.00
+INFO SE prenotice t=496.00
+INFO GUIDE imminent maneuver=#5 type=exit/slight_left hw dist=294m t=536.00
+INFO SE imminent t=536.00
+INFO GUIDE pass maneuver=#5 type=exit/slight_left hw dist=-22m t=553.07
+INFO SE pass t=553.07
+INFO PANEL open maneuver=#6 dist=989m t=553.07
+INFO GUIDE prenotice maneuver=#6 type=fork/slight_left hw dist=967m t=554.67
+INFO SE prenotice t=554.67
+INFO GUIDE imminent maneuver=#6 type=fork/slight_left hw dist=300m t=629.87
+INFO SE imminent t=629.87
+INFO GUIDE pass maneuver=#6 type=fork/slight_left hw dist=-20m t=668.27
+INFO SE pass t=668.27
+INFO PANEL close maneuver=#6 t=668.27
+INFO script @ t=1200.00: key D
+INFO DEVIATE maneuver=#7 type=exit/slight_left how=straight dist=72228m detour=25474m planned in 0.016s t=1200.53
+INFO GUIDE prenotice maneuver=#7 type=exit/slight_left hw dist=1000m t=4095.47
+INFO SE prenotice t=4095.47
+INFO PANEL open maneuver=#7 dist=1000m t=4095.47
+INFO GUIDE imminent maneuver=#7 type=exit/slight_left hw dist=288m t=4121.07
+INFO SE imminent t=4121.07
+INFO GUIDE pass maneuver=#7 type=exit/slight_left hw dist=-23m t=4132.27
+INFO SE pass t=4132.27
+INFO PANEL close maneuver=#7 t=4132.27
+INFO REROUTE reason=offroute t=4149.33 off=116m
+INFO SE reroute t=4149.33
+INFO route request #2: toll=true wind=false wide=false heading=9
+INFO route ready: 87.1 km, 4217 s, 18 maneuvers
+INFO GUIDE prenotice maneuver=#1 type=exit/slight_left hw dist=991m t=4510.93
+INFO SE prenotice t=4510.93
+INFO PANEL open maneuver=#1 dist=991m t=4510.93
+INFO GUIDE imminent maneuver=#1 type=exit/slight_left hw dist=294m t=4536.00
+INFO SE imminent t=4536.00
+INFO GUIDE pass maneuver=#1 type=exit/slight_left hw dist=-31m t=4547.73
+INFO SE pass t=4547.73
+INFO PANEL close maneuver=#1 t=4547.73
+INFO GUIDE prenotice maneuver=#2 type=turn/left dist=294m t=4582.40
+INFO SE prenotice t=4582.40
+INFO PANEL open maneuver=#2 dist=294m t=4582.40
+INFO GUIDE imminent maneuver=#2 type=turn/left dist=97m t=4603.20
+INFO SE imminent t=4603.20
+INFO GUIDE pass maneuver=#2 type=turn/left dist=-21m t=4619.20
+INFO SE pass t=4619.20
+INFO PANEL close maneuver=#2 t=4619.20
+INFO GUIDE prenotice maneuver=#3 type=turn/right dist=298m t=4621.33
+INFO SE prenotice t=4621.33
+INFO PANEL open maneuver=#3 dist=298m t=4621.33
+INFO GUIDE imminent maneuver=#3 type=turn/right dist=99m t=4635.73
+INFO SE imminent t=4635.73
+INFO GUIDE pass maneuver=#3 type=turn/right dist=-22m t=4649.07
+INFO SE pass t=4649.07
+INFO PANEL open maneuver=#4 dist=0m t=4649.07
+INFO GUIDE imminent maneuver=#5 type=turn/left dist=38m t=4651.20
+INFO SE imminent t=4651.20
+INFO PANEL open maneuver=#5 dist=38m t=4651.20
+INFO GUIDE pass maneuver=#5 type=turn/left dist=-22m t=4660.80
+INFO SE pass t=4660.80
+INFO PANEL open maneuver=#6 dist=0m t=4660.80
+INFO PANEL close maneuver=#6 t=4662.40
+INFO GUIDE prenotice maneuver=#7 type=exit/slight_right dist=293m t=4668.80
+INFO SE prenotice t=4668.80
+INFO PANEL open maneuver=#7 dist=293m t=4668.80
+INFO GUIDE imminent maneuver=#7 type=exit/slight_right dist=93m t=4683.20
+INFO SE imminent t=4683.20
+INFO GUIDE pass maneuver=#7 type=exit/slight_right dist=-22m t=4694.40
+INFO SE pass t=4694.40
+INFO PANEL open maneuver=#8 dist=308m t=4694.40
+INFO GUIDE imminent maneuver=#8 type=fork/slight_right hw dist=297m t=4695.47
+INFO SE imminent t=4695.47
+INFO GUIDE pass maneuver=#8 type=fork/slight_right hw dist=-23m t=4724.27
+INFO SE pass t=4724.27
+INFO PANEL close maneuver=#8 t=4724.27
+INFO GUIDE prenotice maneuver=#9 type=exit/slight_left hw dist=998m t=5144.53
+INFO SE prenotice t=5144.53
+INFO PANEL open maneuver=#9 dist=998m t=5144.53
+INFO GUIDE imminent maneuver=#9 type=exit/slight_left hw dist=287m t=5170.13
+INFO SE imminent t=5170.13
+INFO GUIDE pass maneuver=#9 type=exit/slight_left hw dist=-27m t=5184.00
+INFO SE pass t=5184.00
+INFO PANEL close maneuver=#9 t=5184.00
+INFO GUIDE prenotice maneuver=#10 type=fork/slight_left hw dist=998m t=5249.07
+INFO SE prenotice t=5249.07
+INFO PANEL open maneuver=#10 dist=998m t=5249.07
+INFO GUIDE imminent maneuver=#10 type=fork/slight_left hw dist=292m t=5285.33
+INFO SE imminent t=5285.33
+INFO GUIDE pass maneuver=#10 type=fork/slight_left hw dist=-24m t=5301.87
+INFO SE pass t=5301.87
+INFO PANEL close maneuver=#10 t=5301.87
+INFO GUIDE prenotice maneuver=#11 type=exit/slight_left hw dist=995m t=7812.80
+INFO SE prenotice t=7812.80
+INFO PANEL open maneuver=#11 dist=995m t=7812.80
+INFO GUIDE imminent maneuver=#11 type=exit/slight_left hw dist=295m t=7844.27
+INFO SE imminent t=7844.27
+INFO GUIDE pass maneuver=#11 type=exit/slight_left hw dist=-20m t=7858.67
+INFO SE pass t=7858.67
+INFO PANEL open maneuver=#12 dist=686m t=7858.67
+INFO GUIDE prenotice maneuver=#12 type=fork/slight_left hw dist=655m t=7860.27
+INFO SE prenotice t=7860.27
+INFO GUIDE imminent maneuver=#12 type=fork/slight_left hw dist=299m t=7890.67
+INFO SE imminent t=7890.67
+INFO GUIDE pass maneuver=#12 type=fork/slight_left hw dist=-21m t=7919.47
+INFO SE pass t=7919.47
+INFO GUIDE imminent maneuver=#13 type=fork/slight_right dist=66m t=7919.47
+INFO SE imminent t=7919.47
+INFO PANEL open maneuver=#13 dist=66m t=7919.47
+INFO GUIDE pass maneuver=#13 type=fork/slight_right dist=-23m t=7927.47
+INFO SE pass t=7927.47
+INFO PANEL close maneuver=#13 t=7927.47
+INFO GUIDE prenotice maneuver=#14 type=turn/right dist=293m t=8010.13
+INFO SE prenotice t=8010.13
+INFO PANEL open maneuver=#14 dist=293m t=8010.13
+INFO GUIDE imminent maneuver=#14 type=turn/right dist=93m t=8024.53
+INFO SE imminent t=8024.53
+INFO GUIDE pass maneuver=#14 type=turn/right dist=-23m t=8036.80
+INFO SE pass t=8036.80
+INFO PANEL close maneuver=#14 t=8036.80
+INFO GUIDE prenotice maneuver=#15 type=turn/left dist=293m t=8097.60
+INFO SE prenotice t=8097.60
+INFO PANEL open maneuver=#15 dist=293m t=8097.60
+INFO GUIDE imminent maneuver=#15 type=turn/left dist=93m t=8112.00
+INFO SE imminent t=8112.00
+INFO GUIDE pass maneuver=#15 type=turn/left dist=-23m t=8124.80
+INFO SE pass t=8124.80
+INFO PANEL close maneuver=#15 t=8124.80
+INFO GUIDE prenotice maneuver=#16 type=turn/slight_left dist=299m t=8226.13
+INFO SE prenotice t=8226.13
+INFO PANEL open maneuver=#16 dist=299m t=8226.13
+INFO GUIDE imminent maneuver=#16 type=turn/slight_left dist=99m t=8250.13
+INFO SE imminent t=8250.13
+INFO GUIDE pass maneuver=#16 type=turn/slight_left dist=-20m t=8265.60
+INFO SE pass t=8265.60
+INFO GUIDE imminent maneuver=#17 type=destination/none dist=54m t=8265.60
+INFO SE imminent t=8265.60
+INFO PANEL close maneuver=#16 t=8265.60
+INFO ARRIVE t=8270.40 dist_to_dest=21.7m
+INFO SE arrive t=8270.40
+rc=0

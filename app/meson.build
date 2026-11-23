@@ -58,6 +58,8 @@ executable(
         'src/ui.cpp',
         'src/sound.cpp',
         'src/router.cpp',
+        'src/dummy_gnss.cpp',
+        'src/route_tracker.cpp',
         'src/valhalla_router.cpp',
         'src/map/renderer.cpp',
     ),

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -83,5 +84,79 @@ inline auto point_at_length(const std::vector<LatLon>& pts, const double s, size
         *seg_index = pts.size() - 2;
     }
     return pts.back();
+}
+// signed smallest difference b - a of two bearings, degrees in (-180, 180]
+// (positive = b is clockwise of a, i.e. a right turn)
+inline auto angle_diff_deg(const double a, const double b) -> double {
+    auto d = std::fmod(b - a, 360.0);
+    if(d > 180) {
+        d -= 360;
+    } else if(d <= -180) {
+        d += 360;
+    }
+    return d;
+}
+
+// the point `dist_m` meters from p in direction `bearing` (deg), local flat-earth
+// approximation (fine for the few hundred meters it is used for)
+inline auto offset(const LatLon p, const double bearing, const double dist_m) -> LatLon {
+    const auto rad = bearing * deg2rad;
+    const auto dn  = dist_m * std::cos(rad);
+    const auto de  = dist_m * std::sin(rad);
+    return LatLon{p.lat + dn / 110540.0, p.lon + de / (111320.0 * std::cos(p.lat * deg2rad))};
+}
+
+// distance (m) from p to segment a-b, local flat-earth approximation around a;
+// writes the fraction t in [0,1] of the closest point along a-b into *t_out
+inline auto segment_distance_m(const LatLon p, const LatLon a, const LatLon b, double* const t_out = nullptr) -> double {
+    const auto mx   = std::cos(a.lat * deg2rad) * 111320.0;
+    const auto my   = 110540.0;
+    const auto bx   = (b.lon - a.lon) * mx;
+    const auto by   = (b.lat - a.lat) * my;
+    const auto px   = (p.lon - a.lon) * mx;
+    const auto py   = (p.lat - a.lat) * my;
+    const auto len2 = bx * bx + by * by;
+    auto       t    = len2 > 0 ? (px * bx + py * by) / len2 : 0.0;
+    t               = std::max(0.0, std::min(1.0, t));
+    if(t_out != nullptr) {
+        *t_out = t;
+    }
+    return std::hypot(px - bx * t, py - by * t);
+}
+
+// cumulative arc length (m) at each vertex of a polyline (front() == 0)
+inline auto cumulative_lengths(const std::vector<LatLon>& pts) -> std::vector<double> {
+    auto cum = std::vector<double>(pts.size(), 0.0);
+    for(auto i = size_t(1); i < pts.size(); i += 1) {
+        cum[i] = cum[i - 1] + distance_m(pts[i - 1], pts[i]);
+    }
+    return cum;
+}
+
+// point at arc length s using precomputed cumulative lengths (binary search);
+// writes the segment start index into *seg_index if non-null
+inline auto point_at(const std::vector<LatLon>& pts, const std::vector<double>& cum, const double s, size_t* const seg_index = nullptr) -> LatLon {
+    if(pts.empty()) {
+        return LatLon{};
+    }
+    if(pts.size() == 1 || s <= 0) {
+        if(seg_index != nullptr) {
+            *seg_index = 0;
+        }
+        return pts.front();
+    }
+    if(s >= cum.back()) {
+        if(seg_index != nullptr) {
+            *seg_index = pts.size() - 2;
+        }
+        return pts.back();
+    }
+    const auto it  = std::upper_bound(cum.begin(), cum.end(), s);
+    const auto i   = size_t(it - cum.begin()); // cum[i-1] <= s < cum[i]
+    const auto len = cum[i] - cum[i - 1];
+    if(seg_index != nullptr) {
+        *seg_index = i - 1;
+    }
+    return lerp(pts[i - 1], pts[i], len > 0 ? (s - cum[i - 1]) / len : 0.0);
 }
 } // namespace geo

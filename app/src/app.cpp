@@ -189,9 +189,11 @@ auto App::init(const Options& o) -> bool {
         if(std::filesystem::exists(cfg)) {
             LOG_INFO(logger, "router: valhalla ({})", cfg);
             router.start(std::make_unique<ValhallaRouter>(cfg));
+            detour_router = std::make_unique<ValhallaRouter>(cfg);
         } else {
             LOG_WARN(logger, "router: {} not found, using the stub router (build tiles with valhalla/build-tiles.sh)", cfg);
             router.start(std::make_unique<StubRouter>());
+            detour_router = std::make_unique<StubRouter>();
         }
     }
 
@@ -204,6 +206,16 @@ auto App::init(const Options& o) -> bool {
     }
 
     gnss.set_fallback(from);
+    // verification knobs (env, so the option parser stays untouched):
+    //   NAV_GNSS_NOISE=<m>  gaussian position noise (sigma), default off
+    //   NAV_DRIVE_LOG=<s>   log speed / next maneuver distance every <s> sim seconds
+    if(const auto* const e = std::getenv("NAV_GNSS_NOISE"); e != nullptr && std::atof(e) > 0) {
+        gnss.set_noise(std::atof(e));
+        LOG_INFO(logger, "gnss: position noise sigma {} m", std::atof(e));
+    }
+    if(const auto* const e = std::getenv("NAV_DRIVE_LOG"); e != nullptr && std::atof(e) > 0) {
+        drive_log_every = std::atof(e);
+    }
     last_fix.pos = from;
     if(have_dest) {
         request_route(from);
@@ -313,8 +325,9 @@ auto App::request_route(const LatLon from, const std::optional<double> heading) 
     if(!have_dest) {
         return;
     }
-    req_id  = router.request(from, dest, options, heading);
-    routing = true;
+    req_id       = router.request(from, dest, options, heading);
+    routing      = true;
+    route_req_ns = SDL_GetTicksNS();
     LOG_INFO(logger, "route request #{}: toll={} wind={} wide={}{}", req_id, options.use_tolls, options.winding, options.wide,
              heading ? std::format(" heading={:.0f}", *heading) : std::string());
 }
@@ -335,7 +348,7 @@ auto App::poll_router() -> void {
     route_error.clear();
     LOG_INFO(logger, "route ready: {:.1f} km, {:.0f} s, {} maneuvers", route->length_m / 1000.0, route->duration_s, route->maneuvers.size());
     current_route = std::move(*route);
-    gnss.set_route(current_route.shape, current_route.speed_mps);
+    gnss.set_route(current_route);
     tracker.set_route(current_route);
     arrived_at = -1;
 }
@@ -375,6 +388,9 @@ auto App::dispatch_script(const double sim_time) -> void {
 auto App::handle_key(const std::string& key) -> void {
     // re-search from where we are: keep the direction of travel once moving
     const auto moving_heading = [this]() -> std::optional<double> {
+        if(tracker.active()) {
+            LOG_INFO(logger, "REROUTE reason=options t={:.2f}", clock.now());
+        }
         if(last_fix.valid && last_fix.speed > 1.0 && tracker.active()) {
             return last_fix.heading;
         }
@@ -400,8 +416,7 @@ auto App::handle_key(const std::string& key) -> void {
     } else if(key == "P") {
         LOG_INFO(logger, "key P: {}", clock.toggle_pause() ? "paused" : "resumed");
     } else if(key == "D") {
-        gnss.deviate();
-        LOG_INFO(logger, "key D: deviate");
+        deviate();
     } else if(key == "S") {
         pending_shot = true;
         LOG_INFO(logger, "key S: screenshot queued");
@@ -410,6 +425,53 @@ auto App::handle_key(const std::string& key) -> void {
         LOG_INFO(logger, "key {}: quit", key);
     } else {
         LOG_WARN(logger, "unknown key '{}'", key);
+    }
+}
+
+// D key: miss the next turn. A detour (the road straight on, task 06) is asked
+// from a second router synchronously; DummyGnss splices it into its path, and
+// RouteTracker then sees us leave the route and requests a reroute.
+auto App::deviate() -> void {
+    if(!tracker.active() || current_route.empty() || detour_router == nullptr) {
+        LOG_WARN(logger, "key D: no route to leave");
+        return;
+    }
+    if(gnss.is_diverted()) {
+        LOG_WARN(logger, "key D: already leaving the route");
+        return;
+    }
+    const auto t0   = SDL_GetTicksNS();
+    auto       plan = plan_detour(*detour_router, current_route, gnss.distance_along(), last_fix.speed, options);
+    const auto sec  = (SDL_GetTicksNS() - t0) / 1e9;
+    if(!plan) {
+        LOG_WARN(logger, "key D: no turn ahead to miss");
+        return;
+    }
+    const auto& m = current_route.maneuvers[plan->maneuver];
+    LOG_INFO(logger, "DEVIATE maneuver=#{} type={}/{} how={} dist={:.0f}m detour={:.0f}m planned in {:.3f}s t={:.2f}", plan->maneuver,
+             maneuver_type_name(m.type), turn_dir_name(m.dir), plan->how, plan->dist_ahead_m,
+             geo::polyline_length_m(plan->detour.shape), sec, clock.now());
+    gnss.divert(plan->detour);
+}
+
+auto App::log_guidance(const GuidanceEvent& e) -> void {
+    const auto& ms = current_route.maneuvers;
+    switch(e.kind) {
+    case GuidanceKind::prenotice:
+    case GuidanceKind::imminent:
+    case GuidanceKind::pass:
+        if(e.maneuver_index < ms.size()) {
+            const auto& m = ms[e.maneuver_index];
+            LOG_INFO(logger, "GUIDE {} maneuver=#{} type={}/{}{} dist={:.0f}m t={:.2f}", guidance_kind_name(e.kind), e.maneuver_index,
+                     maneuver_type_name(m.type), turn_dir_name(m.dir), m.is_highway ? " hw" : "", e.dist_m, e.time);
+        }
+        break;
+    case GuidanceKind::arrive:
+        LOG_INFO(logger, "ARRIVE t={:.2f} dist_to_dest={:.1f}m", e.time, e.dist_m);
+        break;
+    case GuidanceKind::reroute:
+        LOG_INFO(logger, "REROUTE reason=offroute t={:.2f} off={:.0f}m", e.time, e.dist_m);
+        break;
     }
 }
 
@@ -656,11 +718,13 @@ auto App::step(const double real_dt) -> void {
     dispatch_script(clock.sched()); // schedule time, so a scripted resume is never stranded
     poll_router();
 
+    gnss.set_paused(clock.is_paused());
     last_fix = gnss.sample(now);
 
     auto events = std::vector<GuidanceEvent>();
     const auto track = tracker.update(last_fix, now, events);
     for(const auto& e : events) {
+        log_guidance(e);
         switch(e.kind) {
         case GuidanceKind::prenotice:
             sound.play(Se::prenotice, now);
@@ -676,7 +740,7 @@ auto App::step(const double real_dt) -> void {
             break;
         case GuidanceKind::reroute:
             sound.play(Se::reroute, now);
-            LOG_INFO(logger, "reroute from {:.5f},{:.5f}", last_fix.pos.lat, last_fix.pos.lon);
+            LOG_INFO(logger, "reroute from {:.5f},{:.5f} heading {:.0f}", last_fix.pos.lat, last_fix.pos.lon, last_fix.heading);
             request_route(last_fix.pos, last_fix.heading);
             break;
         }
@@ -684,6 +748,23 @@ auto App::step(const double real_dt) -> void {
     if(track.arrived && arrived_at < 0) {
         arrived_at = now;
         LOG_INFO(logger, "arrived at t={:.2f}", now);
+    }
+    // enlarge panel open / close (and switching to the next maneuver while open)
+    {
+        const auto open = tracker.active() && track.approaching && !track.arrived;
+        if(open && (!was_approaching || track.next_maneuver != approach_maneuver)) {
+            LOG_INFO(logger, "PANEL open maneuver=#{} dist={:.0f}m t={:.2f}", track.next_maneuver, track.dist_to_next_m, now);
+        } else if(!open && was_approaching) {
+            LOG_INFO(logger, "PANEL close maneuver=#{} t={:.2f}", approach_maneuver, now);
+        }
+        was_approaching   = open;
+        approach_maneuver = track.next_maneuver;
+    }
+    if(drive_log_every > 0 && now >= next_drive_log) {
+        next_drive_log = (std::floor(now / drive_log_every) + 1) * drive_log_every;
+        LOG_INFO(logger, "DRIVE t={:.1f} speed={:.1f}km/h target={:.1f}km/h limit={:.0f}km/h next=#{} next_maneuver_dist={:.0f}m off={:.0f}m remaining={:.0f}m eta={:.0f}s{}",
+                 now, last_fix.speed * 3.6, gnss.target_speed() * 3.6, gnss.limit_speed() * 3.6, track.next_maneuver, track.dist_to_next_m, track.off_route_m,
+                 track.remaining_m, track.eta_s, gnss.is_diverted() ? " diverted" : "");
     }
 
     zoom.update(zoom_for_speed(last_fix.speed), real_dt);
@@ -739,7 +820,12 @@ auto App::run() -> int {
         LOG_INFO(logger, "headless run: fps={}, max_sim_time={}s", opts.fps, opts.max_sim_time);
         while(running) {
             const auto t0 = SDL_GetTicksNS();
-            clock.advance_fixed(opts.fps);
+            // a search runs on the worker thread for a variable wall time;
+            // headless sim time does not advance meanwhile, so runs are
+            // reproducible regardless of machine load (and of ASan)
+            if(!routing || SDL_GetTicksNS() - route_req_ns > 30'000'000'000ull) {
+                clock.advance_fixed(opts.fps);
+            }
             step(1.0 / opts.fps);
             // no vsync here, so nothing else stops the CPU from queueing frames
             // far ahead of the GPU; the next texture upload (a new label's

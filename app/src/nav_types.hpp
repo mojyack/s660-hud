@@ -69,6 +69,65 @@ struct Maneuver {
     int          turn_degree = 0;  // Valhalla turn degree (0..359, clockwise)
 };
 
+// --- added by task 06 ---
+// Is this maneuver announced (SE + enlarge panel)? Turns, forks, merges, ramps,
+// roundabouts, U-turns and the destination are; the start and plain
+// "continue" / "becomes" (turn + straight, i.e. only the road name changes) are not.
+inline auto is_guided(const Maneuver& m) -> bool {
+    switch(m.type) {
+    case ManeuverType::start:
+        return false;
+    case ManeuverType::turn:
+        return m.dir != TurnDir::straight && m.dir != TurnDir::none;
+    default:
+        return true;
+    }
+}
+
+inline auto maneuver_type_name(const ManeuverType t) -> const char* {
+    switch(t) {
+    case ManeuverType::start:
+        return "start";
+    case ManeuverType::turn:
+        return "turn";
+    case ManeuverType::merge:
+        return "merge";
+    case ManeuverType::fork:
+        return "fork";
+    case ManeuverType::roundabout:
+        return "roundabout";
+    case ManeuverType::exit:
+        return "exit";
+    case ManeuverType::destination:
+        return "destination";
+    }
+    return "?";
+}
+
+inline auto turn_dir_name(const TurnDir d) -> const char* {
+    switch(d) {
+    case TurnDir::none:
+        return "none";
+    case TurnDir::slight_left:
+        return "slight_left";
+    case TurnDir::left:
+        return "left";
+    case TurnDir::sharp_left:
+        return "sharp_left";
+    case TurnDir::slight_right:
+        return "slight_right";
+    case TurnDir::right:
+        return "right";
+    case TurnDir::sharp_right:
+        return "sharp_right";
+    case TurnDir::uturn:
+        return "uturn";
+    case TurnDir::straight:
+        return "straight";
+    }
+    return "?";
+}
+
 // ---- route (output of Router) ----
 struct Route {
     std::vector<LatLon>   shape;      // polyline, WGS84
@@ -114,7 +173,25 @@ struct GuidanceEvent {
     GuidanceKind kind;
     double       time;             // sim time it fired
     size_t       maneuver_index;   // which maneuver it refers to (if applicable)
+    double       dist_m = 0;       // distance along the route to that maneuver when it fired
+                                   // (arrive: straight-line distance to the destination)
 };
+
+inline auto guidance_kind_name(const GuidanceKind k) -> const char* {
+    switch(k) {
+    case GuidanceKind::prenotice:
+        return "prenotice";
+    case GuidanceKind::imminent:
+        return "imminent";
+    case GuidanceKind::pass:
+        return "pass";
+    case GuidanceKind::arrive:
+        return "arrive";
+    case GuidanceKind::reroute:
+        return "reroute";
+    }
+    return "?";
+}
 
 // snapshot of where we are relative to the route (output of RouteTracker)
 struct TrackState {
@@ -127,4 +204,7 @@ struct TrackState {
     double dist_to_next_m  = 0;     // distance to the next maneuver
     bool   approaching     = false; // within the enlarge threshold (§2-6)
     bool   arrived         = false;
+    // --- added by task 06 ---
+    double off_route_m     = 0;     // distance from the snapped point (m)
+    bool   rerouting       = false; // a reroute was requested and no new route arrived yet
 };

@@ -67,6 +67,7 @@ class App {
     SimClock                      clock;
     DummyGnss                     gnss;
     RouterService                 router;
+    std::unique_ptr<Router>       detour_router; // D key: synchronous, main thread only (own actor)
     RouteTracker                  tracker;
     Ui                            ui;
     std::unique_ptr<MapRenderer>  map;
@@ -77,6 +78,7 @@ class App {
     LatLon        dest;
     bool          have_dest = false;
     bool          routing   = false;
+    uint64_t      route_req_ns = 0;   // wall time of the last request (headless waits for it, max 30 s)
     uint64_t      req_id    = 0;
     std::string   route_error;          // last failed search (shown briefly)
     double        route_error_at = -1;  // real-time seconds when it failed
@@ -91,6 +93,11 @@ class App {
     double arrived_at  = -1; // sim time of arrival (headless stops ~2s later)
     double eta_base_sod = 0; // seconds-of-day the sim clock's t=0 corresponds to
     SmoothZoom zoom;
+    // guidance bookkeeping / logs (task 06)
+    bool   was_approaching = false;
+    size_t approach_maneuver = 0;
+    double drive_log_every = 0;  // NAV_DRIVE_LOG=<sec>: periodic speed log (0 = off)
+    double next_drive_log  = 0;
     std::vector<SDL_FPoint> route_px; // scratch: projected route
 
     // recording / script
@@ -117,6 +124,8 @@ class App {
     auto load_script(const std::string& path) -> void;
     auto dispatch_script(double sim_time) -> void;
     auto handle_key(const std::string& key) -> void;
+    auto deviate() -> void;
+    auto log_guidance(const GuidanceEvent& e) -> void;
     auto request_route(LatLon from, std::optional<double> heading = std::nullopt) -> void;
     auto apply_cond(const std::string& list) -> bool;
     auto overview_view() const -> MapView;

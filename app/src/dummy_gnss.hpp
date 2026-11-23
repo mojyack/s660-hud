@@ -1,57 +1,95 @@
 #pragma once
+#include <optional>
+#include <random>
+#include <string>
+#include <vector>
+
 #include "position_source.hpp"
 
-// Simulates driving along a route for β1 (§3). Given a route polyline it walks
-// along it at roughly the speed limit, slowing before sharp curves, and reports
-// the resulting position/heading/speed. When asked to "deviate" (D key), it
-// steers off the route after the next maneuver so reroute can be exercised.
+class Router;
+
+// Simulated GNSS for β1 (§3): drives along a route polyline like a car would.
 //
-// This is a STUB for the skeleton: set_route()/sample() work, but the speed model
-// and curve slow-down are intentionally simple; task for DummyGnss proper will
-// refine them. With no route it holds a fixed position (or crawls a short line)
-// so the renderer still has something to follow.
+// Speed model: the target speed of each stretch is the route's per-segment
+// speed (speed limit, else Valhalla's estimate; task 05), else a default per
+// road class. On top of that a speed profile is built on a 5 m grid:
+//   - curves: curvature from the heading change over 20 m and 60 m windows,
+//     capped so the lateral acceleration stays <= lat_acc (2.5 m/s^2)
+//   - turn maneuvers: 20 km/h at a left/right turn (15 sharp, 10 U-turn,
+//     30 slight), roundabouts 20 km/h
+//   - 0 at the end of the path
+// then propagated backwards with the braking deceleration (2 m/s^2) so the car
+// slows down before the point instead of at it. The car accelerates at
+// 1.5 m/s^2 (from 0 at the start of a drive).
+//
+// Deviation (D key): plan_detour() asks a Router for the road straight on at
+// the next turn and divert() splices it into the driven path, so the car
+// "misses the turn" and goes off-route until the app reroutes.
 class DummyGnss final : public PositionSource {
+  public:
+    static constexpr auto accel_mps2   = 1.5;
+    static constexpr auto decel_mps2   = 2.0;
+    static constexpr auto lat_acc_mps2 = 2.5;
+    static constexpr auto grid_m       = 5.0;
+
+    // a replacement tail for the driven path: from `from_along` (m along the
+    // current path) on, drive `shape` instead
+    struct Detour {
+        double                 from_along = 0;
+        std::vector<LatLon>    shape;
+        std::vector<float>     speed_mps;  // per shape point (may be empty)
+        std::vector<uint8_t>   road_class; // per shape point (may be empty)
+        std::vector<Maneuver>  maneuvers;  // of `shape` (shape_index into it), for turn slow-downs
+    };
+
   private:
-    std::vector<LatLon> path;        // the polyline being driven
-    double              total_len = 0;
-    double              along     = 0;   // distance travelled (m)
-    double              last_time = 0;
-    double              cruise_mps = 13.9; // ~50 km/h default
-    bool                deviating  = false;
-    double              deviate_off = 0;   // lateral offset while deviating (deg)
-    LatLon              fallback{34.0, 133.0};
-    std::vector<float>  speeds;          // per shape point target speed (task 05: Route::speed_mps)
-    size_t              cur_seg = 0;     // segment of the last sample
+    std::vector<LatLon>  path;
+    std::vector<double>  cum;     // cumulative length per path point
+    std::vector<float>   limit;   // per path point: target speed of the segment starting there
+    std::vector<float>   prof;    // speed profile on the grid (index k = k*grid_m along)
+    std::vector<std::pair<double, double>> turn_caps; // (along m, cap m/s) of the current path
+
+    double along     = 0; // distance travelled along `path` (m)
+    double v         = 0; // current speed (m/s)
+    double heading   = 0;
+    double last_time = 0;
+    bool   have_time = false;
+    bool   paused    = false;
+    bool   diverted  = false;
+    LatLon fallback{34.0, 133.0};
+    LatLon last_pos{34.0, 133.0};
+    bool   have_pos  = false;
+
+    double       noise_m = 0;
+    std::mt19937 rng{20261123};
+
+    auto rebuild_profile() -> void;
+    auto target_speed_at(double s) const -> double;
 
   public:
-    // feed the active route shape; resets progress to the start
-    auto set_route(const std::vector<LatLon>& shape, const std::vector<float>& speed_mps = {}) -> void {
-        path      = shape;
-        speeds    = speed_mps.size() == shape.size() ? speed_mps : std::vector<float>();
-        cur_seg   = 0;
-        total_len = geo::polyline_length_m(path);
-        along     = 0;
-        deviating = false;
-        deviate_off = 0;
-        if(!path.empty()) {
-            fallback = path.front();
-        }
-    }
+    // feed the active route; when the vehicle is already on (within 40 m of)
+    // the new route's first stretch it continues from there at its current
+    // speed (reroutes), otherwise it starts from the route's start at rest
+    auto set_route(const Route& route) -> void;
+
+    // splice a detour into the path (see Detour). Speed is kept.
+    auto divert(const Detour& d) -> void;
 
     auto set_fallback(const LatLon p) -> void {
         fallback = p;
+        if(!have_pos) {
+            last_pos = p;
+        }
     }
 
-    // request a deviation: from now on drift sideways off the route
-    auto deviate() -> void {
-        deviating = true;
+    // paused: report speed 0 (the internal speed is kept for the resume)
+    auto set_paused(const bool p) -> void {
+        paused = p;
     }
 
-    auto reset_progress() -> void {
-        along       = 0;
-        cur_seg     = 0;
-        deviating   = false;
-        deviate_off = 0;
+    // add gaussian noise (sigma, m) to the reported position; 0 = off (default)
+    auto set_noise(const double sigma_m) -> void {
+        noise_m = sigma_m;
     }
 
     auto distance_along() const -> double {
@@ -59,57 +97,41 @@ class DummyGnss final : public PositionSource {
     }
 
     auto route_length() const -> double {
-        return total_len;
+        return cum.empty() ? 0.0 : cum.back();
     }
 
-    auto sample(const double sim_time) -> Fix override {
-        auto fix = Fix{};
-        fix.time = sim_time;
-        if(path.size() < 2) {
-            fix.pos     = fallback;
-            fix.heading = 0;
-            fix.speed   = 0;
-            fix.valid   = true;
-            last_time   = sim_time;
-            return fix;
-        }
-
-        const auto dt = sim_time - last_time;
-        last_time     = sim_time;
-        // task 05: drive at the route's per-stretch speed when known (still a stub)
-        const auto v = cur_seg < speeds.size() ? double(speeds[cur_seg]) : cruise_mps;
-        if(dt > 0 && dt < 10) {
-            along += v * dt;
-        }
-        if(along > total_len) {
-            along = total_len;
-        }
-
-        auto       seg = size_t(0);
-        const auto p   = geo::point_at_length(path, along, &seg);
-        cur_seg        = seg;
-        // heading of the current segment (stays valid at the very end, where
-        // p coincides with the last vertex)
-        const auto hd = geo::bearing_deg(path[seg], path[std::min(seg + 1, path.size() - 1)]);
-
-        auto out = p;
-        if(deviating) {
-            // drift perpendicular to the heading to leave the road
-            deviate_off += (dt > 0 && dt < 10 ? dt : 0) * 0.00002; // ~2m/s sideways
-            const auto rad = (hd + 90) * geo::deg2rad;
-            out.lat += deviate_off * std::cos(rad);
-            out.lon += deviate_off * std::sin(rad) / std::cos(p.lat * geo::deg2rad);
-        }
-
-        fix.pos     = out;
-        fix.heading = hd;
-        fix.speed   = v;
-        fix.valid   = true;
-        return fix;
+    auto is_diverted() const -> bool {
+        return diverted;
     }
+
+    // current target (profile) speed at the vehicle position, m/s (for logs)
+    auto target_speed() const -> double {
+        return target_speed_at(along);
+    }
+
+    // speed limit (route speed) of the segment the vehicle is on, m/s (for logs)
+    auto limit_speed() const -> double;
+
+    auto sample(double sim_time) -> Fix override;
 
     // has the vehicle reached the end of the driven path?
     auto at_end() const -> bool {
-        return total_len > 0 && along >= total_len - 1.0;
+        return !cum.empty() && along >= cum.back() - 0.5;
     }
 };
+
+// Result of planning a "missed turn" for the D key.
+struct DetourPlan {
+    DummyGnss::Detour detour;
+    size_t            maneuver = 0; // index into route.maneuvers of the turn that is missed
+    std::string       how;          // "straight", "straight+25", "opposite", "synthetic", ...
+    double            dist_ahead_m = 0; // distance from the vehicle to that maneuver
+};
+
+// Plan the D-key deviation: at the next turn-like maneuver at least a braking
+// distance ahead of `along_now` on `route`, ask `router` (synchronously) for a
+// route from 30 m before the maneuver to a point 250-400 m straight on (heading
+// constrained), and accept it if it leaves the planned route at the maneuver.
+// Falls back to turning the other way, then to a synthetic straight line.
+// Returns nullopt if there is no maneuver to miss.
+auto plan_detour(Router& router, const Route& route, double along_now, double speed_mps, const SearchOptions& opts) -> std::optional<DetourPlan>;
