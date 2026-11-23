@@ -26,6 +26,12 @@ INPUT=${1:-"$NAV_ROOT/data/src/japan-latest.osm.pbf"}
 REGION=${2:-"shikoku"}
 OUTPUT=${3:-"$NAV_ROOT/data/${REGION}.osm.pbf"}
 STRATEGY=${STRATEGY:-"smart"}
+# smart strategy: only complete multipolygons with these keys (renderable areas).
+# Without this, huge relations crossing the boundary (the Honshu island outline
+# place=island, the Seto Inland Sea place=sea, untagged sea areas) pull in
+# ~500k far-away nodes and make the data bbox cover all of Japan.
+# Set SMART_TAGS="" to complete every multipolygon (osmium default).
+SMART_TAGS=${SMART_TAGS-"landuse,natural,water,waterway,leisure,amenity,building,man_made,landcover,highway,area:highway,aeroway,tourism,military"}
 
 if [ ! -x "$OSMIUM" ]; then
     echo "error: osmium binary not found at $OSMIUM" >&2
@@ -74,15 +80,29 @@ echo "extracting region='$REGION'"
 echo "  input    = $INPUT"
 echo "  boundary = $BOUNDARY"
 echo "  strategy = $STRATEGY"
+echo "  tags     = ${SMART_TAGS:-(all)}"
+STRATEGY_OPT=""
+if [ "$STRATEGY" = "smart" ] && [ -n "$SMART_TAGS" ]; then
+    STRATEGY_OPT="tags=$SMART_TAGS"
+fi
 echo "  output   = $OUTPUT"
 
+# Write to a temp file and rename: other tools may be reading the old output,
+# and an interrupted run must not leave a truncated file at $OUTPUT.
+TMP="${OUTPUT%.osm.pbf}.tmp.osm.pbf"
+rm -f "$TMP"
+trap 'rm -f "$TMP"' EXIT INT TERM
 "$OSMIUM" extract \
     --polygon "$BOUNDARY" \
     --strategy "$STRATEGY" \
+    ${STRATEGY_OPT:+--option "$STRATEGY_OPT"} \
     --set-bounds \
     --overwrite \
-    -o "$OUTPUT" \
+    -o "$TMP" \
     "$INPUT"
+"$OSMIUM" fileinfo "$TMP" >/dev/null
+mv -f "$TMP" "$OUTPUT"
+trap - EXIT INT TERM
 
 echo "done. summary:"
 "$OSMIUM" fileinfo -e "$OUTPUT"

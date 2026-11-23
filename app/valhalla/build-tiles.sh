@@ -9,7 +9,8 @@
 #   tiles.tar       - the same tiles as a single tar extract (mmap-friendly,
 #                     what the app should load via mjolnir.tile_extract)
 #
-# admin / timezone databases are NOT built (spatialite CLI tools are not
+# admin / timezone databases are NOT built (the config points at
+# <outdir>/admin.sqlite and <outdir>/tz.sqlite; drop them there to use them) (spatialite CLI tools are not
 # packaged on this host). Effect: no country-crossing costs and no
 # time-dependent (depart_at/arrive_by) timezone resolution. Plain auto routing,
 # tolls, winding_factor and wide_factor all work without them.
@@ -48,6 +49,8 @@ if [ -f "$SCRIPT_DIR/valhalla.json.in" ]; then
     sed -e "s#@TILE_DIR@#$TILE_DIR#g" \
         -e "s#@TILE_EXTRACT@#$TILE_TAR#g" \
         -e "s#@CONCURRENCY@#$CONCURRENCY#g" \
+        -e "s#@ADMIN_DB@#$OUTDIR/admin.sqlite#g" \
+        -e "s#@TZ_DB@#$OUTDIR/tz.sqlite#g" \
         "$SCRIPT_DIR/valhalla.json.in" > "$CONFIG"
 else
     valhalla_build_config \
@@ -56,9 +59,14 @@ else
         --mjolnir-concurrency "$CONCURRENCY" > "$CONFIG"
 fi
 
-# 2. tiles
+# 2. tiles (time + peak RSS go to <outdir>/build-tiles-time.log if GNU time exists)
 echo "--- valhalla_build_tiles ---"
-valhalla_build_tiles -c "$CONFIG" "$INPUT"
+TIME=""
+if [ -x /usr/bin/time ]; then
+    TIME="/usr/bin/time -v -o $OUTDIR/build-tiles-time.log"
+fi
+rm -f "$TILE_TAR"  # a stale extract would shadow the new tile dir
+$TIME valhalla_build_tiles -c "$CONFIG" "$INPUT"
 
 # 3. tar extract (mmap-friendly single file for the app)
 echo "--- valhalla_build_extract ---"

@@ -39,12 +39,15 @@ fi
     nw/highway=rest_area,services \
     nw/shop=convenience \
     n/highway=motorway_junction \
+    n/highway=traffic_signals \
     nw/man_made=bridge \
     w/bridge=yes
 
-# Export to GeoJSON (ways -> centroid points where possible).
+# Export to GeoJSON. Areas/lines are kept; pick_pois.py reduces them to a
+# representative point (vertex average), so station buildings, onsen
+# buildings and michi-no-eki mapped as areas are found too.
 "$OSMIUM" export --overwrite -o "$POIS_GEOJSON" \
-    --geometry-types=point \
+    --geometry-types=point,linestring,polygon \
     --add-unique-id=type_id \
     "$POIS_PBF"
 

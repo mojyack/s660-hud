@@ -22,3 +22,10 @@ executable(
     dependencies: [valhalla_dep, protobuf_dep],
     install: false,
 )
+
+executable(
+    'edge_stats',
+    'edge_stats.cc',
+    dependencies: [valhalla_dep, protobuf_dep],
+    install: false,
+)

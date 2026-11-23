@@ -44,14 +44,29 @@ sh nav/scripts/extract-region.sh \
     nav/data/src/japan-latest.osm.pbf shikoku nav/data/shikoku.osm.pbf
 ```
 
-- 領域の定義: `nav/scripts/regions/shikoku.geojson`（四国4県を囲むポリゴン。本州側・九州側を
-  極力含まない。瀬戸内の島・橋の取り付け部は含まれてよい）。
-- strategy は `smart`（既定）。関係・参照が境界で壊れないように、参照されるノード/ウェイを含める。
+- 領域の定義: `nav/scripts/regions/shikoku.geojson`（四国4県を囲むポリゴン。海峡の中を通して
+  本州・九州の本土を含まない。瀬戸内の島、しまなみ海道の島（向島まで）、瀬戸大橋の島、小豆島、
+  淡路島は大鳴門橋のたもとだけ含む）。
+- strategy は `smart`（既定）。ウェイは境界をまたいでも全ノードを含める。multipolygon の補完は
+  描画に使うキー（landuse, natural, water, ...）を持つものだけに絞る（`SMART_TAGS` で変更、
+  空にすると osmium の既定＝全部）。絞らないと「本州」(place=island) や「瀬戸内海」(place=sea)
+  の巨大なリレーションで 50 万ノードほど余計に入る。
+- 出力は一時ファイルに書いてから rename する（読み込み中のツールや中断で壊れない）。
+- 所要時間: 日本全域 → 四国で約 2 分 40 秒、最大 RSS 約 4GB（Pi 5）。
 - 引数を `japan` にすると切り出さず、入力 PBF をそのまま出力にリンクする
   （日本全域で後続の生成を試すとき用）。
 - 再実行すると、出力が入力・領域ファイルより新しければスキップする。`FORCE=1` で強制再生成。
 
 出力: `nav/data/shikoku.osm.pbf`。
+
+### デモ用の地点を探す
+
+```sh
+sh nav/scripts/find-pois.sh            # 既定の入力: nav/data/shikoku.osm.pbf
+```
+
+駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `nav/data/pois.geojson` に書き出し、
+デモルートの候補（名前と座標）を表示する（`pick_pois.py`）。オフラインで動く。
 
 ## [3] 経路探索タイル（後続タスク: Valhalla）
 

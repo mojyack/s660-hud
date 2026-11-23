@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Fetch, patch, build and install the s660-hud Valhalla fork.
 #
 # Reproducible from nothing: clones upstream valhalla at the pinned commit
@@ -9,7 +9,7 @@
 # rebuild, remove nav/third_party/valhalla and nav/third_party/prefix first.
 #
 # Env overrides: JOBS (default 2), BUILD_TYPE (default Release).
-set -eu
+set -euo pipefail
 
 # --- paths -----------------------------------------------------------------
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # nav/valhalla
@@ -76,8 +76,15 @@ cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
 # --- 4. build + install ----------------------------------------------------
 echo "--- building (this can take > 1 hour) ; log: $LOG ---"
 echo "BUILD START: $(date)" >> "$LOG"
-nice -n 10 cmake --build "$BUILD_DIR" -j"$JOBS" 2>&1 | tee -a "$LOG"
-cmake --install "$BUILD_DIR" 2>&1 | tee -a "$LOG"
+# /usr/bin/time (pacman: time) records wall time and peak RSS of the largest
+# single compiler process ("Maximum resident set size").
+TIME=""
+if [ -x /usr/bin/time ]; then
+    TIME="/usr/bin/time -v -o $NAV_DIR/logs/valhalla-build-time.log"
+fi
+$TIME nice -n 10 cmake --build "$BUILD_DIR" -j"$JOBS" >> "$LOG" 2>&1
 echo "BUILD OK: $(date)" >> "$LOG"
+cmake --install "$BUILD_DIR" >> "$LOG" 2>&1
+echo "INSTALL OK: $(date)" >> "$LOG"
 
 echo "=== done. prefix: $PREFIX_DIR ==="
