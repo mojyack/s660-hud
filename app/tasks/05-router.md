@@ -59,3 +59,7 @@
 
 ## 完了条件
 A〜E が通り、報告 `nav/reports/05-router.md` を書いた（タイル生成の時間とメモリ、探索時間（短距離・長距離・各条件）、プロセスのメモリ、プリセットの座標と根拠、条件ごとの比較表、後続タスク向けの `Route` の中身の説明）。
+
+## 追記（マスター）
+- `nav/meson.build` の `default_options` に `buildtype=debugoptimized` を足す（マスターの決定。04 の報告 §4）。
+- 04 の組み込みでは、ビルドの既定が debug だと地図描画が遅い。性能を見るときは `build-05`（debugoptimized）で見ること。

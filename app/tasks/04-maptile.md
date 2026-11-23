@@ -58,3 +58,6 @@ OSM の PBF から独自形式の地図タイルを作る変換ツールと、�
   - 地図の描画時間（1 フレーム）を `--stats` で測る。
 - cutil の `LOG_*` マクロは無名名前空間の関数の中で使うと ASan ビルドでコンパイルエラーになる。ログを出す関数は無名名前空間の外に置くか `static` にする。
 - `nav/src/router*`・`dummy_gnss.hpp`・`route_tracker.hpp`・`nav/valhalla/` は担当外なので触らない。今は他のワーカーは動いていない（メモリ不足で前回止まったので、ビルドは `-j3` まで、同時に重い処理を複数走らせない）。
+
+## 追記 2（マスター）: 前回は利用上限で途中終了
+- 前回の試行で、地図の再生成（`data/map/shikoku.nmap`）、確認用 PNG（`reports/04-maptile/`）、アプリへの組み込みの一部（`src/app.cpp`、`src/map/renderer.*`）まで進んでいる（コミット済み）。報告 `reports/04-maptile.md` はまだ無い。続きから進め、組み込みの検証（`build-04` で headless の PNG を確認）と報告を仕上げること。
