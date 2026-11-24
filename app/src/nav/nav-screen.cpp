@@ -7,7 +7,6 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
-#include <sstream>
 
 #include <coop/promise.hpp>
 #include <coop/single-event.hpp>
@@ -16,6 +15,7 @@
 #include "../core/colors.hpp"
 #include "../core/log.hpp"
 #include "../core/time.hpp"
+#include "../util/split.hpp"
 #include "map/renderer.hpp"
 #include "presets.hpp"
 #include "valhalla-router.hpp"
@@ -91,6 +91,7 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
         }
         from      = p->from;
         dest      = p->to;
+        dest_name = p->to_name;
         have_dest = true;
         options   = p->options;
         LOG_INFO(logger, "preset '{}': {}", p->name, p->desc);
@@ -179,9 +180,7 @@ auto NavScreen::open_map() -> void {
 }
 
 auto NavScreen::apply_cond(const std::string& list) -> bool {
-    auto ss  = std::istringstream(list);
-    auto tok = std::string();
-    while(std::getline(ss, tok, ',')) {
+    for(const auto tok : split(list, ",")) {
         if(tok == "toll") {
             options.use_tolls = true;
         } else if(tok == "notoll") {
@@ -194,7 +193,7 @@ auto NavScreen::apply_cond(const std::string& list) -> bool {
             options.wide = true;
         } else if(tok == "nowide") {
             options.wide = false;
-        } else if(!tok.empty()) {
+        } else {
             LOG_ERROR(logger, "--cond: unknown condition '{}'", tok);
             return false;
         }
@@ -265,17 +264,53 @@ auto NavScreen::settled() const -> bool {
 }
 
 // H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
+// re-search from where we are: keep the direction of travel once moving
+auto NavScreen::moving_heading() -> std::optional<double> {
+    if(tracker.has) {
+        LOG_INFO(logger, "REROUTE reason=options t={:.2f}", clock->sim_time);
+    }
+    if(last_fix.valid && last_fix.speed > 1.0 && tracker.has) {
+        return last_fix.heading;
+    }
+    return std::nullopt;
+}
+
+auto NavScreen::set_dest(const LatLon to) -> void {
+    dest      = to;
+    have_dest = true;
+    route_error.clear();
+    request_route(last_fix.pos, moving_heading());
+}
+
+auto NavScreen::reroute() -> void {
+    route_error.clear();
+    request_route(last_fix.pos, moving_heading());
+}
+
+auto NavScreen::cancel_route() -> void {
+    have_dest = false;
+    routing   = false;
+    req_id += 1; // drops a search still running
+    pending_req.reset();
+    route_error.clear();
+    current_route = Route{};
+    dest_name.clear();
+    route_cum.clear();
+    tracker.clear();
+    gnss.set_route(current_route); // the dummy car stops where it is
+    arrived_at = -1;
+    LOG_INFO(logger, "route cancelled");
+}
+
+auto NavScreen::route_state() const -> const char* {
+    return !have_dest             ? "none"
+           : routing              ? "searching"
+           : !route_error.empty() ? "error"
+                                  : "guiding";
+}
+
+// H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
 auto NavScreen::handle_key(const std::string& key) -> bool {
-    // re-search from where we are: keep the direction of travel once moving
-    const auto moving_heading = [this]() -> std::optional<double> {
-        if(tracker.has) {
-            LOG_INFO(logger, "REROUTE reason=options t={:.2f}", clock->sim_time);
-        }
-        if(last_fix.valid && last_fix.speed > 1.0 && tracker.has) {
-            return last_fix.heading;
-        }
-        return std::nullopt;
-    };
     if(key == "H") {
         north_up = !north_up;
         LOG_INFO(logger, "key H: {}", north_up ? "north-up" : "heading-up");
@@ -374,6 +409,7 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
         s.error = route_error;
     }
     s.north_up   = north_up;
+    s.dest_name  = dest_name;
     s.paused     = clock->paused;
     s.speed_mult = clock->speed();
     s.use_tolls  = options.use_tolls;
@@ -571,7 +607,8 @@ auto offset_polygon(const std::array<FPoint, 4>& p, const float d) -> std::array
         const auto& b = p[(i + 1) % p.size()];
         area += a.x * b.y - b.x * a.y;
     }
-    const auto sgn = area > 0 ? -1.f : 1.f;
+    // area > 0: clockwise on screen (y down), where (dy, -dx) points inward
+    const auto sgn = area > 0 ? 1.f : -1.f;
     // outward normal of edge i (p[i] -> p[i+1])
     const auto normal = [&](const size_t i) {
         const auto& a  = p[i];
@@ -608,17 +645,29 @@ auto NavScreen::draw_car(const FPoint at, const double rot_deg) -> void {
     const auto rot = [&](const FPoint q) {
         return FPoint{at.x + q.x * ca - q.y * sa, at.y + q.x * sa + q.y * ca};
     };
-    // chevron (tip, right wing, notch, left wing), centred on the position;
-    // dark rim + 2.5 px white border + green fill: visible on land, water,
-    // roads and the route alike (§2-8, task 07)
-    constexpr auto shape = std::array<FPoint, 4>{{{0, -12}, {9.5f, 10}, {0, 5}, {-9.5f, 10}}};
-    const auto     layer = [&](const std::array<FPoint, 4>& q, const Color c) {
+    const auto layer = [&](const std::array<FPoint, 4>& q, const Color c) {
         geom.tri(rot(q[0]), rot(q[1]), rot(q[2]), c);
         geom.tri(rot(q[0]), rot(q[2]), rot(q[3]), c);
     };
+    // chevron (tip, right wing, notch, left wing), centred on the position;
+    // dark rim + 2.5 px white border, so it stands out on the route as on the map.
+    // The fill is folded along the tip-notch ridge: lit left half, shaded right.
+    constexpr auto shape = std::array<FPoint, 4>{{{0, -12}, {9.5f, 10}, {0, 5}, {-9.5f, 10}}};
     layer(offset_polygon(shape, 4.5f), colors::bg1);
     layer(offset_polygon(shape, 2.5f), colors::txt);
-    layer(shape, colors::car);
+    geom.tri(rot(shape[0]), rot(shape[2]), rot(shape[3]), colors::car_lit);
+    geom.tri(rot(shape[0]), rot(shape[1]), rot(shape[2]), colors::car_shade);
+    geom.flush(*renderer);
+}
+
+// destination marker (on arrival): a pin whose point is on the destination
+auto NavScreen::draw_dest_pin(const FPoint at) -> void {
+    const auto head = FPoint{at.x, at.y - 20};
+    geom.tri({head.x - 8.5f, head.y + 3}, {head.x + 8.5f, head.y + 3}, at, colors::bg1);
+    geom.disc(head, 11, colors::bg1, 24);
+    geom.tri({head.x - 6.5f, head.y + 3}, {head.x + 6.5f, head.y + 3}, {at.x, at.y - 2}, colors::green);
+    geom.disc(head, 9, colors::green, 24);
+    geom.disc(head, 3.5f, colors::bg1, 16);
     geom.flush(*renderer);
 }
 
@@ -710,6 +759,12 @@ auto NavScreen::update(const double real_dt) -> void {
             break;
         case GuidanceKind::arrive:
             sound->play(Se::arrive, now);
+            if(toasts != nullptr) {
+                const auto name = dest_name.empty() ? std::string("目的地") : dest_name;
+                const auto eta  = ui_state.eta_clock_sec;
+                const auto hm   = eta >= 0 ? std::format("{}:{:02d}", int(eta / 3600) % 24, int(eta / 60) % 60) : std::string();
+                toasts->show({"到着しました", hm.empty() ? name : name + " · " + hm + " 着", Toast::Icon::check, colors::green, 8});
+            }
             break;
         case GuidanceKind::reroute:
             sound->play(Se::reroute, now);
@@ -722,6 +777,11 @@ auto NavScreen::update(const double real_dt) -> void {
     if(track.arrived && arrived_at < 0) {
         arrived_at = now;
         LOG_INFO(logger, "arrived at t={:.2f}", now);
+    }
+    // on a screen, the guidance ends a while after arrival (the HU's auto
+    // screen goes back to the HUD); headless runs stop 2 s after it anyway
+    if(arrived_at >= 0 && !opts->headless && now - arrived_at > 10.0) {
+        cancel_route();
     }
     // enlarge panel open / close (and switching to the next maneuver while open)
     {
@@ -754,7 +814,8 @@ auto NavScreen::update(const double real_dt) -> void {
                 target = std::min(34.0, target * 1.6);
             }
         }
-        zoom.update(avoid_dense_band(target), real_dt);
+        // the phone's zoom step shifts the automatic scale (+ = more detail)
+        zoom.update(avoid_dense_band(target * std::pow(zoom_step_factor, -zoom_step)), real_dt);
     }
     view_heading.update(last_fix.heading, real_dt);
     if(tracker.has && track.approaching && !track.arrived) {
@@ -815,6 +876,9 @@ auto NavScreen::render() -> void {
     prof_panel_level = -1;
     prof_panel_verts = 0;
     draw_route(view, canvas_w, canvas_h, false);
+    if(ui_state.arrived) {
+        draw_dest_pin(map->project(view, canvas_w, canvas_h, dest));
+    }
     // car marker: heading-up points (nearly) up, north-up rotates the marker only (§2-5)
     draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos),
              (north_up || opts->overview) ? last_fix.heading : geo::angle_diff_deg(view.heading_deg, last_fix.heading));

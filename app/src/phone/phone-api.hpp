@@ -1,0 +1,54 @@
+#pragma once
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <coop/generator.hpp>
+#include <nlohmann/json.hpp>
+
+#include "../nav/geo.hpp"
+#include "http-server.hpp"
+
+struct App;
+
+// The phone's HTTP API (docs/phone-ui.md, prompts/phone-ui-impl.md §3) and the
+// Web UI's static files. Runs on the main loop, so it reads and changes App /
+// NavScreen state directly.
+struct PhoneApi {
+    struct Share {
+        std::string name, addr, url;
+        LatLon      ll;
+        bool        approx = false; // the shortcut's fallback (address geocoded on the phone)
+        uint64_t    at_ns  = 0;
+    };
+    struct Place {
+        int         id = 0;
+        std::string name, addr;
+        LatLon      ll;
+    };
+
+    App*                 app = nullptr;
+    HttpServer           http;
+    std::string          www_dir;
+    std::string          places_path;
+    std::string          settings_path;  // empty: not persisted (scripted / demo runs)
+    std::string          saved_settings; // last written, to write only on change
+    std::optional<Share> share;
+    std::vector<Place>   places;
+    std::string          dest_addr; // for the state; the name and coordinates live in NavScreen
+
+    // persist: load <data>/settings.json now and keep it up to date
+    auto init(App& app, uint16_t port, std::string www_dir, std::string data_dir, bool persist) -> bool;
+    auto handle(const HttpRequest& req) -> HttpResponse;
+    auto state() const -> nlohmann::json;
+    auto static_file(const std::string& path) const -> HttpResponse;
+    auto load_places() -> void;
+    auto save_places() const -> bool;
+    // search conditions, orientation, zoom step, HU screen and the destination
+    auto settings() const -> nlohmann::json;
+    auto load_settings() -> void;
+    auto save_settings_if_changed() -> void;
+    // checks for changes every second (phone, keys, the end of guidance alike)
+    auto persist_task() -> coop::Async<void>;
+};

@@ -411,9 +411,6 @@ auto Ui::chrome_rects(const UiState& s, const int w, const int h) const -> std::
         const auto cx = panel_open(s) ? w * 0.75f : w * 0.5f;
         v.push_back({cx - 110, status_h + 2, 220, 30});
     }
-    if(s.arrived) {
-        v.push_back({w / 2.f - 125, status_h + 8, 250, 60});
-    }
     return v;
 }
 
@@ -455,21 +452,6 @@ auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, cons
         r.fill_rect(cx - bw / 2, by, bw, bh, colors::band_bg);
         r.fill_rect(cx - bw / 2, by + bh - 2, bw, 2, col);
         text.draw(FontSize::sm, msg, cx, text_top(FontSize::sm, by + bh / 2 - 1), Align::center, col);
-    }
-    if(s.arrived) {
-        const auto msg = std::string("到着しました");
-        const auto tw  = float(text.width(FontSize::lg, msg));
-        const auto bw  = tw + 70;
-        const auto bh  = 56.f;
-        const auto bx  = (w - bw) / 2;
-        // high on the map: the car sits at 0.74 (heading-up) or the middle (north-up) of the map area
-        const auto by = status_h + 10;
-        r.fill_rect(bx, by, bw, bh, colors::band_bg);
-        r.fill_rect(bx, by, bw, 3, colors::green);
-        r.fill_rect(bx, by + bh - 3, bw, 3, colors::green);
-        draw_maneuver_icon(batch, bx + 30, by + bh / 2, 38, ManeuverType::destination, TurnDir::none, 0);
-        batch.flush(r);
-        text.draw(FontSize::lg, msg, bx + 56, text_top(FontSize::lg, by + bh / 2), Align::left, colors::green);
     }
 }
 
@@ -628,14 +610,19 @@ auto Ui::draw_status(const Renderer& r, TextCache& text, const UiState& s, const
     status_w      = total;
     const auto x0 = float(w) - total;
     r.fill_rect(x0, 0, total, status_h, colors::band_bg);
-    auto x = x0 + 6;
+    // centre the labels on their ink (not the font box), and strike through
+    // that centre; one reference string, so the row doesn't move with the chips
+    const auto [ink0, ink1] = text.ink_rows(FontSize::xs, "進行有料曲広");
+    const auto y            = std::floor(status_h / 2 - (ink0 + ink1) / 2.f + 0.5f); // half up
+    const auto mid          = y + (ink0 + ink1) / 2.f;
+    auto       x            = x0 + 6;
     for(auto i = size_t(0); i < n; i += 1) {
         const auto cw  = float(text.width(FontSize::xs, chips[i].label));
         const auto col = chips[i].on ? (i >= 4 ? colors::orange : colors::cyan) : colors::off;
-        text.draw(FontSize::xs, chips[i].label, x, text_top(FontSize::xs, status_h / 2 + 1), Align::left, col);
+        text.draw(FontSize::xs, chips[i].label, x, y, Align::left, col);
         if(!chips[i].on) {
             // off: struck through, so "off" doesn't rely on the colour alone
-            r.fill_rect(x - 1, status_h / 2, cw + 2, 2, colors::off);
+            r.fill_rect(x - 1, std::floor(mid - 0.5f), cw + 2, 2, colors::off);
         }
         x += cw + 8;
     }

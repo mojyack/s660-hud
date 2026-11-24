@@ -41,7 +41,8 @@ constexpr auto route        = Color{70, 180, 255};   // the active route line
 constexpr auto route_hi     = Color{120, 215, 255};  // route emphasis in the panel
 constexpr auto route_casing = Color{2, 16, 40};      // dark outline under the route
 constexpr auto route_passed = Color{84, 98, 122};    // part of the route already driven
-constexpr auto car          = Color{60, 255, 110};   // own-vehicle marker
+constexpr auto car_lit      = Color{150, 255, 180};  // own-vehicle marker, left (lit) half
+constexpr auto car_shade    = Color{20, 165, 70};    // ... right (shaded) half
 constexpr auto band_bg      = Color{6, 10, 20, 220}; // info band background (alpha)
 constexpr auto arrow        = Color{90, 255, 150};   // maneuver arrow
 } // namespace colors

@@ -41,7 +41,8 @@ struct UiState {
     double eta_clock_sec = -1; // seconds since midnight, or <0 if unknown
     double speed_mps     = 0;
 
-    std::string error; // failed search notice ("" = none)
+    std::string error;     // failed search notice ("" = none)
+    std::string dest_name; // "" = unknown
 
     // search condition indicators (§2-4)
     bool use_tolls = true;

@@ -16,21 +16,22 @@ struct Preset {
     LatLon           from;
     LatLon           to;
     SearchOptions    options = {}; // initial search conditions (keys 1/2/3 toggle them)
+    std::string_view to_name = {}; // shown on arrival
 };
 
 inline constexpr Preset presets[] = {
     // 松山市駅 (n3598694803) -> 道後温泉本館 (w235751036): 3.9 km of city turns
-    {"city", "Matsuyama-shi sta. -> Dogo onsen honkan (city turns)", {33.835633, 132.761567}, {33.852064, 132.786433}},
+    {"city", "Matsuyama-shi sta. -> Dogo onsen honkan (city turns)", {33.835633, 132.761567}, {33.852064, 132.786433}, {}, "道後温泉本館"},
     // 松山市駅 -> JR 高知駅 (n11576325257): 154 km on the Matsuyama/Kochi expressways
     // with tolls, 120 km over R33 without (key 1)
-    {"toll", "Matsuyama-shi sta. -> Kochi sta. (toll: expressway / no toll: R33)", {33.835633, 132.761567}, {33.567207, 133.543489}},
+    {"toll", "Matsuyama-shi sta. -> Kochi sta. (toll: expressway / no toll: R33)", {33.835633, 132.761567}, {33.567207, 133.543489}, {}, "JR 高知駅"},
     // JR 伊予西条駅 (n8599386263) -> 道の駅 天空の郷さんさん (a1251062182, 久万高原町):
     // expressway via Matsuyama normally; winding takes the mountain roads (黒森峠).
     // Starts with winding on (key 2 turns it off)
-    {"winding", "Iyo-Saijo sta. -> Michi-no-eki Kuma (winding: mountain pass)", {33.912416, 133.187577}, {33.661507, 132.898321}, SearchOptions{.use_tolls = true, .winding = true, .wide = false}},
+    {"winding", "Iyo-Saijo sta. -> Michi-no-eki Kuma (winding: mountain pass)", {33.912416, 133.187577}, {33.661507, 132.898321}, SearchOptions{.use_tolls = true, .winding = true, .wide = false}, "道の駅 天空の郷さんさん"},
     // 伊予鉄 三津駅 (n3634554436, Matsuyama) -> 余戸駅 (n3637536523): prefectural roads normally; wide takes
     // the multi-lane national road. Starts with wide on (key 3 turns it off)
-    {"wide", "Mitsu sta. -> Yogo sta., Matsuyama (wide: multi-lane roads)", {33.863838, 132.719728}, {33.816035, 132.733663}, SearchOptions{.use_tolls = true, .winding = false, .wide = true}},
+    {"wide", "Mitsu sta. -> Yogo sta., Matsuyama (wide: multi-lane roads)", {33.863838, 132.719728}, {33.816035, 132.733663}, SearchOptions{.use_tolls = true, .winding = false, .wide = true}, "余戸駅"},
 };
 
 inline auto find_preset(const std::string_view name) -> std::optional<Preset> {

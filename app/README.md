@@ -197,6 +197,7 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `--stats` | 1 秒ごとのフレーム時間の統計と、33 ms を超えたフレームの内訳 |
 | `--font PATH` / `--font-bold PATH` / `--data DIR` | フォント（既定 Noto Sans CJK JP）、データディレクトリ |
 | `--sound-test` / `--dump-se DIR` | SE を鳴らして終了 / WAV に書き出して終了 |
+| `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 で無効）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
 
 環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_DRIVE_LOG=<秒>`（走行の状態を一定間隔で出す）、`NAV_GNSS_NOISE=<σ m>`（GNSS にノイズ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）、`NAV_ICON_SHEET=<png>`（矢印アイコンの一覧を書き出す）。
 

@@ -1,0 +1,421 @@
+#include "phone-api.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <sstream>
+
+#include <coop/promise.hpp>
+#include <coop/timer.hpp>
+#include <unistd.h>
+
+#include "../app.hpp"
+#include "../core/log.hpp"
+#include "../core/time.hpp"
+#include "../util/charconv.hpp"
+#include "share-url.hpp"
+
+namespace {
+using json = nlohmann::json;
+
+auto ok(json j = json::object()) -> HttpResponse {
+    return {200, "application/json", j.dump()};
+}
+
+auto err(const int status, const std::string& msg) -> HttpResponse {
+    return {status, "application/json", json{{"error", msg}}.dump()};
+}
+
+auto str(const json& j, const char* const key, const size_t max = 200) -> std::optional<std::string> {
+    if(!j.contains(key) || !j[key].is_string()) {
+        return std::nullopt;
+    }
+    auto s = j[key].get<std::string>();
+    if(s.size() > max) {
+        s.resize(max); // ponytail: may cut a UTF-8 sequence; names are short in practice
+    }
+    return s;
+}
+
+// a number, or a string holding one (iOS Shortcuts sends text unless told otherwise)
+auto number(const json& j, const char* const key) -> std::optional<double> {
+    if(!j.contains(key)) {
+        return std::nullopt;
+    }
+    if(j[key].is_number()) {
+        return j[key].get<double>();
+    }
+    if(j[key].is_string()) {
+        const auto s   = j[key].get<std::string>();
+        auto*      end = (char*)nullptr;
+        const auto v   = std::strtod(s.c_str(), &end);
+        if(!s.empty() && *end == '\0') {
+            return v;
+        }
+    }
+    return std::nullopt;
+}
+
+auto latlon(const json& j, const char* const lat, const char* const lon) -> std::optional<LatLon> {
+    const auto a = number(j, lat);
+    const auto o = number(j, lon);
+    if(!a || !o) {
+        return std::nullopt;
+    }
+    const auto ll = LatLon{*a, *o};
+    if(std::abs(ll.lat) > 90 || std::abs(ll.lon) > 180 || (ll.lat == 0 && ll.lon == 0)) {
+        return std::nullopt;
+    }
+    return ll;
+}
+
+// a power cut mid-write leaves the old file: write a temporary, fsync, rename
+auto write_file_atomic(const std::string& path, const std::string& text) -> bool {
+    const auto tmp = path + ".tmp";
+    auto*      f   = std::fopen(tmp.c_str(), "w");
+    ensure(f != nullptr, "phone: cannot write {}", tmp);
+    const auto wrote = std::fwrite(text.data(), 1, text.size(), f) == text.size() && std::fflush(f) == 0 && fsync(fileno(f)) == 0;
+    std::fclose(f);
+    ensure(wrote && std::rename(tmp.c_str(), path.c_str()) == 0, "phone: cannot write {}", path);
+    return true;
+}
+
+auto content_type(const std::string& path) -> const char* {
+    const auto ext = std::filesystem::path(path).extension();
+    return ext == ".html"   ? "text/html; charset=utf-8"
+           : ext == ".css"  ? "text/css; charset=utf-8"
+           : ext == ".js"   ? "text/javascript; charset=utf-8"
+           : ext == ".png"  ? "image/png"
+           : ext == ".svg"  ? "image/svg+xml"
+           : ext == ".json" ? "application/json"
+                            : "application/octet-stream";
+}
+} // namespace
+
+auto PhoneApi::init(App& a, const uint16_t port, std::string www, std::string data_dir, const bool persist) -> bool {
+    app         = &a;
+    www_dir     = std::move(www);
+    places_path = (std::filesystem::path(data_dir) / "places.json").string();
+    load_places();
+    if(persist) {
+        settings_path = (std::filesystem::path(data_dir) / "settings.json").string();
+        load_settings();
+    } else {
+        LOG_INFO(logger, "phone: scenario given on the command line, settings are not loaded or saved");
+    }
+    LOG_INFO(logger, "phone: web ui {}, places {} ({})", www_dir, places_path, places.size());
+    http.handler = [this](const HttpRequest& req) { return handle(req); };
+    return http.init(port);
+}
+
+auto PhoneApi::load_places() -> void {
+    auto in = std::ifstream(places_path);
+    if(!in) {
+        return;
+    }
+    const auto j = json::parse(in, nullptr, false);
+    if(!j.is_array()) {
+        LOG_WARN(logger, "phone: {} is not a JSON array, ignored", places_path);
+        return;
+    }
+    for(const auto& e : j) {
+        const auto ll = latlon(e, "lat", "lon");
+        if(!ll || !e.contains("id") || !e["id"].is_number_integer()) {
+            continue;
+        }
+        places.push_back({e["id"].get<int>(), str(e, "name").value_or(""), str(e, "addr").value_or(""), *ll});
+    }
+}
+
+auto PhoneApi::save_places() const -> bool {
+    auto j = json::array();
+    for(const auto& p : places) {
+        j.push_back({{"id", p.id}, {"name", p.name}, {"addr", p.addr}, {"lat", p.ll.lat}, {"lon", p.ll.lon}});
+    }
+    return write_file_atomic(places_path, j.dump(1));
+}
+
+auto PhoneApi::settings() const -> json {
+    const auto& nav = app->nav;
+    auto        j   = json{
+        {"toll", nav.options.use_tolls},
+        {"winding", nav.options.winding},
+        {"wide", nav.options.wide},
+        {"orient", nav.north_up ? "north" : "head"},
+        {"zoom", nav.zoom_step},
+        {"hu", app->hu_mode},
+        {"dest", nullptr},
+    };
+    if(nav.have_dest) {
+        j["dest"] = {{"lat", nav.dest.lat}, {"lon", nav.dest.lon}, {"name", nav.dest_name}, {"addr", dest_addr}};
+    }
+    return j;
+}
+
+// the same fields as PUT /settings, plus the destination (searched again now)
+auto PhoneApi::load_settings() -> void {
+    auto in = std::ifstream(settings_path);
+    if(!in) {
+        return;
+    }
+    const auto j = json::parse(in, nullptr, false);
+    if(!j.is_object()) {
+        LOG_WARN(logger, "phone: {} is not a JSON object, ignored", settings_path);
+        return;
+    }
+    handle({"PUT", "/settings", "", j.dump()});
+    if(j.contains("dest") && j["dest"].is_object()) {
+        handle({"POST", "/dest", "", j["dest"].dump()});
+    }
+    saved_settings = settings().dump();
+    LOG_INFO(logger, "phone: settings loaded from {}", settings_path);
+}
+
+auto PhoneApi::save_settings_if_changed() -> void {
+    if(settings_path.empty()) {
+        return;
+    }
+    if(auto now = settings().dump(); now != saved_settings && write_file_atomic(settings_path, now)) {
+        saved_settings = std::move(now);
+    }
+}
+
+auto PhoneApi::persist_task() -> coop::Async<void> {
+    while(true) {
+        co_await coop::sleep(std::chrono::seconds(1));
+        save_settings_if_changed();
+    }
+}
+
+auto PhoneApi::state() const -> json {
+    const auto& nav   = app->nav;
+    const auto  here  = nav.last_fix.pos;
+    const auto  route = std::string(nav.route_state());
+    auto        j     = json{
+        {"route", route},
+        {"cond", {{"toll", nav.options.use_tolls}, {"winding", nav.options.winding}, {"wide", nav.options.wide}}},
+        {"orient", nav.north_up ? "north" : "head"},
+        {"zoom", nav.zoom_step},
+        {"hu", app->hu_mode},
+        {"hu_eff", app->hu_screen()},
+        {"pos", {{"lat", here.lat}, {"lon", here.lon}}},
+    };
+    if(route != "none") {
+        auto d = json{
+            {"name", nav.dest_name.empty() ? "目的地" : nav.dest_name},
+            {"addr", dest_addr},
+            {"lat", nav.dest.lat},
+            {"lon", nav.dest.lon},
+            {"error", nav.route_error},
+        };
+        if(nav.tracker.has) {
+            d["remain_m"] = nav.track.remaining_m;
+            d["dur_s"]    = nav.track.eta_s;
+            d["eta_sod"]  = nav.ui_state.eta_clock_sec;
+            d["toll_m"]   = nav.current_route.toll_m; // ponytail: whole route, not the part still ahead
+        }
+        j["dest"] = d;
+    }
+    if(share) {
+        j["share"] = {
+            {"name", share->name},
+            {"addr", share->addr},
+            {"lat", share->ll.lat},
+            {"lon", share->ll.lon},
+            {"approx", share->approx},
+            {"age_s", (ticks_ns() - share->at_ns) / 1'000'000'000ull},
+            {"dist_m", geo::distance_m(here, share->ll)},
+        };
+    }
+    auto pl = json::array();
+    for(const auto& p : places) {
+        pl.push_back({{"id", p.id}, {"name", p.name}, {"addr", p.addr}, {"lat", p.ll.lat}, {"lon", p.ll.lon}, {"dist_m", geo::distance_m(here, p.ll)}});
+    }
+    j["places"] = pl;
+    return j;
+}
+
+auto PhoneApi::static_file(const std::string& path) const -> HttpResponse {
+    const auto rel = path == "/" ? std::string("index.html") : path.substr(1);
+    // only plain names below www_dir
+    const auto safe = !rel.empty() && rel.find("..") == std::string::npos && rel.front() != '/' &&
+                      std::ranges::all_of(rel, [](const char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '_' || c == '/'; });
+    if(!safe) {
+        return err(404, "not found");
+    }
+    auto in = std::ifstream(std::filesystem::path(www_dir) / rel, std::ios::binary);
+    if(!in) {
+        return err(404, "not found");
+    }
+    auto ss = std::ostringstream();
+    ss << in.rdbuf();
+    return {200, content_type(rel), ss.str()};
+}
+
+auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
+    const auto& m    = req.method;
+    const auto& p    = req.path;
+    auto&       nav  = app->nav;
+    const auto  body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+    if(body.is_discarded() || !body.is_object()) {
+        return err(400, "body must be a JSON object");
+    }
+    if(m != "GET") {
+        LOG_INFO(logger, "phone: {} {} {}", m, p, req.body);
+    }
+
+    if(m == "GET" && p == "/state") {
+        return ok(state());
+    }
+    if(m == "POST" && p == "/share/address") {
+        // step 1 of the shortcut: the address in the URL's text, which the
+        // phone geocodes into fallback_lat/lon for POST /share (iOS Shortcuts
+        // has no easy way to cut it out of the URL itself). Never empty: the
+        // shortcut stops when geocoding gets an empty text. Without an address
+        // (pins, routes: the URL has coordinates, which win) a concrete address is a dummy ("日本" did not geocode).
+        const auto place = place_from_share_url(str(body, "url", 4096).value_or(""));
+        auto       addr  = place.addr.empty() ? place.name : place.addr;
+        addr             = addr.substr(0, addr.find(' ')); // without "1階"
+        // "美沢１丁目１０−３６" -> "美沢1丁目10-36": half-width digits and hyphens
+        // for the geocoder
+        auto half = std::string();
+        for(auto i = size_t(0); i < addr.size(); i += 1) {
+            const auto u = std::string_view(addr).substr(i, 3);
+            if(u.size() == 3 && u[0] == '\xef' && u[1] == '\xbc' && u[2] >= '\x90' && u[2] <= '\x99') { // ０-９
+                half += char('0' + (u[2] - '\x90'));
+                i += 2;
+            } else if(u == "−" || u == "－" || u == "‐") {
+                half += '-';
+                i += 2;
+            } else {
+                half += addr[i];
+            }
+        }
+        addr = half;
+        return {200, "text/plain; charset=utf-8", addr.empty() ? std::string("東京都千代田区丸の内1丁目") : addr};
+    }
+    if(m == "POST" && p == "/share") {
+        // from the iOS shortcut: the expanded URL and the address geocoded on
+        // the phone as the fallback (roadmap §4). The reply is a sentence the
+        // shortcut shows as its notification.
+        const auto text = [](const int status, std::string msg) { return HttpResponse{status, "text/plain; charset=utf-8", std::move(msg)}; };
+        const auto url  = str(body, "url", 4096).value_or("");
+        if(url.find("goo.gl/") != std::string::npos) {
+            LOG_WARN(logger, "phone: share URL not expanded: {}", url);
+            return text(400, "URL を展開できませんでした。モバイル通信がオンか確かめてください。");
+        }
+        // name / address: the shortcut's if given, else from the URL's text
+        const auto fromurl = place_from_share_url(url);
+        auto       s       = Share{str(body, "name").value_or(fromurl.name), str(body, "addr").value_or(fromurl.addr), url};
+        if(const auto ll = coords_from_share_url(url)) {
+            s.ll = *ll;
+        } else if(const auto fb = latlon(body, "fallback_lat", "fallback_lon")) {
+            s.ll     = *fb;
+            s.approx = true;
+        } else {
+            LOG_WARN(logger, "phone: share without coordinates: {}", url);
+            return text(400, "位置が分かりませんでした（URL に座標が無く、住所から位置を推定できませんでした）。");
+        }
+        if(s.name.empty()) {
+            s.name = s.addr.empty() ? "共有された地点" : s.addr;
+        }
+        s.at_ns = ticks_ns();
+        share   = s;
+        LOG_INFO(logger, "phone: share '{}' / '{}' {:.6f},{:.6f}{}", s.name, s.addr, s.ll.lat, s.ll.lon, s.approx ? " (fallback)" : "");
+        return text(200, std::format("ナビに送りました: {}{}", s.name, s.approx ? "（住所から推定した位置）" : ""));
+    }
+    if(m == "DELETE" && p == "/share") {
+        share.reset();
+        return ok();
+    }
+    if(m == "POST" && p == "/dest") {
+        const auto ll = latlon(body, "lat", "lon");
+        if(!ll) {
+            return err(400, "lat/lon required");
+        }
+        nav.dest_name = str(body, "name").value_or("");
+        dest_addr     = str(body, "addr").value_or("");
+        nav.set_dest(*ll);
+        return ok();
+    }
+    if(m == "DELETE" && p == "/route") {
+        nav.cancel_route();
+        return ok();
+    }
+    if(m == "POST" && p == "/route/reroute") {
+        if(!nav.have_dest) {
+            return err(400, "no destination");
+        }
+        nav.reroute();
+        return ok();
+    }
+    if(m == "PUT" && p == "/settings") {
+        // any subset; search conditions apply from the next search (no reroute)
+        const auto flag = [&](const char* const key, bool& out) {
+            if(body.contains(key) && body[key].is_boolean()) {
+                out = body[key].get<bool>();
+            }
+        };
+        flag("toll", nav.options.use_tolls);
+        flag("winding", nav.options.winding);
+        flag("wide", nav.options.wide);
+        if(const auto o = str(body, "orient"); o == "head" || o == "north") {
+            nav.north_up = *o == "north";
+        }
+        if(body.contains("zoom") && body["zoom"].is_number_integer()) {
+            nav.zoom_step = std::clamp(body["zoom"].get<int>(), -2, 2);
+        }
+        if(const auto h = str(body, "hu"); h == "auto" || h == "hud" || h == "nav" || h == "music") {
+            app->hu_mode = *h;
+        }
+        return ok(state());
+    }
+    if(m == "POST" && p == "/places") {
+        const auto ll = latlon(body, "lat", "lon");
+        if(!ll) {
+            return err(400, "lat/lon required");
+        }
+        auto id = 1;
+        for(const auto& e : places) {
+            id = std::max(id, e.id + 1);
+        }
+        places.push_back({id, str(body, "name").value_or("地点"), str(body, "addr").value_or(""), *ll});
+        return save_places() ? ok({{"id", id}}) : err(500, "cannot save");
+    }
+    if(m == "PUT" && p == "/places/order") {
+        // {ids: [...]}: the listed places first, in that order; the rest keep theirs
+        if(!body.contains("ids") || !body["ids"].is_array()) {
+            return err(400, "ids required");
+        }
+        auto sorted = std::vector<Place>();
+        for(const auto& v : body["ids"]) {
+            const auto it = v.is_number_integer() ? std::ranges::find(places, v.get<int>(), &Place::id) : places.end();
+            if(it != places.end()) {
+                sorted.push_back(*it);
+                places.erase(it);
+            }
+        }
+        sorted.insert(sorted.end(), places.begin(), places.end());
+        places = std::move(sorted);
+        return save_places() ? ok() : err(500, "cannot save");
+    }
+    if(p.starts_with("/places/") && (m == "PUT" || m == "DELETE")) {
+        const auto id = from_chars<int>(std::string_view(p).substr(8)).value_or(0);
+        const auto it = std::ranges::find(places, id, &Place::id);
+        if(it == places.end()) {
+            return err(404, "no such place");
+        }
+        if(m == "DELETE") {
+            places.erase(it);
+        } else if(const auto name = str(body, "name")) {
+            it->name = *name;
+        }
+        return save_places() ? ok() : err(500, "cannot save");
+    }
+    if(m == "GET") {
+        return static_file(p);
+    }
+    return err(404, "not found");
+}

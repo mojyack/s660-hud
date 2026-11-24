@@ -18,6 +18,7 @@ deps = [
     dependency('gbm'),
     dependency('libdrm'),
     dependency('coop', version: ['>=1.3.1', '<1.4.0']),
+    dependency('nlohmann_json'),
 ]
 
 # libvalhalla (task 02's fork, a static archive installed into
@@ -66,6 +67,7 @@ executable(
         'src/main.cpp',
         'src/app.cpp',
         'src/core/sound.cpp',
+        'src/core/toast.cpp',
         'src/core/render/renderer.cpp',
         'src/core/render/text.cpp',
         'src/core/display/display.cpp',
@@ -78,7 +80,12 @@ executable(
         'src/nav/route-tracker.cpp',
         'src/nav/valhalla-router.cpp',
         'src/nav/map/renderer.cpp',
+        'src/phone/http-server.cpp',
+        'src/phone/phone-api.cpp',
+        'src/phone/share-url.cpp',
     ) + towl_files,
     dependencies: deps,
     install: true,
 )
+
+test('share-url', executable('share-url-test', files('src/phone/share-url-test.cpp', 'src/phone/share-url.cpp')))

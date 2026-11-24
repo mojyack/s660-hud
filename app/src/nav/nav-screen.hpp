@@ -14,6 +14,7 @@
 #include "../core/render/renderer.hpp"
 #include "../core/render/text.hpp"
 #include "../core/sound.hpp"
+#include "../core/toast.hpp"
 #include "clock.hpp"
 #include "dummy-gnss.hpp"
 #include "map-renderer.hpp"
@@ -87,6 +88,7 @@ struct NavScreen {
     Renderer*       renderer = nullptr;
     TextCache*      text     = nullptr;
     Sound*          sound    = nullptr;
+    Toasts*         toasts   = nullptr; // set by App after init
 
     DummyGnss                    gnss;
     std::unique_ptr<Router>      router;        // runs on router_thread only
@@ -101,6 +103,7 @@ struct NavScreen {
     SearchOptions               options;
     Route                       current_route;
     LatLon                      dest;
+    std::string                 dest_name; // from the phone / preset ("" = unknown)
     bool                        have_dest    = false;
     bool                        routing      = false;
     bool                        stopping     = false;
@@ -114,19 +117,21 @@ struct NavScreen {
     double                      rerouted_until = -1; // real time until which the "new route" notice shows
 
     // live state
-    Fix                 last_fix;
-    TrackState          track;
-    UiState             ui_state;
-    bool                north_up     = false;
-    double              arrived_at   = -1; // sim time of arrival (headless stops ~2s later)
-    double              eta_base_sod = 0;  // seconds-of-day the sim clock's t=0 corresponds to
-    SmoothZoom          zoom;
-    SmoothHeading       view_heading;              // heading-up map rotation (eased)
-    double              panel_shift = 0;           // 0..1, eased: main map anchor moves to the right half while the panel is open
-    SmoothZoom          panel_zoom{0.6};           // enlarge panel scale (eases in as the point nears)
-    size_t              panel_zoom_for = SIZE_MAX; // maneuver the panel zoom belongs to
-    std::vector<double> route_cum;                 // cumulative length of current_route.shape (m)
-    double              along_m = 0;               // our progress along the route (for the passed part)
+    Fix                   last_fix;
+    TrackState            track;
+    UiState               ui_state;
+    bool                  north_up         = false;
+    int                   zoom_step        = 0;   // -2..2 from the phone: shifts the speed-based scale
+    static constexpr auto zoom_step_factor = 2.0; // per step
+    double                arrived_at       = -1;  // sim time of arrival (headless stops ~2s later)
+    double                eta_base_sod     = 0;   // seconds-of-day the sim clock's t=0 corresponds to
+    SmoothZoom            zoom;
+    SmoothHeading         view_heading;              // heading-up map rotation (eased)
+    double                panel_shift = 0;           // 0..1, eased: main map anchor moves to the right half while the panel is open
+    SmoothZoom            panel_zoom{0.6};           // enlarge panel scale (eases in as the point nears)
+    size_t                panel_zoom_for = SIZE_MAX; // maneuver the panel zoom belongs to
+    std::vector<double>   route_cum;                 // cumulative length of current_route.shape (m)
+    double                along_m = 0;               // our progress along the route (for the passed part)
     // 交差点名 for the next maneuver, looked up in the map when the route has none
     uint64_t    junction_route    = 0;
     size_t      junction_maneuver = SIZE_MAX;
@@ -159,6 +164,13 @@ struct NavScreen {
     // the first search has finished (route or failure), or there is none
     auto settled() const -> bool;
 
+    // from the phone API; the search conditions are applied by the next search
+    auto set_dest(LatLon to) -> void;
+    auto reroute() -> void;
+    auto cancel_route() -> void;
+    auto route_state() const -> const char*; // none / searching / guiding / error
+
+    auto moving_heading() -> std::optional<double>;
     auto open_map() -> void;
     auto apply_cond(const std::string& list) -> bool;
     auto request_route(LatLon from, std::optional<double> heading = std::nullopt) -> void;
@@ -174,6 +186,7 @@ struct NavScreen {
     auto set_label_keepout(const MapView& view, std::vector<FRect> mask, float route_hw) -> void;
     auto draw_maneuver_point(const MapView& view, size_t maneuver) -> void;
     auto draw_car(FPoint at, double rot_deg) -> void;
+    auto draw_dest_pin(FPoint at) -> void;
     auto overview_view() const -> MapView;
     auto draw_overview_overlay() -> void;
 };

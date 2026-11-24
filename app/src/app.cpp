@@ -20,6 +20,7 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
+#include "core/colors.hpp"
 #include "core/log.hpp"
 #include "core/time.hpp"
 
@@ -141,8 +142,19 @@ auto App::init(const Options& o) -> bool {
     if(!nav.init(opts, clock, *renderer, text, sound)) {
         return false;
     }
+    nav.toasts = &toasts;
     if(!opts.script.empty()) {
         load_script(opts.script);
+    }
+    if(opts.http_port > 0) {
+        const auto www = !opts.www_dir.empty() ? opts.www_dir : (std::filesystem::path(exe_dir()) / ".." / ".." / "ui" / "phone").lexically_normal().string();
+        // a run that spells out its scenario (demo / verification) must be
+        // reproducible and must not overwrite the saved state
+        const auto scenario = !opts.preset.empty() || opts.to || !opts.cond.empty() || !opts.script.empty() ||
+                              !opts.record_dir.empty() || !opts.shot.empty() || opts.overview;
+        if(!phone.init(*this, uint16_t(opts.http_port), www, opts.data_dir, !scenario)) {
+            LOG_WARN(logger, "phone: http server not started, continuing without the web ui");
+        }
     }
 
     LOG_INFO(logger, "init done: display={} {}x{}, canvas {}x{} ({})", display_kind, display->width, display->height,
@@ -181,6 +193,21 @@ auto App::create_display() -> bool {
     return true;
 }
 
+auto App::hu_screen() const -> const char* {
+    if(hu_mode != "auto") {
+        return hu_mode.c_str();
+    }
+    const auto r = std::string_view(nav.route_state());
+    return r == "guiding" || r == "searching" ? "nav" : "hud";
+}
+
+// HUD and music screens are not written yet
+auto App::render_placeholder(const char* const name) -> void {
+    renderer->clear(colors::bg1);
+    text.draw(FontSize::lg, std::string_view(name) == "hud" ? "HUD" : "音楽", canvas_w / 2.f, canvas_h / 2.f - 34, Align::center, colors::txt);
+    text.draw(FontSize::sm, "（未実装）", canvas_w / 2.f, canvas_h / 2.f + 6, Align::center, colors::off);
+}
+
 auto App::quit() -> void {
     running = false;
     display->presented.notify(); // the render loop may be waiting for a frame
@@ -193,11 +220,11 @@ auto App::signal_task() -> coop::Async<void> {
     sigaddset(&mask, SIGINT);
     sigaddset(&mask, SIGTERM);
     signal_fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
-    if(signal_fd < 0) {
+    if(signal_fd.as_handle() < 0) {
         LOG_WARN(logger, "signalfd: {}", strerror(errno));
         co_return;
     }
-    co_await coop::wait_for_file(signal_fd, true, false);
+    co_await coop::wait_for_file(signal_fd.as_handle(), true, false);
     LOG_INFO(logger, "signal: quitting");
     quit();
 }
@@ -283,7 +310,13 @@ auto App::frame(const double real_dt) -> void {
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     nav.update(real_dt);
     renderer->begin_frame(display->width, display->height, stretch);
-    nav.render();
+    if(const auto* const screen = hu_screen(); std::string_view(screen) == "nav") {
+        nav.render();
+    } else {
+        render_placeholder(screen);
+    }
+    toasts.now += real_dt;
+    toasts.draw(*renderer, text, canvas_w, canvas_h);
     stat_map_ns += nav.prof_map_ns;
     stat_map_max_ns = std::max(stat_map_max_ns, nav.prof_map_ns);
 
@@ -336,6 +369,10 @@ auto App::run() -> int {
     runner.push_task(signal_task(), &signal_events);
     runner.push_task(sound.task(), &sound_events);
     runner.push_task(nav.router_task());
+    if(phone.http.listen_fd.as_handle() >= 0) {
+        runner.push_task(phone.http.task(), &http_events);
+    }
+    runner.push_task(phone.persist_task(), &persist_events);
     runner.push_task(main_loop());
     runner.run();
     // always keep the final frame in a recording (e.g. the arrival screen)
@@ -431,6 +468,11 @@ auto App::main_loop() -> coop::Async<void> {
     runner.cancel_task(display_events);
     runner.cancel_task(signal_events);
     runner.cancel_task(sound_events);
+    if(phone.http.listen_fd.as_handle() >= 0) {
+        runner.cancel_task(http_events);
+    }
+    runner.cancel_task(persist_events);
+    phone.save_settings_if_changed(); // the last second's changes
 }
 
 auto App::deinit() -> void {
@@ -440,7 +482,4 @@ auto App::deinit() -> void {
         renderer->deinit();
     }
     display.reset();
-    if(signal_fd >= 0) {
-        close(signal_fd);
-    }
 }

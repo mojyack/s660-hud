@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <climits>
 #include <vector>
 
 #include "../log.hpp"
@@ -143,6 +145,20 @@ auto TextCache::width(const FontSize size, const std::string_view s) -> int {
         w += g->advance;
     }
     return w;
+}
+
+auto TextCache::ink_rows(const FontSize size, const std::string_view s) -> std::pair<int, int> {
+    width(size, s); // every glyph in the atlas
+    const auto asc = fonts[size_t(size)].ascent;
+    auto       top = INT_MAX, bottom = INT_MIN;
+    for(auto i = size_t(0); i < s.size();) {
+        const auto& g = *glyph(size, next_cp(s, i));
+        if(g.h > 0) {
+            top    = std::min(top, asc - g.top);
+            bottom = std::max(bottom, asc - g.top + g.h);
+        }
+    }
+    return top <= bottom ? std::pair{top, bottom} : std::pair{0, fonts[size_t(size)].height};
 }
 
 auto TextCache::measure(const FontSize size, const std::string_view s, int* const w, int* const h) -> void {

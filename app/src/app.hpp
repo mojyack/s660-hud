@@ -15,6 +15,8 @@
 #include "core/sound.hpp"
 #include "nav/clock.hpp"
 #include "nav/nav-screen.hpp"
+#include "phone/phone-api.hpp"
+#include "util/fd.hpp"
 
 // The application: owns the output (display, renderer, text, sound), the
 // simulation clock, and the screens, and runs the main loop in either
@@ -24,9 +26,9 @@ struct App {
     Options opts;
 
     std::unique_ptr<Display>  display;
-    std::string               display_kind;      // kms / wayland / headless
-    bool                      stretch   = false; // canvas stretched to the output (HU, headless), else integer scale
-    int                       signal_fd = -1;    // SIGINT / SIGTERM (blocked in main)
+    std::string               display_kind;    // kms / wayland / headless
+    bool                      stretch = false; // canvas stretched to the output (HU, headless), else integer scale
+    FileDescriptor            signal_fd;       // SIGINT / SIGTERM (blocked in main)
     coop::TaskHandle          display_events;
     coop::TaskHandle          signal_events;
     coop::TaskHandle          sound_events;
@@ -35,6 +37,11 @@ struct App {
     Sound                     sound;
     SimClock                  clock;
     NavScreen                 nav;
+    Toasts                    toasts;
+    PhoneApi                  phone;
+    coop::TaskHandle          http_events;
+    coop::TaskHandle          persist_events;
+    std::string               hu_mode = "auto"; // HU screen from the phone: auto / hud / nav / music
 
     bool running      = true;
     bool pending_shot = false;
@@ -63,6 +70,9 @@ struct App {
 
     auto create_display() -> bool;
     auto quit() -> void;
+    // the screen on the HU: auto = nav while a route is searched / guided, else the HUD
+    auto hu_screen() const -> const char*;
+    auto render_placeholder(const char* name) -> void;
     auto signal_task() -> coop::Async<void>;
     auto main_loop() -> coop::Async<void>;
     auto frame(double real_dt) -> void;

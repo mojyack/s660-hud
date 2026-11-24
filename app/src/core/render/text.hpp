@@ -63,6 +63,9 @@ struct TextCache {
     // boundary with "…" appended
     auto fit(FontSize size, const std::string& s, int max_w) -> std::string;
     auto width(FontSize size, std::string_view s) -> int;
+    // rows that have ink, from the top of the text box: [first, last + 1)
+    // (for centring text on its visible shape rather than on the font box)
+    auto ink_rows(FontSize size, std::string_view s) -> std::pair<int, int>;
     // draw `s`; x is the anchor per `align`, y is the top of the text box
     auto draw(FontSize size, std::string_view s, float x, float y, Align align, Color c) -> void;
 };
