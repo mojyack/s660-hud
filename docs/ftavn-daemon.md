@@ -1,0 +1,205 @@
+# FTAvn デーモン（ftavnd）
+
+`proto/session.py` + `proto/drive_logger.sh` を置き換える C++ のデーモン。HU との FTAvn セッション（AOA・フレーム・ACK・再送・
+分割・購読・立て直し）だけを持ち、使う側（HUD アプリ、CLI、調査用のスクリプト）とは Unix ドメインソケットで話す。
+HUD の表示・ギア推定・単位の換算など、使う側の都合は入れない。プロトコルの正は `protocol-spec.md`。ここはデーモンの設計と使い方。
+
+状態（2026-11-24）: 実装済み。単体試験とループバック（dummy_hcd + HU 役）で確認済み。**実車では未確認**（§8）。
+
+---
+
+## 1. 決めたこと（2026-11-24、ユーザーと）
+| 項目 | 決定 |
+|---|---|
+| 置き場所と名前 | リポジトリ直下 `ftavn/`（独立した meson プロジェクト）。デーモン `ftavnd`、CLI `ftavnctl`、HU 役 `hu-sim` |
+| アプリとの共有 | アプリの meson.build が `../ftavn/src/protocol/rcn.cpp` と `../ftavn/src/client/client.cpp` を直接ソースに入れ、相対 include で使う。`app/src/vehicle/rcn.*` は `ftavn/src/protocol/rcn.*` に移した |
+| ソケットの形式 | 1 行 1 JSON（`/run/ftavn.sock`、SOCK_STREAM）。バイナリは hex（ログと同じ） |
+| 車両データの購読 | 起動オプションの購読（常に有効。クライアントがいなくても記録する）＋ クライアントの要求。種別ごとに最短の間隔で HU に出す |
+| 動作モード | 起動オプション `--mode vehicle\|phone`（既定 vehicle = HDMI 用）と、実行中の `{"op":"mode"}` |
+| 権限と起動 | root で動かす。systemd のユニット `ftavn/ftavnd.service`（手で入れる）。ソケットは 0666 |
+| 範囲 | デーモン + 型付きの全メッセージ + ソケット + CLI + アプリの切り替え + ループバックの HU 役。実車は後のセッション |
+| `proto/` | 実車で確認した後にユーザーと決める（まだ消さない） |
+
+## 2. ソース
+```
+ftavn/
+  meson.build, ftavnd.service, submodules.txt（cutil, cutil-macros）, .clang-format → ../app/.clang-format
+  src/protocol/   アプリと共有する部品（ログも依存も持たない）
+    bytes.hpp       LE の読み書き、hex、u32 加算
+    frame.*         フレームの encode / decode（ストリームの組み立て、チェックサム）、hello、ACK
+    messages.*      spec §3・§8 の全メッセージの型（payload の読み書き + JSON）、分割と組み立て、コマンド名の表
+    rcn.*           RCN の全フィールド（rcn.py と同じ名前）。JSON、encode（HU 役用）
+    sjis.*          Shift-JIS ⇔ UTF-8（iconv）
+    protocol-test.cpp  単体試験（実機ログのフレーム、spec の例）
+  src/client/     ソケットのクライアント（ブロックしない。アプリと ftavnctl）
+  src/daemon/     ftavnd: gadget（configfs）、ffs（FunctionFS: ep0 と、AIO の bulk）、link（AOA・再列挙・bulk）、
+                  session（要求・自動 ACK・既定の応答・購読・見張り）、server（ソケット）、recorder（JSONL）、main
+  src/ctl/        ftavnctl
+  tools/hu-sim.cpp  HU 役（libusb。ループバック試験用）
+```
+ビルド: `cd ftavn && ~/build/submod/submod clone && PKG_CONFIG_PATH=/usr/local/lib/pkgconfig meson setup build && ninja -C build`
+（coop は /usr/local。`meson test -C build` で単体試験）。単一スレッド、coop のループ 1 本。
+
+## 3. 動き
+
+### 3.1 USB
+- 起動: `modprobe libcomposite usb_f_fs`、configfs の `aoa` ガジェット（aoa_gadget.py と同じ）、`/dev/ffs-aoa` に FunctionFS、
+  `18D1:4EE1` で UDC に bind。`max_speed` は `--speed`（既定 full-speed）
+- ep0: AOA 51（2 を返す）/ 52（文字列）/ 53（START → 50 ms 後に unbind → `18D1:2D00` → 200 ms 後に bind）。それ以外は stall
+- ENABLE（アクセサリのとき）で bulk を開く。**bulk はカーネル AIO（io_submit + eventfd）**: 書き込みが終わらない（HU が読まない）
+  ときに 2 s で取り消せる。session.py の「write がブロックしてハングする」問題（spec §1.2）は起きない
+- ZLP: 長さが MPS の倍数のフレームの後に長さ 0 の書き込み。MPS は `/sys/class/udc/<udc>/current_speed` から（full-speed 64、high-speed 512）
+- 送信はすべて 1 本のキュー（フレームと ZLP の間に他のフレームが入らない）。65536 B 以上は送らない（拒否してログに出す）
+
+### 3.2 セッション
+- 状態: `down`（電話として bind、AOA 待ち）→ `accessory`（再列挙した、ENABLE 待ち）→ `hello`（hello を送った）→ `up`
+- hello は 3 s ごとに送り直す。30 s 応答がなければ down に戻して再列挙（HU が固まっていると何度やっても応答しない。spec §1.2）
+- HU からの D フレームにはすべて ACK。値はコマンドごと（既定 `CSN=1`、`--ack` / `{"op":"ack"}` で変える）
+- 既定の応答: CTR → CTN（`--tz` の時刻、既定 Asia/Tokyo）。IMR → phone モードで、画面を握ったクライアントがいなければ `--image` の JPEG
+- 要求: ID は 0〜255 の循環。ACK/NACK/UNK を 1 s 待ち、来なければ同じフレームを送り直す（既定 3 回 = 計 4 回、APK と同じ）。
+  NACK と UNK は送り直さない。PSN の状態 1/3 は待たない（DAService）
+- 分割（IMG/SND/SLR）: 断片ごとに ID を振り ACK を待つ。ACK 以外が来たら残りを送らない。2 つの分割送信は混ぜない（HU は dseq の順を厳しく見る）。
+  256 断片を超えるもの（dseq が足りない）は送らない
+- phone モード: hello の応答から 1 s 後に PDI → PSN(0) → CDR、3 s 以内に IMR が来なければ PSN(2)（hu_start.sh / drive_logger.sh と同じ）。
+  vehicle モードでは PDI / PSN / CDR を送らない（送ると HU がスマホモードに入り、画像が来ないと RCN を止める）
+
+### 3.3 購読
+- 種別: `RCN` `VNN` `VSN` `ODN`（CNR の type 5/1/2/4、間隔 ms）と `CSI`（CSR、間隔は 100 ms 単位に丸める）
+- 起動オプション `--subscribe TYPE[:MS]` と、全クライアントの `subscribe` を合わせ、種別ごとに最短の間隔。変わったときだけ HU に出す。
+  最後のクライアントが外れて誰も要らなくなった種別は止める（mode 0）
+- link up（hello の応答）の 1 s 後に、全部をまとめて出し直す（RCN → VNN → VSN → ODN → CSI の順。spec §6.1 の二重スケジュールの癖のため）
+
+### 3.4 見張り（drive_logger.sh の仕事）
+| 状況 | 動作 |
+|---|---|
+| RCN を購読しているのに 3 s 来ない | CON を送る。応答があれば購読を出し直す（5 s に 1 回まで）。なければ下と同じ |
+| 何も受信しないまま 5 s | CON を送る（キープアライブではなく生存確認。CON は ✅ ACK0） |
+| CON に 4 回応答がない / 書き込みが 2 s 終わらない / bulk の読み込みが 5 s 失敗し続ける | HU が消えた（電源断）とみなし、down に戻して再列挙。HU が起動すれば AOA から始まる |
+| 再列挙後 10 s 構成されない | もう一度 down から |
+| DISABLE（ホストからのリセット等） | bulk を閉じる。ENABLE が来れば bulk を開き直して hello から |
+- **HU が点いている間に止めない**（spec §1.2）。SIGTERM / SIGINT では、link が hello / up なら警告を出してから終わる。終わると ep0 が閉じて
+  ファンクションが消える（HU から見ると切断）。安全な止め方（PSN(停止) を送るなど）は実車で確かめるまで決めない
+- systemd の `Restart=on-failure`: 落ちたときに戻すため。HU が点いている間に落ちた場合は、HU の電源の入れ直しが要るかもしれない
+
+### 3.5 記録（JSONL）
+proto/session.py と同じ形式（`app --vehicle-log` と `proto/hud/rcn_feed.py` がそのまま読める。確認済み）:
+```
+{"dir": "RX", "hex": "<フレーム>", "id": 185, "kind": "D", "seq": 65535, "len": 164, "cmd": "RCN", "dseq": 255, "value": 0, "payload": "<hex>", "t": 12.3456}
+{"dir": "TX", "note": "req CNR", "hex": "<フレーム>", "t": 1.0012}     note: hello / req CMD / auto-ACK CMD / raw
+{"dir": "TX", "note": "req IMG", "len": 30123, "hex": "<先頭 44 B>", "t": ..}   画像の本体は記録しない
+{"dir": "RX", "err": "checksum mismatch", "hex": "<捨てたバイト>", "t": ..}
+{"event": "link up: hello answered", "t": ..}                       デーモンの出来事（link、gadget、bulk のエラーなど）
+```
+- `--log-dir DIR`: bulk を開くたび（HU の接続ごと）に `drive-HHMMSS-N.jsonl`（ローカル時刻、N は起動からの通し番号）。`t` はファイルを開いてからの秒
+- `--log FILE`: 1 つのファイルに追記
+
+## 4. ソケット
+`/run/ftavn.sock`、0666。1 行 1 JSON オブジェクト（UTF-8、`\n` 区切り）。1 行 16 MB まで。つないだ直後に
+`{"ev":"hello","version":1,"link":"up","mode":"vehicle"}` が来る。
+
+### 4.1 要求（クライアント → ftavnd）
+`tag`（任意の JSON 値）を付けると、応答の `re` に同じ値が入る。要求はそれぞれ並行に処理される（遅い要求が他を待たせない）。
+
+| op | 例 | 応答 |
+|---|---|---|
+| `watch` | `{"op":"watch","cmds":["RCN","CSI"],"decode":true,"tx":false}` / `"cmds":"*"` | ok。以後、選んだコマンドの `rx`（`tx` なら送信も）が来る |
+| `send`（型付き） | `{"op":"send","tag":7,"cmd":"CNR","fields":{"mode":2,"interval":100,"type":5}}` | ACK / NACK / UNK / timeout / error |
+| `send`（生） | `{"op":"send","cmd":"XYZ","payload":"0102"}`（知らないコマンドも）。`"dseq":N` でその 1 フレームだけ | 同上 |
+| `image` | `{"op":"image","file":"/tmp/a.jpg"}` / `"jpeg":"<hex>"`、`x y w h screen_id max_frame` | 同上（`fragments` = ACK された断片数） |
+| `raw` | `{"op":"raw","frame":"<hex>"}`（そのまま書く。応答は待たない） | sent |
+| `subscribe` / `unsubscribe` | `{"op":"subscribe","type":"RCN","interval":100}` | ok |
+| `mode` | `{"op":"mode","mode":"phone"}` | ok（vehicle → phone で link up なら PDI/PSN/CDR を送る） |
+| `claim` | `{"op":"claim","image":true}`（IMR に既定の画像を返さない。切断で解ける） | ok |
+| `ack` | `{"op":"ack","cmd":"PNT","value":2}`（自動 ACK の値） | ok |
+| `status` | | `status`: link, mode, speed, rcn_hz, 受信・送信数, 購読, クライアント数, ログ, AOA の文字列 |
+| `messages` | | 全コマンドの方向・長さ・名前・既定の fields |
+| `reset` | 再列挙して down に戻す。**HU が点いているときは固まるおそれ（spec §1.2）。調査用** | ok |
+
+- `fields` を省いたフィールドは既定値（CNR なら RCN を 100 ms、PDI / PSN なら drive_logger.sh と同じ値）。各メッセージの fields は `ftavnctl messages`
+- 分割するコマンド（IMG/SND/SLR）は、`fields` か `payload`（ヘッダ + データ + チェックサムの論理 payload）を渡すとデーモンが分割する
+
+### 4.2 応答と通知（ftavnd → クライアント）
+```
+{"re":7,"result":"ACK","value":0,"ms":4.1}                     value: ACK の結果値（PSN は 1）
+{"re":7,"result":"NACK","cause":4,"ms":3.0}                    cause: 1 チェックサム 2 サイズ 3 拒否 4 順序
+{"re":7,"result":"UNK","reason":201,"cmd":"XYZ","ms":2.2}
+{"re":7,"result":"timeout","attempts":4,"ms":4003.0}
+{"re":7,"result":"error","message":"link down"}
+{"ev":"rx","cmd":"RCN","kind":"D","id":12,"dseq":255,"value":0,"t":123.4,"payload":"<hex>","fields":{"engine_speed":2110,...}}
+{"ev":"rx","cmd":"NACK","kind":"N","id":3,"cause":2,"payload":"","t":..}
+{"ev":"tx",...}                                                watch の "tx":true のとき（画像は除く）
+{"ev":"link","state":"up","mode":"vehicle"}                     link とモードが変わったとき（全員に）
+{"ev":"dropped","count":12}                                     読むのが遅く、rx を捨てた（キュー 4 MB を超えた）
+```
+- `t` はデーモンの起動からの秒。`fields` は `decode`（既定 true）で、知っているコマンドだけ。RCN の fields は rcn.py と同じ名前、
+  全バイト 0xFF のフィールドは null
+- 遅いクライアントは rx を捨てられる（応答と link は捨てない）。デーモンと他のクライアントは止まらない
+
+### 4.3 手で叩く
+```sh
+echo '{"op":"status"}' | socat -t1 - UNIX:/run/ftavn.sock
+socat - UNIX:/run/ftavn.sock          # 1 行ずつ打つ: {"op":"watch","cmds":["RCN"]}  {"op":"subscribe","type":"RCN"}
+```
+
+## 5. ftavnctl
+```
+ftavnctl [--sock PATH] status | messages
+ftavnctl send CNR mode=2 interval=100 type=1          # KEY=VALUE（VALUE は JSON か文字列）
+ftavnctl send PSN state=2
+ftavnctl send XYZ --hex 0102                          # 生の payload
+ftavnctl image a.jpg [--max-frame 1024]
+ftavnctl raw <フレームの hex>
+ftavnctl watch [CMD ... | *] [--tx] [--no-decode]     # Ctrl-C まで JSON を出し続ける
+ftavnctl subscribe RCN 100                            # 動いている間だけ購読して表示
+ftavnctl mode phone
+ftavnctl json '{"op":"send","cmd":"LTN","fields":{"texts":["一","二"],"restricted":[1]}}'
+ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログの RX フレームを型付きで 1 行ずつ
+```
+
+## 6. アプリ
+- `--vehicle-live`（`/run/ftavn.sock`）/ `--vehicle-socket PATH`: ソケットから RCN を受ける（`app/src/vehicle/ftavn-feed.*`）。
+  RCN を 100 ms で購読し、payload を自分で解読する（`decode:false`）。毎フレーム、ブロックしない読み込み。デーモンがいない・再起動したときは 1 秒ごとにつなぎ直す
+- `--vehicle-log FILE`（記録の再生）は残した。`--vehicle-follow DIR`（JSONL の追いかけ）は消した
+
+## 7. 試験
+- 単体: `meson test -C ftavn/build`（`protocol-test`）。spec の hello と UNK、session.py が実車に送ったフレーム（PDI、PSN、CNR、CSR、CTN、ACK）と
+  バイト単位で一致、実車から受けたフレーム（CDI、CSI、VNN、ODN、CSN、IMR、NACK）の解読、RCN、分割と組み立て（65535 / 1024 B、チェックサム、
+  順序の誤り、256 断片の上限）、Shift-JIS（LMN、LTN、PDI）、全メッセージの既定値の往復
+- RCN の照合: `ftavnctl decode var/captures/drive3/drive-150631-1.jsonl RCN` と rcn.py で 4014 件の全フィールドが一致
+- ループバック（dummy_hcd）:
+  ```sh
+  make -C /usr/lib/modules/$(uname -r)/build M=$PWD/proto/dummy_hcd modules && doas insmod proto/dummy_hcd/dummy_hcd.ko
+  doas ftavn/build/ftavnd --udc dummy_udc.0 --sock /tmp/f.sock --log-dir /tmp/logs [--mode phone --image a.jpg]
+  doas ftavn/build/hu-sim --rcn-log var/captures/drive3/drive-150631-1.jsonl [--rcn-from 2950] [--duration 30]
+       [--off-at 15 --off-for 8] [--drop-rcn-at 7] [--quiet]
+  app/build/s660-hud --vehicle-socket /tmp/f.sock          # アプリまで通す
+  ```
+  hu-sim: AOA → hello に UNK(201,"ZZZ") → 要求に ACK（PSN は 1）→ CNR/CSR/ODR で RCN（記録から）・VNN・VSN・ODN・CSI を流す。
+  PSN(0) の後は ADR・CSN、CDR の後は CDI・IMR・CTR（スマホモード）。IMG を組み立てて検査。デーモンが CSN に 1 で ACK したか数える。
+  `--off-at` で電源断（無音）→ `--off-for` 秒後に AOA からやり直す。`--drop-rcn-at` で RCN の購読を忘れる（HU の癖の再現）
+
+## 8. カバーしたメッセージ（2026-11-24）
+| | コマンド |
+|---|---|
+| 実機のバイト列で確認（単体試験で、実車ログのフレームと一致・解読） | TX: PDI, PSN, CNR, CSR, CTN, ACK, hello / RX: CDI, CSI, VNN, ODN, CSN, IMR, CTR, ADR, RCN, UNK, NACK |
+| ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、アプリまでの RCN |
+| 未試験（APK のレイアウトどおりに型を作り、単体で往復のみ） | SND, SCK, PLY, SER, BEP, SSR, SSN, SEN, ASR, SLR, LMN, LEN, LNN, HW1, PNT, AKR / GTN, ODR, VNN, VSN, ODN（実車では session.py で確認済み。ftavnd では未通し） |
+| ftavnd 自体の実車確認 | **まだ**（§9） |
+
+名前に「(仮称)」とあるもの（SND など）は、spec に名前がなく、ここで付けた仮の名前。
+
+## 9. 残っていること
+- 実車: vehicle モード（HDMI）で RCN を受けて HUD が動く、HU の電源の入り切りに追従する（下の手順）、full-speed で 10 分以上切れない
+- 実車: 止め方（SIGTERM で HU が固まるか、PSN(停止) を先に送れば固まらないか）
+- 実車: phone モード（IMR が来ない場合の PSN(2)、画像）
+- 未試験メッセージ（音声・リスト・目的地）の実機での挙動。分かったら spec §8 に書く
+- `proto/` を消すかどうか（実車で確認した後）
+
+実車での最初の確認（ユーザーが車にいて、確認を取ってから）:
+```sh
+# session.py / drive_logger.sh が動いていないこと。HU は電源を切っておくか、切ってから始める
+doas env FTAVN_LOGLEVEL=info ftavn/build/ftavnd --speed full-speed --subscribe RCN:100 --log-dir var/drives/ftavnd-$(date +%m%d)
+# IG ON → AOA → link up → RCN 10 Hz（ftavn/build/ftavnctl status の rcn_hz）
+app/build/s660-hud --hu --vehicle-live
+# IG OFF 10 s → ON: down → AOA → up に戻ること。止めるのは IG OFF の後
+```

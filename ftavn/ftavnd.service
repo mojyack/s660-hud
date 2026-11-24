@@ -1,0 +1,20 @@
+# ftavnd: the FTAvn session with the S660 head unit (docs/ftavn-daemon.md)
+# install by hand:
+#   doas cp ftavnd.service /etc/systemd/system/ && doas systemctl daemon-reload
+#   doas systemctl enable --now ftavnd
+# Do not stop or restart it while the HU is on: the HU then ignores the hello until it is
+# power-cycled (docs/protocol-spec.md §1.2). Stop it with the car off.
+[Unit]
+Description=FTAvn session with the head unit (USB AOA gadget)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/home/mojyack/build/s660-hud/ftavn/build/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 --log-dir /var/lib/ftavn/drives
+StateDirectory=ftavn
+Restart=on-failure
+RestartSec=2
+Environment=FTAVN_LOGLEVEL=info
+
+[Install]
+WantedBy=multi-user.target

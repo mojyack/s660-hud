@@ -354,7 +354,9 @@ off48 [4] 予備
 
 ---
 
-## 9. ツール（`proto/`）
+## 9. ツール
+**C++ のデーモン `ftavn/`（ftavnd / ftavnctl / hu-sim）が session.py と drive_logger.sh を置き換える。設計・使い方・ソケットは `ftavn-daemon.md`。**
+ftavnd の実車での確認はまだ（2026-11-24 時点、単体試験と dummy_hcd のループバックのみ）。以下は Python の試作（`proto/`）:
 - `ftavn.py` — フレーム encode/decode
 - `rcn.py` — RCN デコーダ
 - `session.py` — 実機セッション（AOA→hello→自動ACK→JSONLログ, unixソケット `/run/ftavn.sock` でコマンド送信）

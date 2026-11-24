@@ -30,7 +30,8 @@ app/
       sound.*                  音声の出力: 専用スレッドで音楽と SE を混ぜて ALSA へ（SE の間は音楽を下げる）
       colors.hpp, log.hpp
     hud/                     HUD（車両情報画面、docs/hud.md）: hud-screen.*（Select OFF / ON の 2 画面と動き）、gear-estimator.hpp（回転数と車速からギアを推定）
-    vehicle/                 車両データ: rcn.*（RCN の解読）、session-log.*（proto/session.py の JSONL ログの再生・追いかけ）
+    vehicle/                 車両データ: ftavn-feed.*（ftavnd のソケットから RCN を受ける）、session-log.*（JSONL ログの再生）。
+                             RCN の解読とソケットのクライアントは ../ftavn/src/ のものを直接ビルドに入れる（docs/ftavn-daemon.md）
     music/                   音楽: library.*（ogg のタグ・リプレイゲイン・ジャケットの読み込み）、player.hpp（再生範囲・シャッフル・リピート）、stream.*（デコード・リサンプル・ギャップレス）、music-screen.*（HU の音楽画面、docs/music-hu.md）
     nav/                     ナビ固有
       nav-screen.*             ナビ画面: 経路探索（Valhalla を専用スレッドで）、走行・案内・SE、地図と拡大パネルの描画、キー H 1 2 3 D
@@ -203,8 +204,8 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `--font PATH` / `--font-bold PATH` / `--data DIR` | フォント（既定 Noto Sans CJK JP）、データディレクトリ |
 | `--sound-test` / `--dump-se DIR` | SE を鳴らして終了 / WAV に書き出して終了 |
 | `--enforcement PATH` | 取締り地点の TSV（`scripts/README.md` [5] で作る。git の外に置く）。地図のアイコンと接近の警告（`docs/enforcement.md`）。無ければ機能ごと無効 |
-| `--vehicle-log FILE` / `--vehicle-from SEC` | HUD の車両データ: `proto/session.py` の JSONL ログを、シミュレーション時刻に合わせて再生する（SEC 秒目から。早送り・一時停止・画面なしでも使える） |
-| `--vehicle-follow DIR` | HUD の車両データ: DIR の最新の `drive-*.jsonl` を追いかけて読む（実車。`proto/drive_logger.sh` が書くログ。新しいセッションのファイルができたら切り替える） |
+| `--vehicle-log FILE` / `--vehicle-from SEC` | HUD の車両データ: ftavnd（または proto/session.py）の JSONL ログを、シミュレーション時刻に合わせて再生する（SEC 秒目から。早送り・一時停止・画面なしでも使える） |
+| `--vehicle-live` / `--vehicle-socket PATH` | HUD の車両データ: ftavnd（`docs/ftavn-daemon.md`）から実時間で受ける（既定 `/run/ftavn.sock`）。RCN を 100 ms で購読する。ftavnd がいない・再起動したときは 1 秒ごとにつなぎ直す |
 | `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 で無効）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
 
 環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_DRIVE_LOG=<秒>`（走行の状態と位置を一定間隔で出す）、`NAV_GNSS_SPEED=<倍率>`（ダミーの走行を予定の速度の n 倍にする。制限速度の超過の確認用）、`NAV_ENF_FREE=1`（取締り地点の判定を常に経路なしの方法で行う。確認用）、`NAV_GNSS_NOISE=<σ m>`（GNSS にノイズ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）、`NAV_ICON_SHEET=<png>`（矢印アイコンの一覧を書き出す）。

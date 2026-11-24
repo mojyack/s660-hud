@@ -171,8 +171,8 @@ auto App::init(const Options& o) -> bool {
     hud.init(*renderer, text);
     if(!opts.vehicle_log.empty()) {
         vehicle.open_replay(opts.vehicle_log, opts.vehicle_from);
-    } else if(!opts.vehicle_follow.empty()) {
-        vehicle.open_follow(opts.vehicle_follow);
+    } else if(opts.vehicle_live || !opts.vehicle_socket.empty()) {
+        vehicle_live.open(opts.vehicle_socket.empty() ? ftavn::default_socket : opts.vehicle_socket);
     }
     if(!opts.music_dir.empty()) {
         library_scan    = std::async(std::launch::async, scan_library, opts.music_dir);
@@ -526,6 +526,7 @@ auto App::frame(const double real_dt) -> void {
     nav.update(real_dt);
     update_music(real_dt);
     vehicle.poll(clock.sim_time, [this](const Rcn& r, const double t) { hud.push(r, t); });
+    vehicle_live.poll([this](const Rcn& r) { hud.push(r, clock.sim_time); });
     renderer->begin_frame(display->width, display->height, stretch);
     if(const auto* const want = hu_screen(); shown_screen.empty()) {
         shown_screen = want;

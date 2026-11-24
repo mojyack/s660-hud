@@ -22,6 +22,7 @@
 #include "nav/nav-screen.hpp"
 #include "phone/phone-api.hpp"
 #include "util/fd.hpp"
+#include "vehicle/ftavn-feed.hpp"
 #include "vehicle/session-log.hpp"
 
 // The application: owns the output (display, renderer, text, sound), the
@@ -48,7 +49,8 @@ struct App {
     Player                    player;
     MusicScreen               music;
     HudScreen                 hud;
-    SessionLog                vehicle;               // RCN source (--vehicle-log / --vehicle-follow)
+    SessionLog                vehicle;               // RCN replay (--vehicle-log)
+    FtavnFeed                 vehicle_live;          // live RCN from ftavnd (--vehicle-live)
     const Track*              toast_track = nullptr; // the track last announced
     // audio (only with a device; else the player runs on its timer)
     MusicStream      stream;

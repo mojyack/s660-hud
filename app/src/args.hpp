@@ -52,10 +52,11 @@ struct Options {
 
     bool stats = false; // --stats: log per-second frame-time statistics
 
-    // vehicle data (RCN from proto/session.py's JSONL logs)
-    std::string vehicle_log;      // --vehicle-log FILE: replay a session log on the sim clock
-    double      vehicle_from = 0; // --vehicle-from SEC: ... starting this far into it
-    std::string vehicle_follow;   // --vehicle-follow DIR: tail the newest drive-*.jsonl live
+    // vehicle data (RCN)
+    std::string vehicle_log;          // --vehicle-log FILE: replay a session log (JSONL) on the sim clock
+    double      vehicle_from = 0;     // --vehicle-from SEC: ... starting this far into it
+    bool        vehicle_live = false; // --vehicle-live: live from ftavnd
+    std::string vehicle_socket;       // --vehicle-socket PATH: ... at PATH (implies --vehicle-live)
 
     // phone web UI / API
     int         http_port = 8660; // --http-port N (0 = off)
@@ -149,9 +150,10 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
     parser.kwarg(&opts.http_port, {"--http-port"}, "N", "web UI / API port, 0 = off ", def);
     parser.kwarg(&opts.www_dir, {"--www"}, "DIR", "web UI files (default: <repo>/ui/phone)", opt);
     // vehicle
-    parser.kwarg(&opts.vehicle_log, {"--vehicle-log"}, "FILE", "replay RCN from a session log (JSONL of proto/session.py)", opt);
+    parser.kwarg(&opts.vehicle_log, {"--vehicle-log"}, "FILE", "replay RCN from a session log (JSONL recorded by ftavnd / proto/session.py)", opt);
     parser.kwarg(&opts.vehicle_from, {"--vehicle-from"}, "SEC", "start the replay this far into the log ", def);
-    parser.kwarg(&opts.vehicle_follow, {"--vehicle-follow"}, "DIR", "live RCN: tail the newest drive-*.jsonl in DIR (drive_logger.sh)", opt);
+    parser.kwflag(&opts.vehicle_live, {"--vehicle-live"}, "live RCN from ftavnd (/run/ftavn.sock)");
+    parser.kwarg(&opts.vehicle_socket, {"--vehicle-socket"}, "PATH", "... from ftavnd's socket at PATH (implies --vehicle-live)", opt);
     // misc
     parser.kwflag(&opts.stats, {"--stats"}, "log per-second frame-time statistics");
 

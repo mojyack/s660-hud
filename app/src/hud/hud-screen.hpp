@@ -2,9 +2,9 @@
 #include <array>
 #include <optional>
 
+#include "../../../ftavn/src/protocol/rcn.hpp"
 #include "../core/render/renderer.hpp"
 #include "../core/render/text.hpp"
-#include "../vehicle/rcn.hpp"
 #include "gear-estimator.hpp"
 
 // The HUD (vehicle information) screen, docs/hud.md. Select OFF: boost ring,
@@ -77,7 +77,7 @@ struct HudScreen {
 
     auto init(Renderer& r, TextCache& text) -> void;
     auto deinit() -> void;
-    auto push(const Rcn& rcn, double t) -> void;
+    auto push(const ftavn::Rcn& rcn, double t) -> void;
     // every frame; `shown`: the HUD is on the HU (animations / opening only then)
     auto update(double real_dt, double sim_now, bool shown) -> void;
     auto render() -> void;

@@ -92,8 +92,11 @@ executable(
         'src/phone/http-server.cpp',
         'src/phone/phone-api.cpp',
         'src/phone/share-url.cpp',
-        'src/vehicle/rcn.cpp',
+        'src/vehicle/ftavn-feed.cpp',
         'src/vehicle/session-log.cpp',
+        # shared with ftavnd (../ftavn): the RCN decoder and the socket client
+        '../ftavn/src/protocol/rcn.cpp',
+        '../ftavn/src/client/client.cpp',
     ) + towl_files,
     dependencies: deps,
     install: true,
@@ -102,5 +105,4 @@ executable(
 test('share-url', executable('share-url-test', files('src/phone/share-url-test.cpp', 'src/phone/share-url.cpp')))
 test('music-player', executable('music-player-test', files('src/music/player-test.cpp')))
 test('enforcement', executable('enforcement-test', files('src/nav/enforcement-test.cpp', 'src/nav/enforcement.cpp')))
-test('rcn', executable('rcn-test', files('src/vehicle/rcn-test.cpp', 'src/vehicle/rcn.cpp')))
 test('gear-estimator', executable('gear-estimator-test', files('src/hud/gear-estimator-test.cpp')))

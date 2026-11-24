@@ -315,22 +315,22 @@ auto HudScreen::deinit() -> void {
     }
 }
 
-auto HudScreen::push(const Rcn& c, const double t) -> void {
+auto HudScreen::push(const ftavn::Rcn& c, const double t) -> void {
     const auto& prev = hist_count > 0 ? hist[(hist_head + hist_n - 1) % hist_n] : Sample{};
     auto        s    = Sample{.t = t};
-    s.acc            = c.accel ? float(*c.accel) : prev.acc;
-    s.brk            = c.brake_kpa ? std::max(0.f, float(*c.brake_kpa) - 72) / brake_full * 100 : prev.brk;
-    s.rpm            = c.rpm ? float(*c.rpm) : prev.rpm;
+    s.acc            = c.accel_pedal_position ? float(*c.accel_pedal_position) : prev.acc;
+    s.brk            = c.brake_pressure ? std::max(0.f, float(*c.brake_pressure) - 72) / brake_full * 100 : prev.brk;
+    s.rpm            = c.engine_speed ? float(*c.engine_speed) : prev.rpm;
     s.speed          = c.speed ? float(*c.speed) : prev.speed;
     s.speedm         = c.speed_meter ? float(*c.speed_meter) : prev.speedm;
     s.boost          = c.boost_kpa() ? float(*c.boost_kpa()) : prev.boost;
-    s.water          = c.water_temp ? float(*c.water_temp) : prev.water;
-    s.intake         = c.intake_temp ? float(*c.intake_temp) : prev.intake;
-    s.batt           = c.voltage ? float(*c.voltage) : prev.batt;
-    s.fuel           = c.fuel_now ? (*c.fuel_now > 200 || *c.fuel_now <= 0 ? -1.f : float(*c.fuel_now)) : prev.fuel; // 204.6 / 0: fuel cut, stopped
-    s.gx             = c.lat_g ? float(-*c.lat_g / 9.81) : prev.gx;                                                  // right turn: pushed left
-    s.tq             = c.torque ? float(*c.torque) : prev.tq;
-    s.sel            = c.binary ? c.select() : prev.sel;
+    s.water          = c.engine_water_temperature ? float(*c.engine_water_temperature) : prev.water;
+    s.intake         = c.engine_intake_temperature ? float(*c.engine_intake_temperature) : prev.intake;
+    s.batt           = c.b_voltage ? float(*c.b_voltage) : prev.batt;
+    s.fuel           = c.moment_fuel_consumption ? (*c.moment_fuel_consumption > 200 || *c.moment_fuel_consumption <= 0 ? -1.f : float(*c.moment_fuel_consumption)) : prev.fuel; // 204.6 / 0: fuel cut, stopped
+    s.gx             = c.horizontal_gravity ? float(-*c.horizontal_gravity / 9.81) : prev.gx;                                                                                    // right turn: pushed left
+    s.tq             = c.engine_shaft_torque ? float(*c.engine_shaft_torque) : prev.tq;
+    s.sel            = c.binary_information ? c.select() : prev.sel;
     // longitudinal G from the meter speed over the last 0.3 s (RCN's own value is weak)
     if(hist_count >= 3) {
         const auto& o  = hist[(hist_head + hist_n - 3) % hist_n];

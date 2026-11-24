@@ -1,0 +1,432 @@
+// the FTAvn session: requests and their ACKs, auto-ACK, default replies, the
+// app handshake (phone mode), vehicle-data subscriptions and the watchdog
+#include <chrono>
+#include <fstream>
+
+#include <coop/promise.hpp>
+#include <coop/runner.hpp>
+#include <coop/timer.hpp>
+
+#include "../protocol/messages.hpp"
+#include "co.hpp"
+#include "daemon.hpp"
+#include "log.hpp"
+
+using namespace std::chrono_literals;
+
+auto mode_name(const Mode m) -> const char* {
+    return m == Mode::Phone ? "phone" : "vehicle";
+}
+
+auto result_name(const Result::Kind k) -> const char* {
+    switch(k) {
+    case Result::Kind::Ack:
+        return "ACK";
+    case Result::Kind::Nack:
+        return "NACK";
+    case Result::Kind::Unk:
+        return "UNK";
+    case Result::Kind::Timeout:
+        return "timeout";
+    case Result::Kind::Error:
+        return "error";
+    case Result::Kind::Sent:
+        return "sent";
+    }
+    return "?";
+}
+
+auto Daemon::now_s() const -> double {
+    return std::chrono::duration<double>(Clock::now() - start).count();
+}
+
+auto Daemon::send_frame(ftavn::Bytes frame, std::string note) -> void {
+    if(!bulk.is_open()) {
+        LOG_DEBUG(logger, "link down, not sent: {}", note);
+        return;
+    }
+    if(frame.size() > ftavn::max_frame) { // the HU desyncs on these (spec §2.4)
+        LOG_ERROR(logger, "refusing a {} B frame ({})", frame.size(), note);
+        return;
+    }
+    if(note != "req IMG" && !clients.empty()) {
+        if(auto d = ftavn::decode_frame(frame);
+           std::holds_alternative<ftavn::Frame>(d)) {
+            broadcast_frame("tx", std::get<ftavn::Frame>(d));
+        }
+    }
+    txq.emplace_back(std::move(frame), std::move(note));
+    if(txq_wake != nullptr) {
+        txq_wake->notify();
+    }
+}
+
+auto Daemon::alloc_id() -> uint8_t {
+    next_id = uint8_t(next_id + 1);
+    return next_id;
+}
+
+auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
+                     const int retries, const bool wait)
+    -> coop::Async<Result> {
+    auto res = Result();
+    if(link != LinkState::Up && link != LinkState::Hello) {
+        res.message = std::format("link {}", link_name(link));
+        co_return res;
+    }
+    const auto id    = alloc_id();
+    const auto frame = ftavn::encode_frame(
+        {.id = id, .cmd = cmd, .dseq = dseq, .payload = std::move(payload)});
+    auto w      = Waiter();
+    waiters[id] = &w;
+    struct Guard {
+        Daemon* d;
+        uint8_t id;
+        Waiter* w;
+        ~Guard() {
+            if(const auto it = d->waiters.find(id);
+               it != d->waiters.end() && it->second == w) {
+                d->waiters.erase(it);
+            }
+        }
+    } guard{this, id, &w};
+    const auto t0 = Clock::now();
+    for(auto attempt = 0; attempt <= retries; attempt += 1) {
+        if(!bulk.is_open()) {
+            res.kind    = Result::Kind::Error;
+            res.message = "link down";
+            break;
+        }
+        res.attempts = attempt + 1;
+        send_frame(frame, std::format("req {}", cmd));
+        if(!wait) {
+            res.kind = Result::Kind::Sent;
+            break;
+        }
+        w.ev = coop::SingleEvent();
+        if(!(co_await co::wait(w.ev, 1s)) || !w.got) {
+            res.kind = Result::Kind::Timeout;
+            continue;
+        }
+        const auto& f = w.reply;
+        switch(f.kind) {
+        case ftavn::Kind::Ack:
+            res.kind  = Result::Kind::Ack;
+            res.value = f.payload.empty() ? 0 : f.payload[0];
+            break;
+        case ftavn::Kind::Nack:
+            res.kind  = Result::Kind::Nack;
+            res.value = f.seq;
+            break;
+        default:
+            res.kind    = Result::Kind::Unk;
+            res.value   = f.payload.empty() ? 0 : f.payload[0];
+            res.unk_cmd = f.payload.size() >= 4 ? std::string(f.payload.begin() + 1,
+                                                              f.payload.begin() + 4)
+                                                : "";
+            break;
+        }
+        break; // NACK / UNK are not retried (APK)
+    }
+    res.ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+    co_return res;
+}
+
+auto Daemon::request_fragmented(std::string cmd, ftavn::Bytes logical,
+                                const size_t header_size,
+                                const size_t max_frame, const int retries)
+    -> coop::Async<Result> {
+    while(frag_busy) { // the HU checks the dseq order strictly: never interleave
+                       // two sequences
+        co_await coop::sleep(5ms);
+    }
+    frag_busy = true;
+    struct Guard {
+        bool* b;
+        ~Guard() { *b = false; }
+    } guard{&frag_busy};
+    const auto t0    = Clock::now();
+    const auto frags = ftavn::fragment(logical, header_size,
+                                       std::min(max_frame, ftavn::max_frame));
+    auto       res   = Result();
+    if(frags.empty()) {
+        res.message = "too many fragments (more than 256)";
+        co_return res;
+    }
+    auto acked = 0;
+    for(const auto& f : frags) {
+        res = co_await request(cmd, f.payload, f.dseq, retries);
+        if(res.kind != Result::Kind::Ack) {
+            break;
+        }
+        acked += 1;
+    }
+    res.fragments = acked;
+    res.ms        = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+    co_return res;
+}
+
+auto Daemon::on_frame(ftavn::Frame f, const ftavn::Bytes& raw) -> void {
+    rx_frames += 1;
+    last_rx = Clock::now();
+    rec_rx(f, raw);
+    broadcast_frame("rx", f);
+    if(f.kind != ftavn::Kind::Data) {
+        if(link == LinkState::Hello &&
+           f.id == 0xff) { // UNK(201, "ZZZ"): the HU answered the hello
+            link_ups += 1;
+            set_link(LinkState::Up, "hello answered");
+            return;
+        }
+        if(const auto it = waiters.find(f.id); it != waiters.end()) {
+            it->second->got   = true;
+            it->second->reply = std::move(f);
+            it->second->ev.notify();
+        }
+        return;
+    }
+    // every D frame from the HU is ACKed; the value matters for CSN (1 = phone
+    // app running)
+    const auto ack = opts.ack_values.find(f.cmd);
+    send_frame(ftavn::ack_frame(
+                   f.id, uint8_t(ack != opts.ack_values.end() ? ack->second : 0)),
+               std::format("auto-ACK {}", f.cmd));
+    if(f.cmd == "RCN") {
+        last_rcn = last_rx;
+        rcn_times.push_back(last_rx);
+        while(rcn_times.size() > 64) {
+            rcn_times.pop_front();
+        }
+    } else if(f.cmd == "CTR") {
+        runner->push_task(send_ctn());
+    } else if(f.cmd == "IMR") {
+        got_imr = true;
+        if(mode == Mode::Phone) {
+            runner->push_task(send_default_image());
+        }
+    }
+}
+
+auto Daemon::send_ctn() -> coop::Async<void> {
+    auto ctn = ftavn::Ctn();
+    try {
+        ctn.time =
+            std::format("{:%Y%m%d%H%M%S}",
+                        std::chrono::zoned_time(
+                            opts.tz, std::chrono::floor<std::chrono::seconds>(
+                                         std::chrono::system_clock::now())));
+    } catch(const std::exception& e) {
+        LOG_WARN(logger, "time zone {}: {}", opts.tz, e.what());
+        ctn.time =
+            std::format("{:%Y%m%d%H%M%S}", std::chrono::floor<std::chrono::seconds>(
+                                               std::chrono::system_clock::now()));
+    }
+    const auto r = co_await request("CTN", ftavn::encode_message(ctn));
+    LOG_INFO(logger, "CTR -> CTN {}: {}", ctn.time, result_name(r.kind));
+}
+
+auto Daemon::send_default_image() -> coop::Async<void> {
+    for(const auto& c : clients) {
+        if(c.claims_image) {
+            co_return; // a client draws the screen
+        }
+    }
+    if(opts.image_file.empty()) {
+        LOG_INFO(logger, "IMR: no --image and no client claimed the screen");
+        co_return;
+    }
+    auto in   = std::ifstream(opts.image_file, std::ios::binary);
+    auto data = ftavn::Bytes(std::istreambuf_iterator<char>(in), {});
+    if(data.empty()) {
+        LOG_WARN(logger, "IMR: cannot read {}", opts.image_file);
+        co_return;
+    }
+    const auto r = co_await request_fragmented(
+        "IMG", ftavn::encode_message(ftavn::Img{.data = std::move(data)}),
+        ftavn::Img::header_size, ftavn::max_frame);
+    LOG_INFO(logger, "IMR -> IMG {}: {} ({} fragments)", opts.image_file,
+             result_name(r.kind), r.fragments);
+}
+
+auto Daemon::phone_handshake() -> coop::Async<void> {
+    // proto/hu_start.sh: PDI, PSN(start), CDR; then PSN(resume) if the HU did not
+    // ask for an image
+    phone_started = true;
+    got_imr       = false;
+    auto r        = co_await request("PDI", ftavn::encode_message(ftavn::Pdi()));
+    LOG_INFO(logger, "phone: PDI {}", result_name(r.kind));
+    r = co_await request("PSN", ftavn::encode_message(ftavn::Psn{.state = 0}));
+    LOG_INFO(logger, "phone: PSN(0) {} {}", result_name(r.kind), r.value);
+    r = co_await request("CDR", {});
+    LOG_INFO(logger, "phone: CDR {}", result_name(r.kind));
+    co_await coop::sleep(3s);
+    if(!got_imr && link == LinkState::Up && mode == Mode::Phone) {
+        r = co_await request("PSN", ftavn::encode_message(ftavn::Psn{.state = 2}));
+        LOG_INFO(logger, "phone: no IMR yet, PSN(2) {}", result_name(r.kind));
+    }
+}
+
+auto Daemon::on_link_up() -> coop::Async<void> {
+    sent_subs.clear();
+    last_rcn   = Clock::now();
+    last_resub = Clock::now();
+    co_await coop::sleep(1s); // a CNR sent right after the link-up can go
+                              // unanswered (drive_logger.sh)
+    if(mode == Mode::Phone) {
+        co_await phone_handshake();
+    }
+    co_await apply_subs(true);
+}
+
+namespace {
+constexpr auto sub_types =
+    std::array{"RCN", "VNN", "VSN", "ODN", "CSI"}; // the order they are sent in
+
+auto cnr_type(const std::string_view t) -> int {
+    return t == "RCN" ? 5 : t == "VNN" ? 1
+                        : t == "VSN"   ? 2
+                        : t == "ODN"   ? 4
+                                       : 0;
+}
+} // namespace
+
+// the startup subscriptions plus every client's, the shortest interval per type
+auto Daemon::wanted_subs() const -> std::map<std::string, int> {
+    auto       want = std::map<std::string, int>();
+    const auto add  = [&](const std::string& t, const int ms) {
+        const auto it = want.find(t);
+        if(it == want.end() || ms < it->second) {
+            want[t] = ms;
+        }
+    };
+    for(const auto& s : opts.subscribe) {
+        const auto colon = s.find(':');
+        add(s.substr(0, colon),
+            colon == std::string::npos ? 100 : std::stoi(s.substr(colon + 1)));
+    }
+    for(const auto& c : clients) {
+        for(const auto& [t, ms] : c.subs) {
+            add(t, ms);
+        }
+    }
+    return want;
+}
+
+auto Daemon::apply_subs(const bool force) -> coop::Async<void> {
+    static auto busy = false, again = false;
+    if(busy) {
+        again = true;
+        co_return;
+    }
+    busy = true;
+    do {
+        again           = false;
+        const auto want = wanted_subs();
+        for(const auto t : sub_types) {
+            const auto w  = want.find(t);
+            const auto s  = sent_subs.find(t);
+            const auto on = w != want.end();
+            if(!force && (on ? s != sent_subs.end() && s->second == w->second
+                             : s == sent_subs.end())) {
+                continue; // unchanged
+            }
+            if(!on && s == sent_subs.end()) {
+                continue; // never asked for
+            }
+            auto r = Result();
+            if(std::string_view(t) == "CSI") {
+                const auto c =
+                    on ? ftavn::Csr{.mode       = 2,
+                                    .multiplier = 1,
+                                    .interval   = std::max(1, w->second / 100)}
+                       : ftavn::Csr{.mode = 0, .multiplier = 0, .interval = 0};
+                r = co_await request("CSR", ftavn::encode_message(c));
+            } else {
+                const auto c = ftavn::Cnr{.mode     = on ? 2 : 0,
+                                          .interval = on ? w->second : 0,
+                                          .type     = cnr_type(t)};
+                r            = co_await request("CNR", ftavn::encode_message(c));
+            }
+            LOG_INFO(logger, "subscribe {} {}: {}", t,
+                     on ? std::format("every {} ms", w->second) : "off",
+                     result_name(r.kind));
+            if(on) {
+                sent_subs[t] = w->second;
+            } else {
+                sent_subs.erase(t);
+            }
+        }
+    } while(again && link == LinkState::Up);
+    busy = false;
+}
+
+auto Daemon::subs_changed() -> void {
+    if(link == LinkState::Up) {
+        runner->push_task(apply_subs(false));
+    }
+}
+
+auto Daemon::rcn_hz() const -> double {
+    const auto now = Clock::now();
+    auto       n   = 0;
+    for(const auto t : rcn_times) {
+        n += now - t <= 2s;
+    }
+    return n / 2.0;
+}
+
+namespace {
+auto probe_task(Daemon* const d, bool* const busy, const bool resubscribe)
+    -> coop::Async<void> {
+    // CON: a harmless request the HU always ACKs (spec §3)
+    const auto r = co_await d->request("CON", {});
+    if(d->link == LinkState::Up) {
+        if(r.kind == Result::Kind::Timeout) {
+            d->request_reset("the HU does not answer CON");
+        } else if(resubscribe) {
+            LOG_WARN(logger, "no RCN for 3 s, the HU answers: subscribing again");
+            d->rec_event("RCN stalled: re-subscribing");
+            co_await d->apply_subs(true);
+        }
+    }
+    *busy = false;
+}
+} // namespace
+
+// keeps the link alive: re-subscribes when RCN stops, resets the USB link when
+// the HU is gone
+auto Daemon::watchdog_task() -> coop::Async<void> {
+    auto probing = false;
+    while(true) {
+        co_await coop::sleep(500ms);
+        const auto now = Clock::now();
+        if(opts.no_usb) {
+            continue;
+        }
+        switch(link) {
+        case LinkState::Down:
+            break; // the HU is off or booting; it starts AOA by itself
+        case LinkState::Accessory:
+            if(now - disabled_at > 10s && now - enabled_at > 10s) {
+                request_reset("not configured as an accessory for 10 s");
+            }
+            break;
+        case LinkState::Hello:
+            break; // bulk_session retries the hello
+        case LinkState::Up: {
+            if(probing) {
+                break;
+            }
+            const auto want_rcn = sent_subs.contains("RCN");
+            if(want_rcn && now - last_rcn > 3s && now - last_resub > 5s) {
+                probing    = true;
+                last_resub = now;
+                runner->push_task(probe_task(this, &probing, true));
+            } else if(now - last_rx > 5s) {
+                probing = true;
+                runner->push_task(probe_task(this, &probing, false));
+            }
+        } break;
+        }
+    }
+}

@@ -14,9 +14,16 @@
 ## スマホの UI
 - 目的地の確認の地図プレビュー: 今はダミーの絵。Pi が描いた画像にするか決める（`phone-ui.md`）
 
+## FTAvn デーモン（`ftavn-daemon.md` §9）
+- 実車での確認: vehicle モード（HDMI）で RCN 10 Hz → HUD、HU の電源の入り切りへの追従、full-speed で 10 分以上
+- 実車: 止め方。SIGTERM で HU が固まるか、PSN(停止) を先に送れば固まらないか（それまでは IG OFF の後に止める）
+- 実車: phone モード（PDI/PSN/CDR、IMR が来ないときの PSN(2)、画像）
+- systemd のユニット（`ftavn/ftavnd.service`）を入れるか決める。ログの置き場所（今は /var/lib/ftavn/drives）
+- 未試験メッセージ（音声 SND/SCK/PLY/SER/BEP/SSR/SSN/SEN/ASR、リスト LMN/LTN/LEN/LNN、目的地 SLR、HW1、AKR）を実機で試し、spec §8 に書く
+- `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
+
 ## HUD
-- 実車での確認: `--vehicle-follow` で drive_logger.sh のログを読みながら、ギアの推定・オープニング（エンジン始動）・Select の切り替えを見る
+- 実車での確認: `--vehicle-live`（ftavnd）で、ギアの推定・オープニング（エンジン始動）・Select の切り替えを見る
 - Zero 2W の実機での確認: 60 fps（Pi 5 の画面なしで 1 フレーム約 1.2 ms）
-- FTAvn のセッションを C++ に移す（今は proto/session.py が JSONL に書き、アプリがそれを読む）
 - G の最大値とパワーカーブの点は、アプリを起動している間だけ残る。リセットや保存をするか決める
 - CVT の SPORT ボタンも RCN の bit5 になるかは未確認
