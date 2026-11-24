@@ -124,3 +124,29 @@ python3 app/scripts/orbis-tsv.py $D/orbis-guide.apk $D/orbis.tsv
 | [2] 切り出し | 2 分 40 秒 | 4.0 GB | 95 MB |
 | [3] Valhalla タイル | 1 分 38 秒 | 673 MB | 152 MiB |
 | [4] 地図タイル | 20 秒 | 414 MiB | 73 MiB |
+
+## 日本全域（x86_64、32 GB、SSD）
+
+**このホストでは、リポジトリのディスク（USB の SD アダプタ）の上で生成しないこと。** ランダムリードが不安定で、
+PBF の解凍エラーや Valhalla の `NodeInfo index out of bounds` で落ちる。入力・バイナリを SSD 上の作業ディレクトリ
+（例: `~/build/s660-mapdata`）へ `cp` し、そこで生成して、成果物を `cp` で `app/data/` へ戻す（`cp` の順次読み書きは問題ない）。
+
+```sh
+W=~/build/s660-mapdata
+# 入力は Geofabrik から直接 $W へ（.md5 で確認）。切り出しはしない
+curl -fL -o $W/japan.osm.pbf https://download.geofabrik.de/asia/japan-latest.osm.pbf
+# 地図タイル（海のポリゴンは data/water/japan-water.* を $W/water へコピー）
+maptile --water $W/water/japan-water.shp --index sparse_file_array,$W/nodes.idx \
+    --bbox 122.5607,20.08228,154.4709,45.815403 $W/japan.osm.pbf $W/map/japan.nmap
+# Valhalla: valhalla.json.in を build-tiles.sh と同じ置換で $W/valhalla/valhalla.json にし（concurrency 4）
+valhalla_build_tiles -c $W/valhalla/valhalla.json $W/japan.osm.pbf
+valhalla_build_extract -c $W/valhalla/valhalla.json -v
+```
+
+| 段階 | 時間 | 最大メモリ | 出力 |
+|---|---|---|---|
+| 地図タイル | 3 分 7 秒 | 6.5 GB（ノード位置はファイル） | `japan.nmap` 1.85 GiB（レベル 0 が 1.25 GiB） |
+| Valhalla タイル（4 スレッド） | 13 分 32 秒 | 20.6 GB | `tiles.tar` 3.4 GiB（1503 タイル、中間の `tiles/` は最大 13 GB） |
+
+経路探索（x86_64、tiles.tar を mmap）: 東京→大阪 503 km 0.21 秒、青森→鹿児島 2071 km 0.18 秒、札幌→函館 0.09 秒、
+有料なし 東京→大阪 0.23 秒。ワインディング優先は 300 km までしか階層の切り捨てを止めない（`max_distance_disable_hierarchy_culling`）。

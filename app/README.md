@@ -111,14 +111,13 @@ git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs c
 | 3. 経路探索タイル | `CONCURRENCY=2 sh valhalla/build-tiles.sh data/shikoku.osm.pbf data/valhalla` | 1 分 38 秒 | 673 MB | `data/valhalla/tiles.tar` 152 MiB（+ 同じ内容の `tiles/`） |
 | 4. 地図タイル | `sh scripts/build-maptiles.sh` | 20 秒（初回は海のポリゴン約 900MB のダウンロード） | 414 MiB | `data/map/shikoku.nmap` 73 MiB |
 
-アプリは `--data DIR`（既定 `data`。無ければ実行ファイルの `../data`）から `valhalla/valhalla.json`（+ `tiles.tar`）と `map/shikoku.nmap`（環境変数 `NAV_MAP` で差し替え）を読む。どちらも無ければ、スタブの経路・格子の地図で動く。
+アプリは `--data DIR`（既定 `data`。無ければ実行ファイルの `../data`）から `valhalla/valhalla.json`（+ `tiles.tar`）と `map/japan.nmap`（無ければ `map/*.nmap` の最初の 1 つ。環境変数 `NAV_MAP` で差し替え）を読む。どちらも無ければ、スタブの経路・格子の地図で動く。
 
-### 日本全域に広げるとき（未実行）
-- `sh scripts/extract-region.sh data/src/japan-latest.osm.pbf japan` で `data/japan.osm.pbf`（入力へのリンク）を作り、3・4 をその PBF で実行する。
-- Valhalla のタイル生成はおよそ 20 倍の時間とメモリになる見込み（`CONCURRENCY` を下げる。8GB + swap で足りるかは未確認）。
-- 地図タイルの変換ツールは全地物をメモリに持つ。ノード位置は `INDEX=sparse_file_array,data/map/nodes.idx` でディスクに逃がせるが、地物そのもので数 GB になる見込み。収まらなければ、レベルごとにディスクへ書き出す作りへ変える必要がある。
-- `default-speeds-japan.json` は日本向けなのでそのまま使える。admin DB は作っていない（左側通行は正しく入る。`valhalla/build-tiles.sh` の冒頭を参照）。
-- アプリは `map/shikoku.nmap` が無ければ `map/*.nmap` の最初の 1 つを開く（`NAV_MAP` で指定してもよい）。
+### 日本全域（2026-11-24、x86_64 / 32 GB）
+- 入力: Geofabrik の `japan-latest.osm.pbf`（切り出しなし）。手順と数字は `scripts/README.md` の「日本全域」。
+- Valhalla タイル: 13 分 32 秒、最大 20.6 GB、`tiles.tar` 3.4 GiB。地図タイル: 3 分 7 秒、最大 6.5 GB、`japan.nmap` 1.85 GiB。
+- 四国の経路探索タイルは `data/valhalla-shikoku/` に残してある。
+- **リポジトリのディスク（USB の SD アダプタ）はランダムリードが不安定**で、ここで生成すると PBF の読み込みが壊れる。生成は SSD 上の作業ディレクトリで行い、結果だけを `cp` で戻す。
 
 ## 実行
 

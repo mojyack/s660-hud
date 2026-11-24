@@ -80,7 +80,7 @@ Valhalla のタイルには、エッジごとに `lanecount` / `classification` 
 - `tools/navdata/` に再現可能なビルドを作る: Geofabrik の PBF → Valhalla タイル（tar）→ 独自地図タイル → フォントのサブセット → 配置用イメージ。
 - タグの集計: `lanes` / `toll` / `width` の付与率と、Valhalla の `curvature` の分布を出し、コスト関数の係数設計に使う。
 - 地図更新の手順（**要確認 Q3**: 更新方法。SD カードを差し替えるか、Wi-Fi 経由で同期するか）。
-- β1（2026-11-23）: 四国で実施。日本全域 PBF → osmium で四国を切り出し（2分40秒）→ Valhalla タイル（1分38秒、152MiB）→ 独自地図タイル（20秒、73MiB）。スクリプトは `nav/scripts/`・`nav/valhalla/`。日本全域・フォントのサブセット・配置用イメージは未。
+- β1（2026-11-23）: 四国で実施。日本全域 PBF → osmium で四国を切り出し（2分40秒）→ Valhalla タイル（1分38秒、152MiB）→ 独自地図タイル（20秒、73MiB）。スクリプトは `nav/scripts/`・`nav/valhalla/`。日本全域・フォントのサブセット・配置用イメージは未。→ 2026-11-24: 日本全域を生成（x86_64、Valhalla 13分32秒・20.6GB → 3.4GiB、地図タイル 3分7秒・6.5GB → 1.85GiB。`app/scripts/README.md`）。フォントのサブセット・配置用イメージは未。
 
 ### Phase 2: アプリの骨格（C++）
 - KMS 出力、イベントループ、スレッド構成、設定ファイル。
