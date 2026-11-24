@@ -24,7 +24,7 @@ s660-hud/                 git root
       vehicle/            (to add) FTAvn session + RCN decoding, ported from proto/
       hud/                (to add) vehicle information screen
       music/              (to add) music player
-      util/, macros/      symlinks into submodules/ (cutil, managed by submod)
+      util/, macros/, towl/  symlinks into submodules/ (cutil, towl; managed by submod)
     tools/                maptile (OSM -> .nmap), mapview, routecmp, verify
     valhalla/             valhalla fork: pinned commit, patches, build scripts
     scripts/              map data generation (see scripts/README.md)

@@ -21,6 +21,7 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
+#include "../../util/fd.hpp"
 #include "../log.hpp"
 #include "display.hpp"
 
@@ -43,17 +44,17 @@ auto has_key(const int fd, const int code) -> bool {
 }
 
 struct KmsDisplay : Display {
-    int               fd           = -1;
-    gbm_device*       gbm          = nullptr;
-    gbm_surface*      surface      = nullptr;
-    uint32_t          connector_id = 0;
-    uint32_t          crtc_id      = 0;
-    drmModeModeInfo   mode         = {};
-    drmModeCrtc*      saved_crtc   = nullptr; // restored on exit
-    gbm_bo*           shown        = nullptr; // on screen
-    gbm_bo*           pending      = nullptr; // flip queued
-    std::vector<int>  keyboards;
-    coop::SingleEvent never;
+    int                         fd           = -1;
+    gbm_device*                 gbm          = nullptr;
+    gbm_surface*                surface      = nullptr;
+    uint32_t                    connector_id = 0;
+    uint32_t                    crtc_id      = 0;
+    drmModeModeInfo             mode         = {};
+    drmModeCrtc*                saved_crtc   = nullptr; // restored on exit
+    gbm_bo*                     shown        = nullptr; // on screen
+    gbm_bo*                     pending      = nullptr; // flip queued
+    std::vector<FileDescriptor> keyboards;
+    coop::SingleEvent           never;
 
     auto fb_for(gbm_bo* const bo) -> uint32_t {
         if(const auto h = static_cast<FbHolder*>(gbm_bo_get_user_data(bo))) {
@@ -142,8 +143,8 @@ struct KmsDisplay : Display {
     auto event_task() -> coop::Async<void> override {
         auto& runner = *(co_await coop::reveal_runner());
         runner.push_dependent_task(flip_task());
-        for(const auto kfd : keyboards) {
-            runner.push_dependent_task(keyboard_task(kfd));
+        for(const auto& kfd : keyboards) {
+            runner.push_dependent_task(keyboard_task(kfd.as_handle()));
         }
         co_await never; // the children do the work; cancelled with them
     }
@@ -165,9 +166,6 @@ struct KmsDisplay : Display {
         }
         if(gbm != nullptr) {
             gbm_device_destroy(gbm);
-        }
-        for(const auto kfd : keyboards) {
-            close(kfd);
         }
         if(fd >= 0) {
             close(fd);
@@ -274,11 +272,9 @@ auto open_kms_display() -> std::unique_ptr<Display> {
 
     for(const auto& e : std::filesystem::directory_iterator("/dev/input")) {
         if(e.path().filename().string().starts_with("event")) {
-            const auto kfd = open(e.path().c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-            if(kfd >= 0 && has_key(kfd, KEY_Q) && has_key(kfd, KEY_ESC)) {
-                d->keyboards.push_back(kfd);
-            } else if(kfd >= 0) {
-                close(kfd);
+            auto kfd = FileDescriptor(open(e.path().c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+            if(has_key(kfd.as_handle(), KEY_Q) && has_key(kfd.as_handle(), KEY_ESC)) {
+                d->keyboards.push_back(std::move(kfd));
             }
         }
     }

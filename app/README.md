@@ -20,7 +20,7 @@ HONDA S660 の HU（センターディスプレイ）に HDMI で映すための
 app/
   README.md            このファイル
   meson.build          アプリ（s660-hud）。C++23、既定 buildtype=debugoptimized
-  submodules.txt       submod で取り込む依存（cutil, cutil-macros）
+  submodules.txt       submod で取り込む依存（cutil, cutil-macros, towl）
   src/                 アプリのソース
     main.cpp, args.hpp       入口・起動オプション
     app.*                    出力・メインループ・シミュレーション時刻、共通キー（F P S Q）、スクリプト、録画、統計
@@ -39,7 +39,7 @@ app/
       route-tracker.*          スナップ、残り距離、経路外判定、案内イベント
       presets.hpp              デモルート 4 本
       clock.hpp, geo.hpp, map-renderer.hpp, nav-types.hpp, position-source.hpp
-    util/, macros/           submod（cutil）へのリンク
+    util/, macros/, towl/    submod（cutil, towl）へのリンク
   tools/
     maptile/             OSM → .nmap の変換ツール（libosmium + GDAL、独立した meson プロジェクト）
     mapview/             .nmap を 1 枚の PNG に描く確認ツール（--bench で描画時間）
@@ -68,7 +68,7 @@ doas pacman -S --needed meson ninja cmake boost protobuf lz4 curl sqlite libspat
 ### 2. submod（cutil など）
 ```sh
 cd nav
-~/build/submod/submod clone        # submodules.txt -> submodules/（src/util, src/macros はそこへのリンク）
+~/build/submod/submod clone        # submodules.txt -> submodules/（src/util, src/macros, src/towl はそこへのリンク）
 ```
 
 ### 3. Valhalla（フォーク）

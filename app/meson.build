@@ -17,8 +17,6 @@ deps = [
     dependency('glesv2'),
     dependency('gbm'),
     dependency('libdrm'),
-    dependency('wayland-client'),
-    dependency('wayland-egl'),
     dependency('coop', version: ['>=1.3.1', '<1.4.0']),
 ]
 
@@ -58,15 +56,9 @@ deps += [
 # symlinks (managed by the submod tool); quoted includes resolve relative to each
 # source file's directory, so no include_directories is needed (as in swaybarpp).
 
-# xdg-shell client glue for the wayland window
-wayland_scanner = find_program(dependency('wayland-scanner', native: true).get_variable('wayland_scanner'))
-xdg_shell_xml   = dependency('wayland-protocols').get_variable('pkgdatadir') / 'stable/xdg-shell/xdg-shell.xml'
-xdg_shell       = [
-    custom_target('xdg-shell-header', input: xdg_shell_xml, output: 'xdg-shell-client-protocol.h',
-                  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('xdg-shell-code', input: xdg_shell_xml, output: 'xdg-shell-protocol.c',
-                  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
-]
+# towl (wayland window): sources built here, headers via the src/towl symlink
+subdir('submodules/towl/src') # towl_files, towl_deps
+deps += towl_deps
 
 executable(
     's660-hud',
@@ -86,7 +78,7 @@ executable(
         'src/nav/route-tracker.cpp',
         'src/nav/valhalla-router.cpp',
         'src/nav/map/renderer.cpp',
-    ) + xdg_shell,
+    ) + towl_files,
     dependencies: deps,
     install: true,
 )
