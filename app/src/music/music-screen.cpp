@@ -254,7 +254,7 @@ auto MusicScreen::draw_art(const int s, const float x, const float sc, const flo
     } else { // no cover.jpg (design open: docs/todo.md)
         batch.round_rect(ax, ay, sz, sz, 6 * sc, with_a(mix(colors::panel_fg, colors::bg1, dim), a));
         batch.flush(*r);
-        text->draw(FontSize::xl, "♪", ax + sz / 2, ay + sz / 2 - text->fonts[size_t(FontSize::xl)].height / 2.f, Align::center, with_a(mix(colors::sub, colors::bg1, dim), a));
+        text->draw_centered(FontSize::xl, "♪", ax + sz / 2, ay + sz / 2, with_a(mix(colors::sub, colors::bg1, dim), a));
     }
 }
 
@@ -342,7 +342,7 @@ auto MusicScreen::draw_pills() -> void {
 auto MusicScreen::draw_empty(const float a) -> void {
     r->vgrad(0, 0, canvas_w, canvas_h, with_a(colors::bg0, a), with_a(colors::bg1, a));
     const auto cx = canvas_w / 2.f;
-    text->draw(FontSize::xl, "♪", cx, 56, Align::center, with_a(colors::off, a));
+    text->draw_centered(FontSize::xl, "♪", cx, 56 + text->fonts[size_t(FontSize::xl)].height / 2.f, with_a(colors::off, a));
     for(const auto& [c, size, y, col] : {std::tuple{&empty_t, FontSize::md, 140.f, colors::txt}, {&empty_h, FontSize::xs, 172.f, colors::sub}}) {
         const auto top = y - text->fonts[size_t(size)].ascent;
         if(c->out() > 0.003f) {

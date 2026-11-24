@@ -210,3 +210,14 @@ auto TextCache::draw(const FontSize size, const std::string_view s, const float 
     }
     renderer->geometry(v.data(), int(v.size()), idx.data(), int(idx.size()), atlas);
 }
+
+auto TextCache::draw_centered(const FontSize size, const std::string_view s, const float cx, const float cy, const Color c) -> void {
+    auto       i = size_t(0);
+    const auto g = glyph(size, next_cp(s, i));
+    if(g == nullptr) {
+        return;
+    }
+    const auto x = std::round(cx - g->w / 2.f) - g->left;
+    const auto y = std::round(cy - g->h / 2.f) + g->top - fonts[size_t(size)].ascent;
+    draw(size, s.substr(0, i), x, y, Align::left, c);
+}

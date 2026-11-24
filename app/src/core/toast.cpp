@@ -25,7 +25,7 @@ auto draw_icon(GeomBatch& b, const Renderer& r, TextCache& text, const Toast& t,
         b.line({cx - 1.2f * k, cy + 4 * k}, {cx + 5 * k, cy - 3.5f * k}, 2.6f * k, ink);
         b.flush(r);
     } else {
-        text.draw(FontSize::md, "♪", cx, text_top(text, FontSize::md, cy), Align::center, ink);
+        text.draw_centered(FontSize::md, "♪", cx, cy, ink);
     }
 }
 } // namespace
