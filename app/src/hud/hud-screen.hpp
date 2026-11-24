@@ -1,0 +1,93 @@
+#pragma once
+#include <array>
+#include <optional>
+
+#include "../core/render/renderer.hpp"
+#include "../core/render/text.hpp"
+#include "../vehicle/rcn.hpp"
+#include "gear-estimator.hpp"
+
+// The HUD (vehicle information) screen, docs/hud.md. Select OFF: boost ring,
+// gear, pedal gauges, temperatures / voltage / fuel economy. Select ON: G
+// circle, gear, power chart, pedal trace, temperatures / voltage. An rpm LED
+// strip on top of both. Mock and motion: var/hud-mock/ (gen5.py, anim/hudanim.py).
+struct HudScreen {
+    // one RCN sample, in the units the screen draws
+    struct Sample {
+        double               t      = 0; // sim time it arrived
+        float                acc    = 0; // %
+        float                brk    = 0; // % of the full-scale brake pressure
+        float                rpm    = 0;
+        float                speed  = 0;  // km/h
+        float                speedm = 0;  // km/h, meter (decimal)
+        float                boost  = 0;  // gauge kPa
+        float                water  = 0;  // °C
+        float                intake = 0;  // °C
+        float                batt   = 0;  // V
+        float                fuel   = -1; // km/L, < 0: fuel cut / stopped (204.6)
+        float                gx     = 0;  // G, + = pushed right (left turn)
+        float                gy     = 0;  // G, + = accelerating (the dot goes down)
+        float                tq     = 0;  // Nm
+        bool                 sel    = false;
+        GearEstimator::State gst    = GearEstimator::State::stopped;
+        int                  gear   = 0;
+    };
+
+    Renderer*  r    = nullptr;
+    TextCache* text = nullptr;
+
+    // samples (ring): interpolation with one sample of delay, the 10 s pedal trace
+    static constexpr auto      hist_n = 128;
+    std::array<Sample, hist_n> hist;
+    int                        hist_count = 0, hist_head = 0; // head: next write
+    GearEstimator              est;
+    bool                       select_flip = false; // key V: invert Select (testing without the car)
+    Sample                     v;                   // the interpolated sample drawn this frame
+    double                     now = 0;
+
+    // display state (advanced by real frame time)
+    std::array<float, 40> led     = {};
+    std::array<float, 18> seg_brk = {}, seg_acc = {};
+    float                 pos = 1, pos_from = 1, pos_to = 1, pos_t = 1; // gear drum position and its roll
+    float                 dim = 1, nb = 1, dash = 1, fuel_dash = 1;
+    float                 fuel_last = 20;
+    std::array<float, 4>  maxg      = {}; // left, right, up (braking), down (accelerating)
+    struct TrailPt {
+        float  x, y;
+        double t; // real time
+    };
+    static constexpr auto        trail_n = 128;
+    std::array<TrailPt, trail_n> trail;
+    int                          trail_count = 0, trail_head = 0;
+    double                       real_now = 0;
+    // power chart: the latest full-load torque per 25 rpm bin, 1000..8000 rpm
+    static constexpr auto  bin_rpm = 25;
+    std::array<float, 280> bins;
+    // modes: 's' = Select ON layout
+    bool      sport        = false;
+    bool      trans_on     = false; // a Select switch is running
+    bool      trans_from   = false; // the mode it switches from
+    double    trans_t      = 0;
+    double    open_t       = -1; // opening: seconds since it started (< 0: none)
+    bool      shown_once   = false;
+    bool      engine_start = false; // rpm went from 0 to running
+    float     prev_rpm     = 0;
+    GLuint    glow         = 0; // LED halo sprite (GL_ALPHA)
+    GeomBatch batch;
+
+    auto init(Renderer& r, TextCache& text) -> void;
+    auto deinit() -> void;
+    auto push(const Rcn& rcn, double t) -> void;
+    // every frame; `shown`: the HUD is on the HU (animations / opening only then)
+    auto update(double real_dt, double sim_now, bool shown) -> void;
+    auto render() -> void;
+    // replay the opening (engine start / first shown); key O
+    auto start_opening() -> void {
+        open_t   = 0;
+        trans_on = false;
+    }
+
+  private:
+    auto sample_at(double t) const -> Sample;
+    auto target_sport() const -> bool;
+};

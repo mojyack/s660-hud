@@ -15,14 +15,18 @@
 // refilled from the glyphs still in use (each draw() is its own draw call, so
 // earlier strings of the frame are unaffected).
 enum class FontSize {
-    xs,  // 13px  - minor labels (>= the 12px floor of §2-8)
-    sm,  // 15px
-    md,  // 20px
-    lg,  // 28px bold - names / distances in the enlarged panel
-    xl,  // 36px bold - countdown distance in the enlarged panel
-    mdb, // 20px bold - the music screen's track number
-    xsb, // 12px bold - letters in map icons (取 / 検 / N)
-    smb, // 16px bold - 3-digit speed-limit signs
+    xs,        // 13px  - minor labels (>= the 12px floor of §2-8)
+    sm,        // 15px
+    md,        // 20px
+    lg,        // 28px bold - names / distances in the enlarged panel
+    xl,        // 36px bold - countdown distance in the enlarged panel
+    mdb,       // 20px bold - the music screen's track number
+    xsb,       // 12px bold - letters in map icons (取 / 検 / N)
+    smb,       // 16px bold - 3-digit speed-limit signs
+    hud_gear,  // 104px bold - the HUD's gear (drawn scaled for the drum / Select ON)
+    hud_boost, // 56px bold - the HUD's boost value
+    hud_g,     // 22px bold - the HUD's G value
+    hud_kw,    // 15px bold - the HUD's power chart header
     count,
 };
 
@@ -71,6 +75,11 @@ struct TextCache {
     auto ink_rows(FontSize size, std::string_view s) -> std::pair<int, int>;
     // draw `s`; x is the anchor per `align`, y is the top of the text box
     auto draw(FontSize size, std::string_view s, float x, float y, Align align, Color c) -> void;
+    // draw `s` scaled by `scale`; x is the anchor per `align`, base_y the baseline
+    auto draw_scaled(FontSize size, std::string_view s, float x, float base_y, float scale, Align align, Color c) -> void;
+    auto ascent(const FontSize size) const -> int {
+        return fonts[size_t(size)].ascent;
+    }
     // draw `s` with its ink box (not the advance / line box) centred on (cx, cy)
     // (numerals in a round sign)
     auto draw_ink_centered(FontSize size, std::string_view s, float cx, float cy, Color c) -> void;

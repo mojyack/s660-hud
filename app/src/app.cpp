@@ -9,8 +9,8 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <random>
 #include <fstream>
+#include <random>
 #include <sstream>
 
 #include <coop/io.hpp>
@@ -89,6 +89,10 @@ auto key_name(const uint32_t code) -> std::string {
         return "U";
     case KEY_R:
         return "R";
+    case KEY_V:
+        return "V";
+    case KEY_O:
+        return "O";
     case KEY_ESC:
         return "Esc";
     default:
@@ -164,8 +168,14 @@ auto App::init(const Options& o) -> bool {
     }
     nav.toasts = &toasts;
     music.init(player, *renderer, text);
+    hud.init(*renderer, text);
+    if(!opts.vehicle_log.empty()) {
+        vehicle.open_replay(opts.vehicle_log, opts.vehicle_from);
+    } else if(!opts.vehicle_follow.empty()) {
+        vehicle.open_follow(opts.vehicle_follow);
+    }
     if(!opts.music_dir.empty()) {
-        library_scan = std::async(std::launch::async, scan_library, opts.music_dir);
+        library_scan    = std::async(std::launch::async, scan_library, opts.music_dir);
         music.empty_msg = "曲を読み込んでいます…";
     } else {
         music.empty_msg  = "音楽のフォルダがありません";
@@ -235,11 +245,11 @@ auto App::hu_screen() const -> const char* {
     return r == "guiding" || r == "searching" ? "nav" : "hud";
 }
 
-// the HUD screen is not written yet
+// a screen that is not written yet
 auto App::render_placeholder(const char* const name) -> void {
     (void)name;
     renderer->clear(colors::bg1);
-    text.draw(FontSize::lg, "HUD", canvas_w / 2.f, canvas_h / 2.f - 34, Align::center, colors::txt);
+    text.draw(FontSize::lg, name, canvas_w / 2.f, canvas_h / 2.f - 34, Align::center, colors::txt);
     text.draw(FontSize::sm, "（未実装）", canvas_w / 2.f, canvas_h / 2.f + 6, Align::center, colors::off);
 }
 
@@ -307,9 +317,23 @@ auto App::handle_key(const std::string& key) -> void {
     } else if(key == "Q" || key == "Esc") {
         running = false;
         LOG_INFO(logger, "key {}: quit", key);
-    } else if(!music_key(key) && !nav.handle_key(key)) {
+    } else if(!music_key(key) && !hud_key(key) && !nav.handle_key(key)) {
         LOG_WARN(logger, "unknown key '{}'", key);
     }
+}
+
+// HUD keys: stand-ins for the car (testing without it)
+auto App::hud_key(const std::string& key) -> bool {
+    if(key == "V") {
+        hud.select_flip = !hud.select_flip;
+        LOG_INFO(logger, "key V: Select inverted={}", hud.select_flip);
+    } else if(key == "O") {
+        hud.start_opening();
+        LOG_INFO(logger, "key O: HUD opening");
+    } else {
+        return false;
+    }
+    return true;
 }
 
 // music keys: stand-ins for the phone's music controls (docs/todo.md)
@@ -326,7 +350,8 @@ auto App::music_key(const std::string& key) -> bool {
     } else if(key == "G") {
         player.set_range(R((int(player.range) + 1) % 3));
     } else if(key == "U") { // off -> album -> ... -> the range -> off
-        player.set_shuffle(!player.shuffle ? std::optional(R::album) : *player.shuffle >= player.range ? std::nullopt : std::optional(R(int(*player.shuffle) + 1)));
+        player.set_shuffle(!player.shuffle ? std::optional(R::album) : *player.shuffle >= player.range ? std::nullopt
+                                                                                                       : std::optional(R(int(*player.shuffle) + 1)));
     } else if(key == "R") {
         player.repeat = Player::Repeat((int(player.repeat) + 1) % 3);
     } else {
@@ -402,9 +427,9 @@ auto App::sync_stream() -> void {
         stream.set_gain(gain);
     }
     stream.set_paused(player.paused);
-    const auto  f  = player.follower();
-    const auto  ft = f ? player.queue[size_t(*f)] : -1;
-    const auto  fg = ft >= 0 ? player.gain(library.tracks[size_t(ft)]) : 0.f;
+    const auto f  = player.follower();
+    const auto ft = f ? player.queue[size_t(*f)] : -1;
+    const auto fg = ft >= 0 ? player.gain(library.tracks[size_t(ft)]) : 0.f;
     if(ft != follow_track || fg != follow_gain) {
         follow_track = ft;
         follow_gain  = fg;
@@ -414,8 +439,8 @@ auto App::sync_stream() -> void {
 }
 
 namespace {
-constexpr auto range_names   = std::array{"album", "artist", "all"};
-constexpr auto repeat_names  = std::array{"none", "one", "all"};
+constexpr auto range_names  = std::array{"album", "artist", "all"};
+constexpr auto repeat_names = std::array{"none", "one", "all"};
 } // namespace
 
 auto App::music_settings() const -> nlohmann::json {
@@ -500,6 +525,7 @@ auto App::frame(const double real_dt) -> void {
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     nav.update(real_dt);
     update_music(real_dt);
+    vehicle.poll(clock.sim_time, [this](const Rcn& r, const double t) { hud.push(r, t); });
     renderer->begin_frame(display->width, display->height, stretch);
     if(const auto* const want = hu_screen(); shown_screen.empty()) {
         shown_screen = want;
@@ -510,10 +536,13 @@ auto App::frame(const double real_dt) -> void {
     } else {
         screen_dip.step(false, real_dt);
     }
+    hud.update(real_dt, clock.sim_time, shown_screen == "hud" && screen_dip.t == 0);
     if(shown_screen == "nav") {
         nav.render();
     } else if(shown_screen == "music") {
         music.render();
+    } else if(shown_screen == "hud") {
+        hud.render();
     } else {
         render_placeholder(shown_screen.c_str());
     }
@@ -688,6 +717,7 @@ auto App::main_loop() -> coop::Async<void> {
 auto App::deinit() -> void {
     if(renderer != nullptr) {
         music.deinit();
+        hud.deinit();
     }
     sound.deinit();
     text.deinit();

@@ -52,6 +52,11 @@ struct Options {
 
     bool stats = false; // --stats: log per-second frame-time statistics
 
+    // vehicle data (RCN from proto/session.py's JSONL logs)
+    std::string vehicle_log;      // --vehicle-log FILE: replay a session log on the sim clock
+    double      vehicle_from = 0; // --vehicle-from SEC: ... starting this far into it
+    std::string vehicle_follow;   // --vehicle-follow DIR: tail the newest drive-*.jsonl live
+
     // phone web UI / API
     int         http_port = 8660; // --http-port N (0 = off)
     std::string www_dir;          // --www DIR (default: ui/phone of the repo, found from the executable)
@@ -143,6 +148,10 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
     // phone
     parser.kwarg(&opts.http_port, {"--http-port"}, "N", "web UI / API port, 0 = off ", def);
     parser.kwarg(&opts.www_dir, {"--www"}, "DIR", "web UI files (default: <repo>/ui/phone)", opt);
+    // vehicle
+    parser.kwarg(&opts.vehicle_log, {"--vehicle-log"}, "FILE", "replay RCN from a session log (JSONL of proto/session.py)", opt);
+    parser.kwarg(&opts.vehicle_from, {"--vehicle-from"}, "SEC", "start the replay this far into the log ", def);
+    parser.kwarg(&opts.vehicle_follow, {"--vehicle-follow"}, "DIR", "live RCN: tail the newest drive-*.jsonl in DIR (drive_logger.sh)", opt);
     // misc
     parser.kwflag(&opts.stats, {"--stats"}, "log per-second frame-time statistics");
 
@@ -153,6 +162,7 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
                              "  D deviate (reroute)  S screenshot              Q/Esc quit\n"
                              "  M music screen on/off  N/B next/previous track  K play/pause\n"
                              "  G range  U shuffle  R repeat (the phone has the same controls)\n"
+                             "  V invert the Select switch (HUD)  O replay the HUD opening\n"
                              "\n"
                              "output: a window inside a wayland session, else the DRM output directly (KMS);\n"
                              "  NAV_DISPLAY=kms|wayland|headless overrides, e.g. NAV_DISPLAY=kms {} --hu",

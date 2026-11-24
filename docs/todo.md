@@ -15,4 +15,8 @@
 - 目的地の確認の地図プレビュー: 今はダミーの絵。Pi が描いた画像にするか決める（`phone-ui.md`）
 
 ## HUD
-- HUD の画面: 今は名前だけの仮の画面（`app.cpp` `render_placeholder`）
+- 実車での確認: `--vehicle-follow` で drive_logger.sh のログを読みながら、ギアの推定・オープニング（エンジン始動）・Select の切り替えを見る
+- Zero 2W の実機での確認: 60 fps（Pi 5 の画面なしで 1 フレーム約 1.2 ms）
+- FTAvn のセッションを C++ に移す（今は proto/session.py が JSONL に書き、アプリがそれを読む）
+- G の最大値とパワーカーブの点は、アプリを起動している間だけ残る。リセットや保存をするか決める
+- CVT の SPORT ボタンも RCN の bit5 になるかは未確認

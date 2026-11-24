@@ -15,12 +15,14 @@
 #include "core/render/renderer.hpp"
 #include "core/render/text.hpp"
 #include "core/sound.hpp"
-#include "nav/clock.hpp"
+#include "hud/hud-screen.hpp"
 #include "music/music-screen.hpp"
 #include "music/stream.hpp"
+#include "nav/clock.hpp"
 #include "nav/nav-screen.hpp"
 #include "phone/phone-api.hpp"
 #include "util/fd.hpp"
+#include "vehicle/session-log.hpp"
 
 // The application: owns the output (display, renderer, text, sound), the
 // simulation clock, and the screens, and runs the main loop in either
@@ -45,17 +47,19 @@ struct App {
     std::future<Library>      library_scan; // --music, on a worker thread
     Player                    player;
     MusicScreen               music;
+    HudScreen                 hud;
+    SessionLog                vehicle;               // RCN source (--vehicle-log / --vehicle-follow)
     const Track*              toast_track = nullptr; // the track last announced
     // audio (only with a device; else the player runs on its timer)
-    MusicStream    stream;
-    int            tokens = 0, cur_token = -1, follow_token = -1;
-    int            sent_serial = -1, follow_track = -2;
-    float          sent_gain = -1, follow_gain = -1;
-    nlohmann::json music_restore; // from settings.json, applied once the library is read
-    PhoneApi                  phone;
-    coop::TaskHandle          http_events;
-    coop::TaskHandle          persist_events;
-    std::string               hu_mode = "auto"; // HU screen from the phone: auto / hud / nav / music
+    MusicStream      stream;
+    int              tokens = 0, cur_token = -1, follow_token = -1;
+    int              sent_serial = -1, follow_track = -2;
+    float            sent_gain = -1, follow_gain = -1;
+    nlohmann::json   music_restore; // from settings.json, applied once the library is read
+    PhoneApi         phone;
+    coop::TaskHandle http_events;
+    coop::TaskHandle persist_events;
+    std::string      hu_mode = "auto"; // HU screen from the phone: auto / hud / nav / music
     // HU screen switch: the shown screen dips to dark, the new one comes up
     // out of it (one screen drawn per frame, plus one dark quad while it runs)
     std::string shown_screen;
@@ -91,6 +95,7 @@ struct App {
     // the screen on the HU: auto = nav while a route is searched / guided, else the HUD
     auto hu_screen() const -> const char*;
     auto render_placeholder(const char* name) -> void;
+    auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;
     auto main_loop() -> coop::Async<void>;
     auto frame(double real_dt) -> void;

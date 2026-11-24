@@ -25,7 +25,7 @@ single native C++ app (one process, multiple threads) built from nav; HUD and mu
 s660-hud/                 git root
   AGENTS.md
   docs/                   specs and plans: protocol-spec.md (HU/FTAvn protocol), nav-roadmap.md,
-                          nav-beta1-report.md, nav-decisions.md, phone-ui.md, music-hu.md;
+                          nav-beta1-report.md, nav-decisions.md, phone-ui.md, music-hu.md, hud.md;
                           todo.md: the project-wide TODO list (add open items there)
   app/                    the app (meson, C++23). executable: app/build/s660-hud. details: app/README.md
     src/
@@ -33,8 +33,8 @@ s660-hud/                 git root
       core/               shared by all screens: display/ (kms, wayland, headless; non-blocking frame
                           pacing via coop), render/ (GLES2, FreeType text), sound, colors, log
       nav/                car navigation: routing (valhalla), tracking, map tiles, nav UI
-      vehicle/            (to add) FTAvn session + RCN decoding, ported from proto/
-      hud/                (to add) vehicle information screen
+      vehicle/            RCN decoding, session-log reader (the FTAvn session itself: still proto/session.py)
+      hud/                vehicle information screen (docs/hud.md)
       music/              music player: library (ogg tags, covers), player, HU music screen
       util/, macros/, towl/  symlinks into submodules/ (cutil, towl; managed by submod)
     tools/                maptile (OSM -> .nmap), mapview, routecmp, verify

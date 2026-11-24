@@ -37,7 +37,7 @@ auto TextCache::init(const Renderer& r, const char* const regular, const char* c
         const char* path;
         int         px;
     };
-    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}, {bold, 20}, {bold, 12}, {bold, 16}};
+    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}, {bold, 20}, {bold, 12}, {bold, 16}, {bold, 104}, {bold, 56}, {bold, 22}, {bold, 15}};
     for(auto i = size_t(0); i < fonts.size(); i += 1) {
         auto& f = fonts[i];
         ensure(FT_New_Face(ft, specs[i].path, 0, &f.face) == 0, "font {}", specs[i].path);
@@ -209,6 +209,40 @@ auto TextCache::draw(const FontSize size, const std::string_view s, const float 
         pen += g.advance;
     }
     renderer->geometry(v.data(), int(v.size()), idx.data(), int(idx.size()), atlas);
+}
+
+auto TextCache::draw_scaled(const FontSize size, const std::string_view s, const float x, const float base_y, const float scale, const Align align, const Color c) -> void {
+    if(scale == 1) {
+        draw(size, s, x, base_y - float(fonts[size_t(size)].ascent), align, c);
+        return;
+    }
+    const auto w   = width(size, s) * scale;
+    const auto dx  = align == Align::center ? w / 2.f : align == Align::right ? w
+                                                                              : 0.f;
+    const auto fc  = c.fcolor();
+    auto       pen = x - dx;
+    Vertex     v[4 * 8];
+    int        idx[6 * 8];
+    auto       nv = 0, ni = 0;
+    for(auto i = size_t(0); i < s.size();) {
+        const auto& g = *glyph(size, next_cp(s, i));
+        if(g.w > 0 && nv < 4 * 8) {
+            const auto x0 = pen + g.left * scale;
+            const auto y0 = base_y - g.top * scale;
+            const auto x1 = x0 + g.w * scale;
+            const auto y1 = y0 + g.h * scale;
+            v[nv]         = {{x0, y0}, fc, {g.u0, g.v0}};
+            v[nv + 1]     = {{x1, y0}, fc, {g.u1, g.v0}};
+            v[nv + 2]     = {{x1, y1}, fc, {g.u1, g.v1}};
+            v[nv + 3]     = {{x0, y1}, fc, {g.u0, g.v1}};
+            for(const auto k : {0, 1, 2, 0, 2, 3}) {
+                idx[ni++] = nv + k;
+            }
+            nv += 4;
+        }
+        pen += g.advance * scale;
+    }
+    renderer->geometry(v, nv, idx, ni, atlas);
 }
 
 auto TextCache::draw_ink_centered(const FontSize size, const std::string_view s, const float cx, const float cy, const Color c) -> void {
