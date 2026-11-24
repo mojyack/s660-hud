@@ -51,6 +51,10 @@ struct MusicScreen {
     Crossfade<int>         range;
     Crossfade<std::string> next; // "次  <title>"
     const Track*           next_t = nullptr;
+    // no track to show (set by the app): loading / no library / empty
+    std::string            empty_msg, empty_hint;
+    Crossfade<std::string> empty_t, empty_h;
+    Anim                   ready = {0, 0.3f}; // the empty screen fades into the player once a track is there
     GeomBatch              batch;
 
     auto init(const Player& p, Renderer& r, TextCache& text) -> void;
@@ -66,4 +70,6 @@ struct MusicScreen {
     auto draw_art(int s, float x, float sc, float a, float dim) -> void;
     auto draw_texts(const View& v, float a, float dy) -> void;
     auto draw_pills() -> void;
+    auto draw_empty(float a) -> void;
+    auto render_player() -> void;
 };

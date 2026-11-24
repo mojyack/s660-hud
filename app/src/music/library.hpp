@@ -12,12 +12,15 @@ struct Track {
     std::string artist;
     double      duration = 0; // s
     int         album    = 0; // index into Library::albums
+    int         no       = 0; // track number in the album (1-based)
+    float       rg_track = 1, rg_album = 1; // ReplayGain as linear gain, limited by the peak (1: no tags)
 };
 
 struct Album {
     std::string dir;
     std::string name;
     std::string artist; // ALBUMARTIST, else the first track's ARTIST (groups the "artist" range)
+    int         year = 0; // DATE tag, else the directory name's leading year; 0 = unknown
     int         first = 0, count = 0; // its tracks: Library::tracks[first, first + count), in track order
 };
 

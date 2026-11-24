@@ -27,9 +27,9 @@ app/
     core/                    HUD・音楽と共有する部品
       display/                 出力: KMS（GBM + EGL、ページフリップ）、Wayland（xdg-shell、frame コールバック）、画面なし（EGL surfaceless）
       render/                  GLES2 の描画（太線・三角形・GeomBatch）、TextCache（FreeType + グリフアトラス）
-      sound.*                  SE の合成と再生
+      sound.*                  音声の出力: 専用スレッドで音楽と SE を混ぜて ALSA へ（SE の間は音楽を下げる）
       colors.hpp, log.hpp
-    music/                   音楽: library.*（ogg のタグとジャケットの読み込み）、player.hpp（仮のプレーヤー）、music-screen.*（HU の音楽画面、docs/music-hu.md）
+    music/                   音楽: library.*（ogg のタグ・リプレイゲイン・ジャケットの読み込み）、player.hpp（再生範囲・シャッフル・リピート）、stream.*（デコード・リサンプル・ギャップレス）、music-screen.*（HU の音楽画面、docs/music-hu.md）
     nav/                     ナビ固有
       nav-screen.*             ナビ画面: 経路探索（Valhalla を専用スレッドで）、走行・案内・SE、地図と拡大パネルの描画、キー H 1 2 3 D
       nav-ui.*                 情報帯、拡大パネル、矢印アイコン、路線番号の盾、通知
@@ -62,7 +62,7 @@ app/
 ### 1. 依存パッケージ（Arch Linux ARM）
 ```sh
 doas pacman -S --needed meson ninja cmake boost protobuf lz4 curl sqlite libspatialite geos luajit \
-    gdal rapidjson libosmium protozero alsa-lib libvorbis libjpeg-turbo libpng freetype2 mesa libdrm wayland wayland-protocols noto-fonts-cjk ffmpeg python time clang
+    gdal rapidjson libosmium protozero alsa-lib libvorbis speexdsp libjpeg-turbo libpng freetype2 mesa libdrm wayland wayland-protocols noto-fonts-cjk ffmpeg python time clang
 ```
 `osmium-tool` は pacman に無いので `scripts/build-osmium.sh` でソースからビルドする（データ生成にだけ使う）。
 
@@ -160,7 +160,8 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 
 **sway の中で起動する**: `./build/s660-hud --preset city`（全画面なら `--hu` か `--fullscreen`、または sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
 
-**オーディオ（HDMI 音声）**: SE は ALSA のデバイス（`NAV_ALSA_DEVICE`、既定 `default`）に出す。書き込みはブロックせず、デバイスの poll fd を coop で待つ。HU は HDMI 音声を鳴らすことを確認済み。
+**オーディオ（HDMI 音声）**: 音楽と SE を 1 本のステレオ 44.1 kHz のストリームにして ALSA のデバイス（`NAV_ALSA_DEVICE`、既定 `default`）に出す。専用の音声スレッドが書く（ブロックする書き込み。バッファ約 100 ms）。何も鳴らないときも無音を流し続ける。HU は HDMI 音声を鳴らすことを確認済み。
+画面なしで音を確かめるときは `NAV_DISPLAY=headless`（`--headless` は付けない）: 実時間で動き、音も出る。
 - 起動時のログ `sound: audio device opened (48000 Hz)` / `sound: no audio device (...), continuing silent` で状態が分かる。デバイスが無くても落ちない。
 - HDMI をつないでいない今のこのホストは `/proc/asound/cards` が空（`--sound-test` は「no audio device」で終了）。HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認し、`./build/s660-hud --sound-test` で 5 種類の音を鳴らす。
 - 既定のデバイスが HDMI にならないときは `NAV_ALSA_DEVICE` で指定する（例: `aplay -L` に出る `hdmi:CARD=vc4hdmi0` など）か、`~/.asoundrc` の `defaults.pcm.card` を vc4hdmi のカード番号にする。音を出さずに試すなら `NAV_ALSA_DEVICE=null`。

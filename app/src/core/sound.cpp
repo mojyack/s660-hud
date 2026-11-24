@@ -5,11 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <numbers>
+#include <algorithm>
 
-#include <coop/io.hpp>
-#include <coop/promise.hpp>
-#include <coop/single-event.hpp>
-#include <coop/timer.hpp>
 
 #include "log.hpp"
 
@@ -94,13 +91,13 @@ auto Sound::init(const bool open_device) -> void {
     }
     const auto* const env  = std::getenv("NAV_ALSA_DEVICE");
     const auto* const name = env != nullptr && env[0] != '\0' ? env : "default";
-    if(const auto err = snd_pcm_open(&device, name, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK); err < 0) {
+    if(const auto err = snd_pcm_open(&device, name, SND_PCM_STREAM_PLAYBACK, 0); err < 0) {
         LOG_WARN(logger, "sound: no audio device ({}: {}), continuing silent", name, snd_strerror(err));
         device = nullptr;
         return;
     }
-    // 100 ms buffer; resampling / format conversion by alsa-lib's plug if needed
-    if(const auto err = snd_pcm_set_params(device, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED, 1, rate, 1, 100'000); err < 0) {
+    // ~100 ms buffer (the effects' latency); format conversion by alsa-lib's plug if needed
+    if(const auto err = snd_pcm_set_params(device, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED, 2, rate, 1, 100'000); err < 0) {
         LOG_WARN(logger, "sound: {}: {}, continuing silent", name, snd_strerror(err));
         snd_pcm_close(device);
         device = nullptr;
@@ -109,64 +106,86 @@ auto Sound::init(const bool open_device) -> void {
     LOG_INFO(logger, "sound: audio device opened ({}, {} Hz)", name, rate);
 }
 
+auto Sound::start() -> void {
+    if(device != nullptr) {
+        running = true;
+        thread  = std::thread([this] { loop(); });
+    }
+}
+
 auto Sound::play(const Se kind, const double sim_time) -> void {
     LOG_INFO(logger, "SE {} t={:.2f}", se_name(kind), sim_time);
     if(device == nullptr) {
         return;
     }
-    for(const auto s : pcm[size_t(kind)]) {
-        queue.push_back(int16_t(std::clamp(s, -1.0f, 1.0f) * 32767.0f));
+    const auto& p = pcm[size_t(kind)];
+    auto        l = std::lock_guard(lock);
+    se.erase(se.begin(), se.begin() + ptrdiff_t(se_pos)); // overlapping effects add up
+    se_pos = 0;
+    if(se.size() < p.size()) {
+        se.resize(p.size(), 0.f);
     }
-    queued.notify();
+    for(auto i = size_t(0); i < p.size(); i += 1) {
+        se[i] += p[i];
+    }
 }
 
-auto Sound::task() -> coop::Async<void> {
-    if(device == nullptr) {
-        co_return;
-    }
-    auto pfd = pollfd();
-    if(snd_pcm_poll_descriptors(device, &pfd, 1) != 1) {
-        LOG_WARN(logger, "sound: cannot get the device's poll fd, continuing silent");
-        co_return;
-    }
-    while(true) {
-        if(queue_pos == queue.size()) {
-            queue.clear();
-            queue_pos = 0;
-            co_await queued;
-            continue;
+auto Sound::loop() -> void {
+    constexpr auto duck_to   = 0.35f;            // music level under an effect
+    constexpr auto duck_step = 1.f / (rate / 20); // 50 ms ramps
+    auto           buf       = std::vector<float>(period * 2);
+    auto           out       = std::vector<int16_t>(period * 2);
+    auto           written   = uint64_t(0);
+    auto           duck      = 1.f;
+    while(running) {
+        std::ranges::fill(buf, 0.f);
+        if(music) {
+            music(buf.data(), period, written);
         }
-        const auto n = snd_pcm_writei(device, queue.data() + queue_pos, queue.size() - queue_pos);
-        if(n == -EAGAIN) {
-            // full: wait until the device has room
-            co_await coop::wait_for_file(pfd.fd, pfd.events & POLLIN, pfd.events & POLLOUT);
-            continue;
-        }
-        if(n < 0) {
-            // underrun after the last effect ended (or suspend): restart
-            if(snd_pcm_recover(device, int(n), 1) < 0) {
-                LOG_WARN(logger, "sound: write failed: {}, dropping queued audio", snd_strerror(int(n)));
-                queue_pos = queue.size();
+        {
+            auto l = std::lock_guard(lock);
+            for(auto i = 0; i < period; i += 1) {
+                const auto active = se_pos < se.size();
+                duck              = active ? std::max(duck_to, duck - duck_step) : std::min(1.f, duck + duck_step);
+                const auto e      = active ? se[se_pos++] : 0.f;
+                for(auto c = 0; c < 2; c += 1) {
+                    const auto v           = buf[size_t(i) * 2 + c] * duck + e;
+                    out[size_t(i) * 2 + c] = int16_t(std::clamp(v, -1.f, 1.f) * 32767.f);
+                }
             }
-            continue;
         }
-        queue_pos += size_t(n);
-        if(snd_pcm_state(device) == SND_PCM_STATE_PREPARED) {
-            snd_pcm_start(device); // a short effect may never fill the buffer up to the start threshold
+        for(auto done = 0; done < period;) {
+            const auto n = snd_pcm_writei(device, out.data() + done * 2, period - done);
+            if(n < 0) {
+                // underrun (or suspend): restart, else give up on this period
+                if(snd_pcm_recover(device, int(n), 1) < 0) {
+                    LOG_WARN(logger, "sound: write failed: {}", snd_strerror(int(n)));
+                    break;
+                }
+                continue;
+            }
+            done += int(n);
         }
+        written += period;
+        auto delay = snd_pcm_sframes_t(0);
+        if(snd_pcm_delay(device, &delay) < 0) {
+            delay = 0;
+        }
+        heard = written - std::min(written, uint64_t(std::max<snd_pcm_sframes_t>(0, delay)));
     }
 }
 
-auto Sound::test() -> coop::Async<void> {
+auto Sound::test() -> void {
     if(device == nullptr) {
         LOG_WARN(logger, "sound-test: no audio device");
-        co_return;
+        return;
     }
+    start();
     for(auto i = 0; i < int(Se::count); i += 1) {
         play(Se(i), 0.0);
-        co_await coop::sleep(std::chrono::milliseconds(900));
+        std::this_thread::sleep_for(std::chrono::milliseconds(900));
     }
-    co_await coop::sleep(std::chrono::milliseconds(300));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
 }
 
 auto Sound::dump_wav(const std::string& dir) -> bool {
@@ -205,6 +224,10 @@ auto Sound::dump_wav(const std::string& dir) -> bool {
 }
 
 auto Sound::deinit() -> void {
+    if(thread.joinable()) {
+        running = false;
+        thread.join();
+    }
     if(device != nullptr) {
         snd_pcm_close(device);
         device = nullptr;

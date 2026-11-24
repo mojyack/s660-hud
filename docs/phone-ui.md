@@ -114,14 +114,15 @@
 ## 実装（2026-11-24）
 - Web UI: `ui/phone/`（`index.html` `app.css` `app.js`）。モックの HTML・CSS をそのまま使い、`app.js` の状態と操作を API につないだ。モックは `ui/phone/mock/` に見本として残す
   - 状態は `GET /state` を 1 秒ごとに読む。失敗したら接続切れの表示。操作の後はすぐ読み直す（操作の前に出た読み取りの結果は捨てる）
-  - 未実装: 地図プレビューと HU のサムネイル（「未実装」と書いたダミー）、音楽（モックのデータを表示し、操作の部品は無効）
+  - 未実装: 地図プレビューと HU のサムネイル（「未実装」と書いたダミー）
+  - 音楽: ライブラリは `GET /music/library` を 1 回読む。ジャケットは `/music/cover/<id>`（cover.jpg そのまま）、無いアルバムはモックと同じ名前の色のグラデーション + 頭文字。音量はスライダーを離したときに送る。曲が無い（読み込み中・ライブラリなし）間は操作の部品を無効にする
   - 登録地点の並べ替えは、編集モードのハンドルをドラッグする
 - アプリ: `app/src/phone/`。HTTP サーバーは coop の上で動く自前の小さいもの（メインループのスレッドで、状態を直接読み書きする。1 接続 1 リクエスト）。`--http-port`（既定 8660、0 で無効）、`--www`（既定 `<repo>/ui/phone`）
 - 保存（一時ファイルに書いて fsync・rename）:
   - 登録地点: `<--data>/places.json`
   - 探索条件・向き・縮尺・HU の画面・目的地: `<--data>/settings.json`。1 秒ごとに変化を見て、変わったときだけ書く（スマホ・キー・到着後の案内の終了のどれでも）。終了時にも書く。目的地は起動時に探索し直す
   - シナリオを起動オプションで指定した実行（`--preset` `--to` `--cond` `--script` `--record` `--shot` `--overview`）は settings.json を読まず、書かない（検証の再現性のため）。HTTP を無効（`--http-port 0`）にすると保存しない
-- HU の画面: 「HUD」「音楽」は、名前と「（未実装）」だけの仮の画面。自動は、探索中・案内中 → ナビ、それ以外 → HUD。到着の 10 秒後に案内を終える（自動なら HUD に戻る）
+- HU の画面: 「HUD」は、名前と「（未実装）」だけの仮の画面。自動は、探索中・案内中 → ナビ、それ以外 → HUD。到着の 10 秒後に案内を終える（自動なら HUD に戻る）
 - 縮尺: 1 段 2 倍（`NavScreen::zoom_step_factor`）
 
 ### API
@@ -135,6 +136,13 @@
 | `DELETE /route` / `POST /route/reroute` | 案内中止 / 再探索 |
 | `PUT /settings {toll, winding, wide, orient, zoom, hu}` | 一部だけでよい。探索条件は次の探索から |
 | `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | 登録地点 |
+| `GET /state` の `music` | `loaded`、`tracks`（曲数）、`playing`、`range`（album / artist / all）、`shuffle`（off / album / artist / all）、`repeat`（none / one / all）、`volume`（0〜100）、`track`（id, title, artist, album（id）, album_name, album_artist, no, len, pos）、`next`（「次」の曲名） |
+| `GET /music/library` | `artists`: [{name, albums: [{id, name, year, cover（URL か null）, tracks: [{id, title, len}]}]}]。歌手はアルバムの歌手（ALBUMARTIST） |
+| `GET /music/cover/{album id}` | cover.jpg（`Cache-Control: max-age=86400`。URL にディレクトリのハッシュを付けるので、入れ替えても古い絵は出ない） |
+| `POST /music/play {track}` | その曲から再生（キューは今の再生範囲で作り直す） |
+| `POST /music/toggle` / `next` / `prev` / `stop` | 再生/一時停止、次、前、停止（曲の頭で一時停止） |
+| `PUT /music {range, shuffle, repeat, volume}` | 一部だけでよい。シャッフルは再生範囲より広くならない |
+| | `/music*` はライブラリを読み終えて曲があるまで 503 |
 
 ### Wi-Fi のアクセスポイント
 `sh app/scripts/ap.sh start|stop`（hostapd + dnsmasq、root が要る）。設定は `<data>/ap.conf`（初回にランダムなパスワードで作る。git に入れない）: SSID `HU`、WPA2、2.4GHz ch 6、`192.168.66.1/24`。

@@ -17,6 +17,7 @@
 #include "core/sound.hpp"
 #include "nav/clock.hpp"
 #include "music/music-screen.hpp"
+#include "music/stream.hpp"
 #include "nav/nav-screen.hpp"
 #include "phone/phone-api.hpp"
 #include "util/fd.hpp"
@@ -34,7 +35,6 @@ struct App {
     FileDescriptor            signal_fd;       // SIGINT / SIGTERM (blocked in main)
     coop::TaskHandle          display_events;
     coop::TaskHandle          signal_events;
-    coop::TaskHandle          sound_events;
     std::unique_ptr<Renderer> renderer;
     TextCache                 text;
     Sound                     sound;
@@ -45,7 +45,13 @@ struct App {
     std::future<Library>      library_scan; // --music, on a worker thread
     Player                    player;
     MusicScreen               music;
-    int                       toast_serial = 0; // the player serial last announced
+    const Track*              toast_track = nullptr; // the track last announced
+    // audio (only with a device; else the player runs on its timer)
+    MusicStream    stream;
+    int            tokens = 0, cur_token = -1, follow_token = -1;
+    int            sent_serial = -1, follow_track = -2;
+    float          sent_gain = -1, follow_gain = -1;
+    nlohmann::json music_restore; // from settings.json, applied once the library is read
     PhoneApi                  phone;
     coop::TaskHandle          http_events;
     coop::TaskHandle          persist_events;
@@ -91,6 +97,10 @@ struct App {
     auto handle_key(const std::string& key) -> void;
     auto music_key(const std::string& key) -> bool;
     auto update_music(double real_dt) -> void;
+    auto sync_stream() -> void;
+    // the player's state for settings.json, and back
+    auto music_settings() const -> nlohmann::json;
+    auto restore_music(const nlohmann::json& j) -> void;
     auto load_script(const std::string& path) -> void;
     auto dispatch_script(double sim_time) -> void;
     auto screenshot(const std::string& dir) -> void;

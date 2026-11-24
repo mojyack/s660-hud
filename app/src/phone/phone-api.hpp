@@ -43,6 +43,10 @@ struct PhoneApi {
     auto handle(const HttpRequest& req) -> HttpResponse;
     auto state() const -> nlohmann::json;
     auto static_file(const std::string& path) const -> HttpResponse;
+    // the music player's part of /state, and the /music* requests (nullopt: not one)
+    auto music_state() const -> nlohmann::json;
+    auto music_library() const -> nlohmann::json;
+    auto handle_music(const HttpRequest& req, const nlohmann::json& body) -> std::optional<HttpResponse>;
     auto load_places() -> void;
     auto save_places() const -> bool;
     // search conditions, orientation, zoom step, HU screen and the destination

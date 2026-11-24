@@ -37,16 +37,9 @@ auto main(const int argc, char** const argv) -> int {
         return ok ? 0 : 1;
     }
     if(opts->sound_test) {
-        auto s      = Sound();
-        auto runner = coop::Runner();
-        auto feeder = coop::TaskHandle();
+        auto s = Sound();
         s.init(true);
-        runner.push_task(s.task(), &feeder);
-        runner.push_task([](Sound& s, coop::TaskHandle& feeder) -> coop::Async<void> {
-            co_await s.test();
-            (co_await coop::reveal_runner())->cancel_task(feeder);
-        }(s, feeder));
-        runner.run();
+        s.test();
         s.deinit();
         return 0;
     }

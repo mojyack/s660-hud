@@ -18,6 +18,7 @@ struct HttpResponse {
     int         status = 200;
     std::string type   = "application/json";
     std::string body;
+    std::string cache = "no-store"; // Cache-Control
 };
 
 // Minimal HTTP/1.1 server on the main coop loop (no thread, so the handler

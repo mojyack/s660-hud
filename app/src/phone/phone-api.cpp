@@ -147,6 +147,7 @@ auto PhoneApi::settings() const -> json {
         {"zoom", nav.zoom_step},
         {"hu", app->hu_mode},
         {"dest", nullptr},
+        {"music", app->music_settings()},
     };
     if(nav.have_dest) {
         j["dest"] = {{"lat", nav.dest.lat}, {"lon", nav.dest.lon}, {"name", nav.dest_name}, {"addr", dest_addr}};
@@ -166,6 +167,9 @@ auto PhoneApi::load_settings() -> void {
         return;
     }
     handle({"PUT", "/settings", "", j.dump()});
+    if(j.contains("music") && j["music"].is_object()) {
+        app->music_restore = j["music"];
+    }
     if(j.contains("dest") && j["dest"].is_object()) {
         handle({"POST", "/dest", "", j["dest"].dump()});
     }
@@ -234,7 +238,120 @@ auto PhoneApi::state() const -> json {
         pl.push_back({{"id", p.id}, {"name", p.name}, {"addr", p.addr}, {"lat", p.ll.lat}, {"lon", p.ll.lon}, {"dist_m", geo::distance_m(here, p.ll)}});
     }
     j["places"] = pl;
+    j["music"]  = music_state();
     return j;
+}
+
+auto PhoneApi::music_state() const -> json {
+    const auto& p   = app->player;
+    const auto& lib = app->library;
+    const auto* t   = p.track();
+    auto        j   = app->music_settings();
+    if(!j.is_object()) {
+        j = json::object(); // nothing saved, library not read yet
+    }
+    j.erase("path");
+    j.erase("pos");
+    j.erase("paused");
+    j["loaded"]  = !app->library_scan.valid() && !app->opts.music_dir.empty();
+    j["tracks"]  = lib.tracks.size();
+    j["playing"] = t != nullptr && !p.paused;
+    j["track"]   = nullptr;
+    if(t != nullptr) {
+        const auto& al = lib.albums[size_t(t->album)];
+        j["track"]     = {
+            {"id", t - lib.tracks.data()},
+            {"title", t->title},
+            {"artist", t->artist.empty() ? al.artist : t->artist},
+            {"album", t->album},
+            {"album_name", al.name},
+            {"album_artist", al.artist},
+            {"no", t->no},
+            {"len", t->duration},
+            {"pos", p.pos},
+        };
+        const auto* const n = p.next_track();
+        j["next"]           = n != nullptr ? json(n->title) : json(nullptr);
+    }
+    return j;
+}
+
+// artists (album artist, in library order) -> albums -> tracks; ids index Library::albums / tracks
+auto PhoneApi::music_library() const -> json {
+    const auto& lib     = app->library;
+    auto        artists = json::array();
+    for(auto a = size_t(0); a < lib.albums.size(); a += 1) {
+        const auto& al = lib.albums[a];
+        auto        it = std::ranges::find_if(artists, [&](const json& e) { return e["name"] == al.artist; });
+        if(it == artists.end()) {
+            artists.push_back({{"name", al.artist}, {"albums", json::array()}});
+            it = artists.end() - 1;
+        }
+        auto tracks = json::array();
+        for(auto i = al.first; i < al.first + al.count; i += 1) {
+            tracks.push_back({{"id", i}, {"title", lib.tracks[size_t(i)].title}, {"len", lib.tracks[size_t(i)].duration}});
+        }
+        const auto has_cover = std::filesystem::exists(al.dir + "/cover.jpg");
+        (*it)["albums"].push_back({
+            {"id", a},
+            {"name", al.name},
+            {"year", al.year},
+            {"cover", has_cover ? json(std::format("/music/cover/{}?h={:x}", a, std::hash<std::string>()(al.dir))) : json(nullptr)},
+            {"tracks", tracks},
+        });
+    }
+    return {{"artists", artists}};
+}
+
+auto PhoneApi::handle_music(const HttpRequest& req, const json& body) -> std::optional<HttpResponse> {
+    const auto& m = req.method;
+    const auto& p = req.path;
+    if(p != "/music" && !p.starts_with("/music/")) {
+        return std::nullopt;
+    }
+    auto& player = app->player;
+    if(app->library_scan.valid() || player.track() == nullptr) {
+        return err(503, "music library not ready");
+    }
+    if(m == "GET" && p == "/music/library") {
+        return ok(music_library());
+    }
+    if(m == "GET" && p.starts_with("/music/cover/")) {
+        const auto id = from_chars<int>(std::string_view(p).substr(13)).value_or(-1);
+        if(id < 0 || id >= int(app->library.albums.size())) {
+            return err(404, "no such album");
+        }
+        auto in = std::ifstream(app->library.albums[size_t(id)].dir + "/cover.jpg", std::ios::binary);
+        if(!in) {
+            return err(404, "no cover");
+        }
+        auto ss = std::ostringstream();
+        ss << in.rdbuf();
+        return HttpResponse{200, "image/jpeg", ss.str(), "max-age=86400"}; // the URL changes with the album's directory
+    }
+    if(m == "POST" && p == "/music/play") {
+        const auto t = body.contains("track") && body["track"].is_number_integer() ? body["track"].get<int>() : -1;
+        if(t < 0 || t >= int(app->library.tracks.size())) {
+            return err(400, "track required");
+        }
+        player.play_track(t);
+    } else if(m == "POST" && p == "/music/toggle") {
+        player.paused = !player.paused;
+    } else if(m == "POST" && p == "/music/next") {
+        player.next();
+    } else if(m == "POST" && p == "/music/prev") {
+        player.prev();
+    } else if(m == "POST" && p == "/music/stop") {
+        player.stop();
+    } else if(m == "PUT" && p == "/music") {
+        // any subset of {range, shuffle, repeat, volume}
+        auto j = body;
+        j.erase("path");
+        app->restore_music(j);
+    } else {
+        return err(404, "not found");
+    }
+    return ok(music_state());
 }
 
 auto PhoneApi::static_file(const std::string& path) const -> HttpResponse {
@@ -268,6 +385,9 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
 
     if(m == "GET" && p == "/state") {
         return ok(state());
+    }
+    if(auto r = handle_music(req, body)) {
+        return *r;
     }
     if(m == "POST" && p == "/share/address") {
         // step 1 of the shortcut: the address in the URL's text, which the

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <random>
 #include <fstream>
 #include <sstream>
 
@@ -145,6 +146,11 @@ auto App::init(const Options& o) -> bool {
         return false;
     }
     sound.init(!opts.headless);
+    sound.music = [this](float* const out, const int frames, const uint64_t at) { stream.fill(out, frames, at); };
+    sound.start();
+    if(!opts.headless) {
+        player.rng.seed(std::random_device()()); // headless keeps the fixed seed (reproducible)
+    }
 
     if(opts.speed != 1) {
         LOG_INFO(logger, "initial speed x{}", clock.set_speed(opts.speed));
@@ -160,10 +166,13 @@ auto App::init(const Options& o) -> bool {
     music.init(player, *renderer, text);
     if(!opts.music_dir.empty()) {
         library_scan = std::async(std::launch::async, scan_library, opts.music_dir);
-        if(opts.headless) {
-            update_music(0); // reproducible runs: playing from the first frame
-        }
+        music.empty_msg = "曲を読み込んでいます…";
+    } else {
+        music.empty_msg  = "音楽のフォルダがありません";
+        music.empty_hint = "起動オプション --music で指定してください";
     }
+    music.empty_t.reset(music.empty_msg); // the first message is there at once
+    music.empty_h.reset(music.empty_hint);
     if(!opts.script.empty()) {
         load_script(opts.script);
     }
@@ -176,6 +185,10 @@ auto App::init(const Options& o) -> bool {
         if(!phone.init(*this, uint16_t(opts.http_port), www, opts.data_dir, !scenario)) {
             LOG_WARN(logger, "phone: http server not started, continuing without the web ui");
         }
+    }
+
+    if(opts.headless && library_scan.valid()) {
+        update_music(0); // reproducible runs: playing from the first frame
     }
 
     LOG_INFO(logger, "init done: display={} {}x{}, canvas {}x{} ({})", display_kind, display->width, display->height,
@@ -329,16 +342,128 @@ auto App::update_music(const double real_dt) -> void {
     if(library_scan.valid() && (opts.headless || library_scan.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
         library = library_scan.get();
         player.start(library);
-        toast_serial = player.serial; // the first track is not news
+        if(library.tracks.empty()) {
+            music.empty_msg  = "曲がありません";
+            music.empty_hint = text.fit(FontSize::xs, ".ogg がありません: " + opts.music_dir, 440);
+        }
+        if(!music_restore.is_null()) {
+            restore_music(music_restore);
+        }
+        toast_track = player.track(); // the first track is not news
     }
-    player.update(real_dt);
+    if(sound.device == nullptr) {
+        player.update(real_dt);
+    } else {
+        sync_stream();
+    }
     music.update(real_dt);
-    if(const auto* const t = player.track(); t != nullptr && player.serial != toast_serial) {
-        toast_serial = player.serial;
-        if(shown_screen != "music") {
+    if(const auto* const t = player.track(); t != toast_track) {
+        toast_track = t;
+        if(t != nullptr && shown_screen != "music") {
             const auto& al = library.albums[size_t(t->album)];
             toasts.show(Toast{.title = t->title, .sub = (t->artist.empty() ? al.artist : t->artist) + " — " + al.name, .icon = Toast::Icon::note, .accent = colors::cyan});
         }
+    }
+}
+
+// the player <-> the audio: the stream plays what the player says, the player
+// takes the heard position, gapless track changes and track ends from it
+auto App::sync_stream() -> void {
+    if(player.track() == nullptr) {
+        return;
+    }
+    const auto index = [&](const Track& t) { return int(&t - library.tracks.data()); };
+    const auto h     = stream.heard(sound.heard);
+    if(player.serial != sent_serial) {
+        // a jump (phone / keys) not sent yet: what is heard belongs to the old track
+    } else if(h.token >= 0 && h.token == follow_token) {
+        player.advance();
+        cur_token    = std::exchange(follow_token, -1);
+        follow_track = -2;
+        // the follower changed after the stream had started it: jump to the right one
+        sent_serial = h.track == index(*player.track()) ? player.serial : -1;
+    } else if(h.token >= 0 && h.token == cur_token) {
+        if(h.ended) {
+            player.finish();
+        } else {
+            player.pos = std::min(h.pos, player.track()->duration);
+        }
+    }
+    const auto& t    = *player.track();
+    const auto  gain = player.gain(t);
+    if(player.serial != sent_serial) {
+        sent_serial  = player.serial;
+        cur_token    = ++tokens;
+        sent_gain    = gain;
+        follow_track = -2;
+        stream.play({cur_token, index(t), t.path, player.pos, gain});
+    } else if(gain != sent_gain) {
+        sent_gain = gain;
+        stream.set_gain(gain);
+    }
+    stream.set_paused(player.paused);
+    const auto  f  = player.follower();
+    const auto  ft = f ? player.queue[size_t(*f)] : -1;
+    const auto  fg = ft >= 0 ? player.gain(library.tracks[size_t(ft)]) : 0.f;
+    if(ft != follow_track || fg != follow_gain) {
+        follow_track = ft;
+        follow_gain  = fg;
+        follow_token = ++tokens;
+        stream.follow({follow_token, ft, ft >= 0 ? library.tracks[size_t(ft)].path : "", 0, fg});
+    }
+}
+
+namespace {
+constexpr auto range_names   = std::array{"album", "artist", "all"};
+constexpr auto repeat_names  = std::array{"none", "one", "all"};
+} // namespace
+
+auto App::music_settings() const -> nlohmann::json {
+    if(library_scan.valid()) {
+        return music_restore; // not read yet: keep what was saved
+    }
+    const auto* const t = player.track();
+    return {
+        {"path", t != nullptr ? t->path : ""},
+        {"pos", int(player.pos) / 10 * 10}, // ponytail: 10 s steps, so a playing track rewrites settings.json every 10 s, not every second
+        {"paused", player.paused},
+        {"range", range_names[size_t(player.range)]},
+        {"shuffle", player.shuffle ? range_names[size_t(*player.shuffle)] : "off"},
+        {"repeat", repeat_names[size_t(player.repeat)]},
+        {"volume", player.volume},
+    };
+}
+
+// {range, shuffle, repeat, volume} (PUT /music) and, from settings.json, {path, pos, paused}
+auto App::restore_music(const nlohmann::json& j) -> void {
+    const auto pick = [&](const char* const key, const auto& names) -> int {
+        if(!j.contains(key) || !j[key].is_string()) {
+            return -1;
+        }
+        const auto it = std::ranges::find(names, j[key].get<std::string>());
+        return it == names.end() ? -1 : int(it - names.begin());
+    };
+    if(j.contains("path") && j["path"].is_string()) {
+        const auto it = std::ranges::find(library.tracks, j["path"].get<std::string>(), &Track::path);
+        if(it != library.tracks.end()) {
+            player.play_track(int(it - library.tracks.begin()));
+            player.pos    = j.value("pos", 0.0);
+            player.paused = j.value("paused", false);
+        }
+    }
+    if(const auto r = pick("range", range_names); r >= 0) {
+        player.set_range(Player::Range(r));
+    }
+    if(const auto s = pick("shuffle", range_names); s >= 0) {
+        player.set_shuffle(Player::Range(s));
+    } else if(j.value("shuffle", "") == "off") {
+        player.set_shuffle(std::nullopt);
+    }
+    if(const auto r = pick("repeat", repeat_names); r >= 0) {
+        player.repeat = Player::Repeat(r);
+    }
+    if(j.contains("volume") && j["volume"].is_number()) {
+        player.volume = std::clamp(j["volume"].get<int>(), 0, 100);
     }
 }
 
@@ -449,7 +574,6 @@ auto App::run() -> int {
     auto runner = coop::Runner();
     runner.push_task(display->event_task(), &display_events);
     runner.push_task(signal_task(), &signal_events);
-    runner.push_task(sound.task(), &sound_events);
     runner.push_task(nav.router_task());
     if(phone.http.listen_fd.as_handle() >= 0) {
         runner.push_task(phone.http.task(), &http_events);
@@ -542,14 +666,18 @@ auto App::main_loop() -> coop::Async<void> {
             if(opts.max_sim_time > 0 && clock.sched_time >= opts.max_sim_time) {
                 running = false;
             }
-            co_await display->presented;
+            if(display_kind == "headless") {
+                // NAV_DISPLAY=headless without --headless: real time without a screen (e.g. to check the audio)
+                co_await coop::sleep(std::chrono::milliseconds(16));
+            } else {
+                co_await display->presented;
+            }
         }
     }
     nav.stop();
     auto& runner = *(co_await coop::reveal_runner());
     runner.cancel_task(display_events);
     runner.cancel_task(signal_events);
-    runner.cancel_task(sound_events);
     if(phone.http.listen_fd.as_handle() >= 0) {
         runner.cancel_task(http_events);
     }

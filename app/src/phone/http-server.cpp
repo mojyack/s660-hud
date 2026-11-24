@@ -147,8 +147,8 @@ auto HttpServer::serve(FileDescriptor fd) -> coop::Async<void> {
     res      = handler(req);
 
 respond:
-    auto out = std::format("HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-                           res.status, status_text(res.status), res.type, res.body.size());
+    auto out = std::format("HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n\r\n",
+                           res.status, status_text(res.status), res.type, res.body.size(), res.cache);
     out += res.body;
     for(auto sent = size_t(0); sent < out.size();) {
         const auto n = write(h, out.data() + sent, out.size() - sent);

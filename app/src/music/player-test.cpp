@@ -47,5 +47,23 @@ auto main() -> int {
         p.update(10.5);
     }
     assert(p.qi == 2 && p.paused && p.next_track() == nullptr);
+    // gapless follower: matches what finish() does
+    assert(!p.follower());
+    p.repeat = Player::Repeat::all;
+    assert(p.follower() == 0);
+    p.advance();
+    assert(p.qi == 0 && !p.paused && p.follower() == 1);
+    p.repeat = Player::Repeat::one;
+    assert(p.follower() == 0);
+    p.repeat = Player::Repeat::all;
+    p.set_shuffle(R::album);
+    p.qi = 2;
+    assert(!p.follower()); // a shuffled lap's end: the next order is not made yet
+    // stop / play_track
+    p.stop();
+    assert(p.paused && p.pos == 0);
+    p.set_shuffle(std::nullopt);
+    p.play_track(5);
+    assert(p.track() == &lib.tracks[5] && p.queue.size() == 2 && !p.paused);
     return 0;
 }

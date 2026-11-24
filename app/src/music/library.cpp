@@ -22,6 +22,7 @@ namespace music_scan {
 struct Scanned {
     Track       track;
     std::string album, album_artist;
+    int         year = 0;
     int         no = 0; // track number (tag, else the file name's leading number), 0 = unknown
 };
 
@@ -31,6 +32,17 @@ using music_scan::Scanned;
 static auto tag(vorbis_comment* const vc, const char* const key) -> std::string {
     const auto* const v = vorbis_comment_query(vc, key, 0); // keys are case-insensitive
     return v != nullptr ? v : "";
+}
+
+// "-7.89 dB" + peak "0.98" -> linear gain that never clips the peak
+static auto replay_gain(vorbis_comment* const vc, const char* const gain_key, const char* const peak_key) -> float {
+    const auto g = tag(vc, gain_key);
+    if(g.empty()) {
+        return 1;
+    }
+    const auto peak = std::atof(tag(vc, peak_key).c_str());
+    const auto lin  = std::pow(10.f, float(std::atof(g.c_str())) / 20);
+    return peak > 0 ? std::min(lin, float(1 / peak)) : lin;
 }
 
 static auto read_track(const std::filesystem::path& path) -> std::optional<Scanned> {
@@ -51,7 +63,13 @@ static auto read_track(const std::filesystem::path& path) -> std::optional<Scann
     if(no.empty()) {
         no = tag(vc, "TRACK");
     }
-    s.no = std::atoi((no.empty() ? path.filename().string() : no).c_str());
+    s.no             = std::atoi((no.empty() ? path.filename().string() : no).c_str());
+    s.year           = std::atoi(tag(vc, "DATE").c_str());
+    s.track.rg_track = replay_gain(vc, "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK");
+    s.track.rg_album = replay_gain(vc, "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_PEAK");
+    if(s.track.rg_album == 1) {
+        s.track.rg_album = s.track.rg_track;
+    }
     ov_clear(&vf);
     if(s.track.title.empty()) {
         s.track.title = path.stem().string();
@@ -165,10 +183,12 @@ auto scan_library(const std::string& root) -> Library {
         al.dir    = dir;
         al.name   = !ts[0].album.empty() ? ts[0].album : fs::path(dir).filename().string();
         al.artist = !ts[0].album_artist.empty() ? ts[0].album_artist : ts[0].track.artist;
+        al.year   = ts[0].year != 0 ? ts[0].year : std::atoi(fs::path(dir).filename().c_str());
         al.first  = int(lib.tracks.size());
         al.count  = int(ts.size());
         for(auto& s : ts) {
             s.track.album = int(lib.albums.size() - 1);
+            s.track.no    = int(&s - ts.data()) + 1;
             lib.tracks.push_back(std::move(s.track));
         }
     }

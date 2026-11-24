@@ -1,6 +1,7 @@
 #include "music-screen.hpp"
 
 #include <chrono>
+#include <tuple>
 #include <cmath>
 #include <format>
 
@@ -208,6 +209,9 @@ auto MusicScreen::update(const double dt) -> void {
     }
     chg.step(true, dt);
     bgk.step(true, dt);
+    ready.step(cur.t != nullptr, dt);
+    empty_t.update(empty_msg, empty_msg != empty_t.cur, dt);
+    empty_h.update(empty_hint, empty_hint != empty_h.cur, dt);
     if(cur.serial == player->serial) {
         cur.pos = player->pos;
     }
@@ -334,12 +338,32 @@ auto MusicScreen::draw_pills() -> void {
     r->clip(nullptr);
 }
 
+// loading / no library / no tracks: a note and why, over the gradient
+auto MusicScreen::draw_empty(const float a) -> void {
+    r->vgrad(0, 0, canvas_w, canvas_h, with_a(colors::bg0, a), with_a(colors::bg1, a));
+    const auto cx = canvas_w / 2.f;
+    text->draw(FontSize::xl, "♪", cx, 56, Align::center, with_a(colors::off, a));
+    for(const auto& [c, size, y, col] : {std::tuple{&empty_t, FontSize::md, 140.f, colors::txt}, {&empty_h, FontSize::xs, 172.f, colors::sub}}) {
+        const auto top = y - text->fonts[size_t(size)].ascent;
+        if(c->out() > 0.003f) {
+            text->draw(size, c->prev, cx, top, Align::center, with_a(col, a * c->out()));
+        }
+        text->draw(size, c->cur, cx, top, Align::center, with_a(col, a * c->in()));
+    }
+}
+
 auto MusicScreen::render() -> void {
-    if(cur.t == nullptr) { // no library / still loading / empty (design open: docs/todo.md)
-        r->vgrad(0, 0, canvas_w, canvas_h, colors::bg0, colors::bg1);
-        text->draw(FontSize::sm, player->lib == nullptr ? "音楽ライブラリがありません" : "曲がありません", canvas_w / 2.f, canvas_h / 2.f - 10, Align::center, colors::sub);
+    if(cur.t == nullptr) {
+        draw_empty(1);
         return;
     }
+    render_player();
+    if(const auto k = ready.value(); k < 1) {
+        draw_empty(1 - k); // only while the first track fades in
+    }
+}
+
+auto MusicScreen::render_player() -> void {
     const auto ke       = chg.value();
     const auto changing = chg.t < 1;
 

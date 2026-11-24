@@ -1,7 +1,7 @@
 // Phone UI. Built from the mock (ui/phone/mock/app.js): same markup and
 // rendering; the car's state comes from GET /state (every second) and the
-// actions call the app's API. The music tab still shows the mock's data with
-// its controls disabled (the player is not implemented yet).
+// actions call the app's API. The music library comes from GET /music/library
+// (once), covers from /music/cover/<album>.
 // URL params: sim=1 (simulate the iPhone safe areas in a desktop browser)
 "use strict";
 
@@ -10,25 +10,19 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 
-// ---------------- music: mock data (player not implemented) ----------------
-const library = [
-    {artist: "Aoi Harbor", albums: [
-        {name: "Coastline Drive", year: 2021, tracks: ["Morning Toll Gate", "Sea Breeze Junction", "Route 11", "Tunnel Lights", "Kawanoe", "Slow Curve", "Last Exit", "Homeward"]},
-        {name: "Night Shift", year: 2023, tracks: ["Neon", "Overpass", "4 AM", "Parking Lot"]},
-    ]},
-    {artist: "Mikan Theory", albums: [
-        {name: "Citrus", year: 2019, tracks: ["Yellow", "Peel", "Orchard", "Sour", "Sweet"]},
-    ]},
-    {artist: "The Karst Ensemble", albums: [
-        {name: "Plateau", year: 2020, tracks: ["Himetsuru", "Limestone", "Windmill", "Cows", "Fog"]},
-        {name: "Live at Tengu", year: 2022, tracks: ["Intro", "Plateau (Live)", "Encore"]},
-        {name: "Sketches", year: 2024, tracks: ["One", "Two", "Three"]},
-    ]},
-    {artist: "古町ブラス", albums: [
-        {name: "路面電車", year: 2018, tracks: ["大街道", "道後温泉", "坊っちゃん列車", "松山市駅"]},
-    ]},
-];
-const durs = [222, 251, 198, 305, 187, 264, 240, 276];
+// ---------------- music library ----------------
+// {artists: [{name, albums: [{id, name, year, cover, tracks: [{id, title, len}]}]}]}, null until fetched
+let library = null;
+const albumById = {}; // id -> [artist index, album index]
+async function loadLibrary() {
+    try {
+        library = await api("GET", "/music/library");
+        library.artists.forEach((a, ai) => a.albums.forEach((b, bi) => albumById[b.id] = [ai, bi]));
+        render();
+    } catch (e) {
+        console.warn(e);
+    }
+}
 
 // ---------------- state ----------------
 // car state: replaced by every GET /state (see apply())
@@ -45,9 +39,9 @@ const S = {
     // UI only
     editPlaces: false,
     confirm: null,       // {src: "share"} or {src: "place", id, ...place}, saved
-    np: {ai: 0, bi: 0, ti: 2, pos: 83},
+    music: null,         // GET /state's music: {loaded, playing, range, shuffle, repeat, volume, track, next}
     playing: false,
-    scope: "artist", shuffle: "off", repeat: "all", vol: 60,
+    scope: "album", shuffle: "off", repeat: "all", vol: 80, // the segments' values (UI names)
     lib: {ai: 0, bi: 0},
     stack: [],
     screen: null,
@@ -73,7 +67,18 @@ function apply(st) {
         conn: true, route: st.route, dest: st.dest || null, hu: st.hu, huEff: st.hu_eff,
         orient: st.orient, zoom: st.zoom, cond: st.cond, share: st.share || null, places: st.places,
     });
+    const m = st.music;
+    if (m) {
+        Object.assign(S, {
+            music: m, playing: m.playing, vol: m.volume,
+            scope: toUi[m.range], shuffle: toUi[m.shuffle] || "off", repeat: toUi[m.repeat],
+        });
+        if (m.track && !library) loadLibrary();
+    }
 }
+// the segments' names <-> the API's
+const toUi = {all: "library", none: "off", one: "track", album: "album", artist: "artist", off: "off"};
+const toApi = {library: "all", off: "off", track: "one", album: "album", artist: "artist", all: "all"};
 
 let polling = 0;
 async function poll() {
@@ -107,7 +112,7 @@ const tabOf = {places: "nav", confirm: "nav", artists: "music", artist: "music",
 const zoomLabels = {"-2": "かなり広く", "-1": "広く", "0": "標準", "1": "詳しく", "2": "かなり詳しく"};
 const scopes = ["album", "artist", "library"];
 const huLabels = {hud: "HUD", nav: "ナビ", music: "音楽"};
-const fmtTime = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const fmtTime = s => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const hue = str => [...str].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
 const num = ([v, u]) => `${v}<small>${u}</small>`;
 // meters -> [value, unit]: 850 m / 12.8 km / 154 km
@@ -118,11 +123,26 @@ const clock = sod => { const m = Math.floor(sod / 60) % 1440; return `${Math.flo
 const ago = s => s < 60 ? "たった今" : s < 3600 ? `${Math.floor(s / 60)} 分前` : `${Math.floor(s / 3600)} 時間前`;
 const llText = p => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
 
-function paintCover(el, artist, album) {
-    const h = hue(album);
-    el.style.background = `linear-gradient(135deg, hsl(${h} 55% 42%), hsl(${(h + 50) % 360} 60% 18%))`;
-    el.textContent = album[0];
+// album: {name, cover}; without cover.jpg a gradient with the first letter
+function paintCover(el, album) {
+    const key = album ? album.cover || album.name : "";
+    if (el._cover === key) return;
+    el._cover = key;
+    if (album?.cover) {
+        el.style.background = `#1a2336 url("${album.cover}") center/cover`;
+        el.textContent = "";
+    } else {
+        const name = album?.name || "♪", h = hue(name);
+        el.style.background = `linear-gradient(135deg, hsl(${h} 55% 42%), hsl(${(h + 50) % 360} 60% 18%))`;
+        el.textContent = [...name][0];
+    }
 }
+const npAlbum = () => {
+    const t = S.music?.track, ab = t && library && albumById[t.album];
+    return ab ? library.artists[ab[0]].albums[ab[1]] : t ? {name: t.album_name} : null;
+};
+const libArtist = () => library?.artists[S.lib.ai];
+const libAlbum = () => libArtist()?.albums[S.lib.bi];
 
 // the place on the confirm screen, live (the share's age / distance update)
 function confirmPlace() {
@@ -133,8 +153,8 @@ function confirmPlace() {
 }
 
 function view() {
-    const a = library[S.np.ai], b = a.albums[S.np.bi];
-    const la = library[S.lib.ai], lb = la.albums[S.lib.bi];
+    const t = S.music?.track;
+    const la = libArtist(), lb = libAlbum();
     const c = confirmPlace() || {};
     const d = S.dest;
     const has = d && d.remain_m !== undefined;
@@ -151,8 +171,9 @@ function view() {
         share: S.share ? {name: esc(S.share.name)} : {},
         zoomLabel: zoomLabels[S.zoom],
         editLabel: S.editPlaces ? "完了" : "編集",
-        np: {title: b.tracks[S.np.ti], sub: `${a.artist} — ${b.name}`, pos: fmtTime(S.np.pos), len: fmtTime(durs[S.np.ti % durs.length])},
-        lib: {artist: la.artist, album: lb.name, albumInfo: `${lb.year} · ${lb.tracks.length} 曲`},
+        np: t ? {title: esc(t.title), sub: esc(`${t.artist} — ${t.album_name}`), pos: fmtTime(t.pos), len: fmtTime(t.len)}
+              : {title: S.music?.loaded === false ? "読み込み中…" : "曲がありません", sub: "", pos: "0:00", len: "0:00"},
+        lib: lb ? {artist: esc(la.name), album: esc(lb.name), albumInfo: `${lb.year ? lb.year + " · " : ""}${lb.tracks.length} 曲`} : {},
         confirmBack: S.stack.length ? ({home: "ホーム", nav: "ナビ", places: "登録地点"}[S.stack.at(-1)] || "戻る") : "戻る",
         c: {
             name: esc(c.name), addr: esc(c.addr), approx: c.approx,
@@ -178,7 +199,7 @@ function render() {
         !S.conn && "disc",
         `r-${S.route}`,
         S.share && "has-share",
-        "no-music",
+        !S.music?.track && "no-music",
     ].filter(Boolean).join(" ");
 
     $$("[data-f]").forEach(el => setHTML(el, String(get(V, el.dataset.f) ?? "")));
@@ -194,14 +215,13 @@ function render() {
     $$("[data-toggle]").forEach(el => $(".switch", el).classList.toggle("on", S.cond[el.dataset.toggle]));
     $$("[data-zoom]").forEach(el => { el.value = S.zoom; el.style.setProperty("--p", `${(S.zoom + 2) * 25}%`); });
     $$("[data-playicon]").forEach(u => u.setAttribute("href", S.playing ? "#i-pause" : "#i-play"));
-    $$("[data-np-bar]").forEach(el => el.style.width = `${S.np.pos / durs[S.np.ti % durs.length] * 100}%`);
+    $$("[data-np-bar]").forEach(el => el.style.width = `${S.music?.track ? S.music.track.pos / Math.max(1, S.music.track.len) * 100 : 0}%`);
     $$("[data-vol]").forEach(el => { el.value = S.vol; el.style.setProperty("--p", `${S.vol}%`); });
     // thumbnail of the HU screen: not implemented yet
     $$("[data-hu-thumb]").forEach(el => setHTML(el,
         `<div style="display:grid;place-items:center;align-content:center;height:100%;font-size:12px;line-height:1.3;color:var(--off);text-align:center">${V.huLabel}<br><span style="font-size:10px">画像は未実装</span></div>`));
-    const a = library[S.np.ai];
-    $$('[data-cover="np"]').forEach(el => paintCover(el, a.artist, a.albums[S.np.bi].name));
-    $$('[data-cover="lib"]').forEach(el => paintCover(el, library[S.lib.ai].artist, library[S.lib.ai].albums[S.lib.bi].name));
+    $$('[data-cover="np"]').forEach(el => paintCover(el, npAlbum()));
+    $$('[data-cover="lib"]').forEach(el => paintCover(el, libAlbum()));
     $$("[data-condchips]").forEach(el => setHTML(el,
         [["toll", "有料道路"], ["winding", "ワインディング"], ["wide", "広い道"]]
             .map(([k, l]) => `<span class="chip ${S.cond[k] ? "on" : ""}">${l}${k === "toll" ? (S.cond[k] ? " 使う" : " 使わない") : ""}</span>`).join("")));
@@ -229,20 +249,20 @@ function renderPlaces() {
 }
 
 function renderLibrary() {
-    setHTML($("[data-artists]"), library.map((a, i) =>
-        `<button class="row" data-pick-artist="${i}"><div class="main"><div class="t">${a.artist}</div>
+    if (!library) return;
+    setHTML($("[data-artists]"), library.artists.map((a, i) =>
+        `<button class="row" data-pick-artist="${i}"><div class="main"><div class="t">${esc(a.name)}</div>
            <div class="s">${a.albums.length} アルバム</div></div><svg class="chev"><use href="#i-chev"/></svg></button>`).join(""));
-    const la = library[S.lib.ai];
+    const la = libArtist();
     const albums = $("[data-albums]");
     const before = albums._html;
     setHTML(albums, la.albums.map((b, i) =>
-        `<button class="album" data-pick-album="${i}"><div class="cover" data-c="${i}"></div><div class="t">${b.name}</div><div class="s">${b.year} · ${b.tracks.length} 曲</div></button>`).join(""));
-    if (albums._html !== before) $$("[data-albums] .cover").forEach(el => paintCover(el, la.artist, la.albums[+el.dataset.c].name));
-    const lb = la.albums[S.lib.bi];
-    const isCur = S.lib.ai === S.np.ai && S.lib.bi === S.np.bi;
-    setHTML($("[data-tracks]"), lb.tracks.map((t, i) =>
-        `<button class="row trk ${isCur && i === S.np.ti ? "cur" : ""}" data-pick-track="${i}"><span class="no">${String(i + 1).padStart(2, "0")}</span>
-           <div class="main"><div class="t">${t}</div></div><span class="dur">${fmtTime(durs[i % durs.length])}</span></button>`).join(""));
+        `<button class="album" data-pick-album="${i}"><div class="cover" data-c="${i}"></div><div class="t">${esc(b.name)}</div><div class="s">${b.year ? b.year + " · " : ""}${b.tracks.length} 曲</div></button>`).join(""));
+    if (albums._html !== before) $$("[data-albums] .cover").forEach(el => paintCover(el, la.albums[+el.dataset.c]));
+    const cur = S.music?.track?.id;
+    setHTML($("[data-tracks]"), libAlbum().tracks.map((t, i) =>
+        `<button class="row trk ${t.id === cur ? "cur" : ""}" data-pick-track="${t.id}"><span class="no">${String(i + 1).padStart(2, "0")}</span>
+           <div class="main"><div class="t">${esc(t.title)}</div></div><span class="dur">${fmtTime(t.len)}</span></button>`).join(""));
 }
 
 function renderMapPreview() {
@@ -278,13 +298,18 @@ function cancelRoute() {
 }
 
 const actions = {
-    // music: disabled in the UI (no-music), kept from the mock
-    "toggle-play": () => S.playing = !S.playing,
-    next: () => { S.np.ti = (S.np.ti + 1) % library[S.np.ai].albums[S.np.bi].tracks.length; S.np.pos = 0; },
-    prev: () => { if (S.np.pos > 3) S.np.pos = 0; else S.np.ti = Math.max(0, S.np.ti - 1); },
-    stop: () => { S.playing = false; S.np.pos = 0; },
-    "open-np-artist": () => { S.lib = {ai: S.np.ai, bi: S.np.bi}; go("artist"); },
-    "play-album": () => { S.np = {ai: S.lib.ai, bi: S.lib.bi, ti: 0, pos: 0}; S.playing = true; },
+    // music (disabled by no-music until a track is there)
+    "toggle-play": () => { S.playing = !S.playing; send("POST", "/music/toggle"); },
+    next: () => send("POST", "/music/next"),
+    prev: () => send("POST", "/music/prev"),
+    stop: () => { S.playing = false; send("POST", "/music/stop"); },
+    "open-np-artist": () => {
+        const ab = S.music?.track && albumById[S.music.track.album];
+        if (!ab) return;
+        S.lib = {ai: ab[0], bi: ab[1]};
+        go("artist");
+    },
+    "play-album": () => { const b = libAlbum(); if (b) send("POST", "/music/play", {track: b.tracks[0].id}); },
     // nav
     reroute: () => { S.route = "searching"; send("POST", "/route/reroute"); },
     retry: () => { S.route = "searching"; send("POST", "/route/reroute"); },
@@ -341,13 +366,15 @@ document.addEventListener("click", e => {
     }
     if (d.pickArtist) { S.lib = {ai: +d.pickArtist, bi: 0}; return go("artist"); }
     if (d.pickAlbum) { S.lib.bi = +d.pickAlbum; return go("album"); }
-    if (d.pickTrack) { S.np = {ai: S.lib.ai, bi: S.lib.bi, ti: +d.pickTrack, pos: 0}; S.playing = true; return render(); }
+    if (d.pickTrack) { send("POST", "/music/play", {track: +d.pickTrack}); return render(); }
     const seg = t.parentElement.dataset.seg;
     if (seg) {
         S[seg] = t.dataset.v;
         if (seg === "hu" || seg === "orient") send("PUT", "/settings", {[seg]: t.dataset.v});
         // shuffle can't be wider than the play scope
         if (scopes.indexOf(S.shuffle) > scopes.indexOf(S.scope)) S.shuffle = S.scope;
+        if (seg === "scope" || seg === "shuffle" || seg === "repeat")
+            send("PUT", "/music", {range: toApi[S.scope], shuffle: toApi[S.shuffle], repeat: toApi[S.repeat]});
         render();
     }
 });
@@ -357,8 +384,14 @@ document.addEventListener("input", e => {
         send("PUT", "/settings", {zoom: S.zoom});
         render();
     }
-    if (e.target.matches("[data-vol]")) { S.vol = +e.target.value; e.target.style.setProperty("--p", `${S.vol}%`); }
+    if (e.target.matches("[data-vol]")) {
+        gen++; // a /state fetched while dragging is stale
+        S.vol = +e.target.value;
+        e.target.style.setProperty("--p", `${S.vol}%`);
+    }
 });
+// volume: sent on release
+document.addEventListener("change", e => { if (e.target.matches("[data-vol]")) send("PUT", "/music", {volume: S.vol}); });
 // rename: sent when the field is left (or Enter)
 document.addEventListener("change", e => {
     if (!e.target.matches("[data-rename]")) return;

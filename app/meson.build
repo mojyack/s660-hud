@@ -22,6 +22,7 @@ deps = [
     dependency('vorbisfile'),
     dependency('vorbis'),
     dependency('libturbojpeg'),
+    dependency('speexdsp'),
 ]
 
 # libvalhalla (task 02's fork, a static archive installed into
@@ -78,6 +79,7 @@ executable(
         'src/core/display/wayland.cpp',
         'src/music/library.cpp',
         'src/music/music-screen.cpp',
+        'src/music/stream.cpp',
         'src/nav/nav-ui.cpp',
         'src/nav/nav-screen.cpp',
         'src/nav/router.cpp',

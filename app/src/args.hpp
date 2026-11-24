@@ -150,7 +150,7 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
                              "  H heading/north-up   1/2/3 toll/winding/wide   F fast-forward   P pause\n"
                              "  D deviate (reroute)  S screenshot              Q/Esc quit\n"
                              "  M music screen on/off  N/B next/previous track  K play/pause\n"
-                             "  G range  U shuffle  R repeat (stand-in for the phone until it has music controls)\n"
+                             "  G range  U shuffle  R repeat (the phone has the same controls)\n"
                              "\n"
                              "output: a window inside a wayland session, else the DRM output directly (KMS);\n"
                              "  NAV_DISPLAY=kms|wayland|headless overrides, e.g. NAV_DISPLAY=kms {} --hu",
