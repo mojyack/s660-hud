@@ -9,9 +9,9 @@
 
 #include <geos_c.h>
 
+#include "../../../src/nav/map/format.hpp"
 #include "collector.hpp"
 #include "geometry.hpp"
-#include "map/format.hpp"
 
 // Builds one level of detail at a time (simplify -> clip to tiles -> quantize)
 // and streams it to the output file, so only one level's tiles are in memory.
@@ -26,6 +26,7 @@ struct LevelSpec {
     double min_area;   // drop areas / holes whose bbox is smaller (ground m^2)
     double label_len;  // min simplified length (ground m) of a road for a road label
     double label_step; // spacing (ground m) of repeated labels along a long road
+    double minor_len;  // drop minor roads shorter than this (ground m) on this level
 };
 
 // ---- per-feature level rules (index into the level list: 0 = most detail) ----
@@ -34,21 +35,22 @@ inline auto line_max_level(const RawLine& l) -> int {
     switch(l.kind) {
     case LineKind::motorway:
     case LineKind::trunk:
-        return link ? 2 : 4;
+        return link ? 3 : 5;
     case LineKind::primary:
-        return link ? 1 : 3;
+        return link ? 2 : 4;
     case LineKind::secondary:
-        return link ? 1 : 3;
+        return link ? 2 : 4;
     case LineKind::tertiary:
-        return link ? 0 : 2;
+        return link ? 0 : 3;
     case LineKind::minor:
-        return 1;
+        // residential streets are the bulk of a city's vertices: only up to 6.5 m/px
+        return l.sub == LineSub::residential ? 1 : 2;
     case LineKind::service:
         return 0;
     case LineKind::rail:
-        return l.sub == LineSub::tram ? 1 : 3;
+        return l.sub == LineSub::tram ? 2 : 4;
     case LineKind::river:
-        return l.sub == LineSub::canal ? 1 : 3;
+        return l.sub == LineSub::canal ? 2 : 4;
     default:
         return -1;
     }
@@ -62,15 +64,15 @@ struct RoadLabelRule {
 inline auto road_label_rule(const LineKind k) -> RoadLabelRule {
     switch(k) {
     case LineKind::motorway:
-        return {3, 3, 3, 4};
+        return {4, 3, 4, 4};
     case LineKind::trunk:
-        return {3, 4, 1, 8};
+        return {4, 4, 2, 8};
     case LineKind::primary:
-        return {2, 5, 1, 8};
+        return {3, 5, 2, 8};
     case LineKind::secondary:
-        return {1, 6, 1, 9};
+        return {2, 6, 2, 9};
     case LineKind::tertiary:
-        return {0, 7, 1, 9};
+        return {0, 7, 2, 9};
     case LineKind::minor:
         return {-1, 0, 0, 10};
     default:
@@ -394,6 +396,9 @@ struct Tiler {
             const auto st = stretch(scratch_in[0].y);
             simplify(scratch_in.data(), scratch_in.size(), spec.tol * st, scratch_out);
             if(scratch_out.size() < 2) {
+                continue;
+            }
+            if(l.kind == LineKind::minor && polyline_length(scratch_out) < spec.minor_len * st) {
                 continue;
             }
             add_line(l, scratch_out);

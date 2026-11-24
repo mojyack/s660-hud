@@ -8,7 +8,7 @@
 
 #include "mapbox/earcut.hpp"
 
-#include "map/projection.hpp"
+#include "../../../src/nav/map/projection.hpp"
 
 // Geometry helpers for the offline converter, in mercator meters (doubles):
 // Douglas-Peucker simplification, earcut triangulation with holes, and convex

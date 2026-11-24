@@ -13,9 +13,9 @@
 #include <osmium/osm/node.hpp>
 #include <osmium/osm/way.hpp>
 
+#include "../../../src/nav/map/format.hpp"
+#include "../../../src/nav/map/projection.hpp"
 #include "geometry.hpp"
-#include "map/format.hpp"
-#include "map/projection.hpp"
 
 // Raw feature store, filled from the PBF (and the water polygon shapefile).
 // Coordinates are already projected to mercator and kept as int32 decimeters
@@ -48,6 +48,7 @@ enum class LineSub : uint8_t {
     none = 0,
     canal,
     tram,
+    residential, // minor roads other than unclassified: residential, living_street, road
 };
 
 struct RawLine {
@@ -243,11 +244,11 @@ struct Collector : osmium::handler::Handler {
                 int         level;
             };
             static constexpr P table[] = {
-                {"city", LabelKind::city, 0, 4},
-                {"town", LabelKind::town, 1, 4},
-                {"village", LabelKind::village, 3, 2},
-                {"suburb", LabelKind::suburb, 5, 2},
-                {"quarter", LabelKind::suburb, 6, 1},
+                {"city", LabelKind::city, 0, 5},
+                {"town", LabelKind::town, 1, 5},
+                {"village", LabelKind::village, 3, 3},
+                {"suburb", LabelKind::suburb, 5, 3},
+                {"quarter", LabelKind::suburb, 6, 2},
                 {"neighbourhood", LabelKind::suburb, 7, 0},
             };
             for(const auto& p : table) {
@@ -263,13 +264,13 @@ struct Collector : osmium::handler::Handler {
             }
             kind  = LabelKind::station;
             rank  = eq(rw, "station") ? 2 : 6;
-            level = eq(rw, "station") ? 2 : 0;
+            level = eq(rw, "station") ? 3 : 0;
         } else if(eq(t.get_value_by_key("highway"), "traffic_signals")) {
             // named intersection (交差点名): detailed levels only. Most names end
             // in "交差点", which says nothing on a map: strip it.
             kind                  = LabelKind::junction;
             rank                  = 3;
-            level                 = 1;
+            level                 = 2;
             auto           s      = std::string(name);
             constexpr auto suffix = std::string_view("交差点");
             if(s.size() > suffix.size() && s.ends_with(suffix)) {
@@ -327,7 +328,8 @@ struct Collector : osmium::handler::Handler {
             if(const auto v = t.get_value_by_key("toll"); v != nullptr && !eq(v, "no")) {
                 flags |= nmap::line_toll;
             }
-            push_line(w, kind, flags, LineSub::none, t.get_value_by_key("name"), t.get_value_by_key("ref"));
+            const auto sub = kind == LineKind::minor && !eq(hw, "unclassified") ? LineSub::residential : LineSub::none;
+            push_line(w, kind, flags, sub, t.get_value_by_key("name"), t.get_value_by_key("ref"));
             return;
         }
 

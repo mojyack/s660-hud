@@ -46,16 +46,17 @@ auto max_rss_mib() -> double {
 // (rules for what goes on which level: tiler.hpp line_max_level / road_label_rule
 //  and Collector::node)
 const auto levels = std::vector<maptile::LevelSpec>{
-    // min    max   tile(m)  tol(m) min_area(m2) road label: min len, spacing (m)
+    // min    max   tile(m)  tol(m) min_area(m2) road label: min len, spacing (m), min minor road len (m)
     {0.f, 4.f, 1024, 0.5, 400, 60, 500},
-    {4.f, 10.f, 4096, 1.5, 4000, 150, 1500},
+    {4.f, 6.5f, 4096, 1.5, 4000, 150, 1500},
+    {6.5f, 10.f, 8192, 2.5, 1e4, 250, 2500, 300},
     {10.f, 30.f, 16384, 5, 4e4, 400, 4000},
     {30.f, 120.f, 65536, 20, 6e5, 1500, 12000},
     {120.f, 1e9f, 262144, 80, 1e7, 1e12, 1e12},
 };
 
 // from this level on, bridges/tunnels are not distinguished and lines are re-merged
-constexpr auto coarse_from = size_t(2);
+constexpr auto coarse_from = size_t(3);
 
 auto usage(const char* const argv0) -> int {
     fprintf(stderr, "usage: %s [--water SHP]... [--bbox minlon,minlat,maxlon,maxlat] [--index TYPE] <input.osm.pbf> <output.nmap>\n", argv0);

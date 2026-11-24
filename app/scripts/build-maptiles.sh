@@ -13,7 +13,8 @@
 #
 # Env: FORCE=1 rebuilds even if the output is newer than its inputs.
 #      INDEX=...  osmium node index (default flex_mem; for all of Japan use
-#                 INDEX=sparse_file_array,data/map/nodes.idx to keep RAM low)
+#                 INDEX=sparse_file_array,/tmp/nodes.idx; intermediates go to /tmp,
+#                 the repo disk is slow)
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -42,7 +43,7 @@ if [ ! -f "$water_full" ]; then
         mv "$water_zip.part" "$water_zip"
     fi
     (cd "$water_dir/dl" && bsdtar -xf water-polygons-split-4326.zip)
-    sync
+    sync "$water_full"
 fi
 
 # input bbox from the PBF header (osmium extract --set-bounds writes it)
@@ -61,7 +62,7 @@ if [ -n "$bbox" ]; then
         spat=$(echo "$bbox" | tr ',' ' ')
         # shellcheck disable=SC2086
         ogr2ogr -f "ESRI Shapefile" "$water_clip" "$water_full" -spat $spat -clipsrc spat_extent
-        sync
+        sync "$water_dir/$name-water".*
     fi
     water=$water_clip
 else
@@ -83,5 +84,4 @@ rc_file=logs/maptile-$name.rc
 rc=$(cat "$rc_file")
 rm -f "$rc_file"
 [ "$rc" = 0 ] || { echo "maptile failed (rc=$rc), see logs/maptile-$name.log" >&2; exit 1; }
-sync
 ls -la "$out"

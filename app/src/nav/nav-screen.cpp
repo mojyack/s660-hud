@@ -45,19 +45,6 @@ auto zoom_for_speed(const double mps) -> double {
 
 // enlarge panel scale: fit the car and the point (the point sits ~88 px above
 // the bottom of the panel map), within a range per road type
-// The map's level 1 ([4,10) m/px) carries every residential street; near its
-// coarse end a city view holds ~200k vertices (Matsuyama at 9.5 m/px, against
-// 20k on level 2 at 10.5), which the Pi's GPU cannot draw in 33 ms. A target
-// inside (6.5, 10.5) goes to the nearer edge, so the view only passes through
-// that band while zooming (~1 s) and never rests in it.
-auto avoid_dense_band(const double mpp) -> double {
-    constexpr auto lo = 6.5, hi = 10.5;
-    if(mpp <= lo || mpp >= hi) {
-        return mpp;
-    }
-    return mpp < std::sqrt(lo * hi) ? lo : hi;
-}
-
 auto panel_mpp(const double dist_m, const bool highway) -> double {
     return highway ? std::clamp(dist_m / 76.0, 3.0, 13.0) : std::clamp(dist_m / 76.0, 1.3, 4.0);
 }
@@ -145,7 +132,7 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
     return true;
 }
 
-// map file: $NAV_MAP, else <data>/map/shikoku.nmap, else the first *.nmap in
+// map file: $NAV_MAP, else <data>/map/japan.nmap, else the first *.nmap in
 // <data>/map. Falls back to the placeholder grid when none can be opened.
 auto NavScreen::open_map() -> void {
     namespace fs = std::filesystem;
@@ -154,7 +141,7 @@ auto NavScreen::open_map() -> void {
         path = env;
     } else {
         const auto dir = fs::path(opts->data_dir) / "map";
-        path           = (dir / "shikoku.nmap").string();
+        path           = (dir / "japan.nmap").string();
         auto ec        = std::error_code();
         if(!fs::exists(path, ec) && fs::is_directory(dir, ec)) {
             for(const auto& e : fs::directory_iterator(dir, ec)) {
@@ -843,7 +830,7 @@ auto NavScreen::update(const double real_dt) -> void {
             }
         }
         // the phone's zoom step shifts the automatic scale (+ = more detail)
-        zoom.update(avoid_dense_band(target * std::pow(zoom_step_factor, -zoom_step)), real_dt);
+        zoom.update(target * std::pow(zoom_step_factor, -zoom_step), real_dt);
     }
     view_heading.update(last_fix.heading, real_dt);
     north_anim.step(north_up, real_dt);

@@ -1,7 +1,7 @@
 project(
     'maptile',
     'cpp',
-    version: '0.2.0',
+    version: '0.3.0',
     default_options: ['warning_level=3', 'werror=false', 'cpp_std=c++23', 'buildtype=release'],
     meson_version: '>=1.1',
 )
@@ -22,6 +22,6 @@ deps = [
 executable(
     'maptile',
     files('src/main.cpp'),
-    include_directories: include_directories('../../src', 'vendor'),
+    include_directories: include_directories('vendor'),
     dependencies: deps,
 )

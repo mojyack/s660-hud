@@ -173,7 +173,7 @@ struct LabelStyle {
 auto label_style(const LabelKind k, const int level) -> LabelStyle {
     switch(k) {
     case LabelKind::city:
-        return {level >= 2 ? FontSize::md : FontSize::sm, {238, 242, 250}};
+        return {level >= 3 ? FontSize::md : FontSize::sm, {238, 242, 250}};
     case LabelKind::town:
         return {FontSize::sm, {224, 230, 240}};
     case LabelKind::village:

@@ -51,15 +51,20 @@ from the most detailed (0) to the coarsest.
 | tile_count | u32 | non-empty tiles (informational) |
 | reserved | u32[3] | 0 |
 
-Levels written by maptile 0.2 (`tools/maptile/src/main.cpp`, `levels`):
+Levels written by maptile 0.3 (`tools/maptile/src/main.cpp`, `levels`):
 
 | level | ground m/px | tile (merc m) | DP tolerance (ground m) | content |
 |---|---|---|---|---|
 | 0 | 0–4 | 1024 | 0.5 | everything, incl. service roads, tertiary links |
-| 1 | 4–10 | 4096 | 1.5 | + minor roads, trams, canals; no service roads |
-| 2 | 10–30 | 16384 | 5 | tertiary and up, rail, rivers (bridge/tunnel merged) |
-| 3 | 30–120 | 65536 | 20 | secondary and up, rail, rivers |
-| 4 | ≥120 | 262144 | 80 | motorway/trunk only, sea + big lakes, city labels |
+| 1 | 4–6.5 | 4096 | 1.5 | + minor roads, trams, canals; no service roads |
+| 2 | 6.5–10 | 8192 | 2.5 | as 1, but no residential / living_street / road, and unclassified only when ≥ 300 m long |
+| 3 | 10–30 | 16384 | 5 | tertiary and up, rail, rivers (bridge/tunnel merged) |
+| 4 | 30–120 | 65536 | 20 | secondary and up, rail, rivers |
+| 5 | ≥120 | 262144 | 80 | motorway/trunk only, sea + big lakes, city labels |
+
+Level 2 exists to keep vertex counts down: with every minor road, a city view
+at 9.5 m/px held 165k vertices (Matsuyama); level 2 brings it to 48k, below
+the 69k of level 1 at 6.4 m/px.
 
 ### TileEntry
 | field | type | meaning |

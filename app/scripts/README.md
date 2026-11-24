@@ -97,7 +97,7 @@ FORCE=1 sh app/scripts/build-maptiles.sh                          # 強制的に
 4. `maptile` で `.nmap` を生成（一時ファイルに書いてから rename）
 
 - 四国: **約 20 秒、最大 RSS 414 MiB、`shikoku.nmap` 73 MiB**（ラベル 9,059 個。ログは `logs/maptile-<name>.log`）。
-- 形式は `src/map/FORMAT.md`。ズーム 5 レベル（0–4 / 4–10 / 10–30 / 30–120 / 120– m/px）、座標は Web メルカトルで事前に投影・簡略化・量子化。
+- 形式は `src/nav/map/FORMAT.md`。ズーム 6 レベル（0–4 / 4–6.5 / 6.5–10 / 10–30 / 30–120 / 120– m/px）、座標は Web メルカトルで事前に投影・簡略化・量子化。
 - 日本全域: 変換ツールは全地物をメモリに持つので数 GB になる見込み。ノード位置は `INDEX=sparse_file_array,data/map/nodes.idx` でディスクに逃がせる。8 GB に収まるかは未確認。
 - 確認: `tools/mapview/build/mapview --map data/map/shikoku.nmap --center 33.836,132.763 --mpp 3 --out out.png`
 
