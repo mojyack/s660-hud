@@ -8,10 +8,10 @@
 #
 # Usage:
 #   find-pois.sh [region.pbf]
-# Default input: nav/data/shikoku.osm.pbf
+# Default input: app/data/shikoku.osm.pbf
 #
 # Output:
-#   nav/data/pois.geojson   (all candidate points)
+#   app/data/pois.geojson   (all candidate points)
 #   stdout                  (the selected demo points, name + coords)
 set -eu
 

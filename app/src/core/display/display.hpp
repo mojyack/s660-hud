@@ -1,0 +1,44 @@
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <memory>
+
+#include <EGL/egl.h>
+#include <coop/generator.hpp>
+#include <coop/single-event.hpp>
+
+// A GLES2 context on some output, with frame pacing as an event instead of a
+// blocking swap: swap() returns at once, and `presented` is notified when that
+// frame reached the screen (KMS page flip / Wayland frame callback). The render
+// loop co_awaits it, so the runner thread never blocks on vsync.
+//
+//   kms      direct to a DRM output (the HU / target), GBM + EGL, page-flip events
+//   wayland  a window (sway, for development), wl_surface.frame callbacks
+//   headless offscreen FBO (EGL surfaceless), no pacing
+struct Display {
+    int width  = 0; // current output framebuffer size, px
+    int height = 0;
+
+    coop::SingleEvent                  presented;
+    std::function<void(uint32_t code)> on_key;   // linux input key code (KEY_*), on press
+    std::function<void()>              on_close; // window closed by the user
+
+    EGLDisplay egl_display = EGL_NO_DISPLAY;
+    EGLContext egl_context = EGL_NO_CONTEXT;
+    EGLSurface egl_surface = EGL_NO_SURFACE;
+
+    // show the frame just rendered; non-blocking
+    virtual auto swap() -> bool = 0;
+    // dispatches the output's events (flips, input) until cancelled
+    virtual auto event_task() -> coop::Async<void> = 0;
+
+    // create the GLES2 context on egl_display; native_window == nullptr: no surface
+    auto init_egl(EGLenum platform, void* native_display, void* native_window, EGLint visual_id = 0) -> bool;
+    auto deinit_egl() -> void;
+
+    virtual ~Display() = default;
+};
+
+auto open_headless_display(int width, int height) -> std::unique_ptr<Display>;
+auto open_kms_display() -> std::unique_ptr<Display>;
+auto open_wayland_display(int width, int height, bool fullscreen) -> std::unique_ptr<Display>;

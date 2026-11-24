@@ -1,0 +1,196 @@
+#include <vector>
+
+#include "../log.hpp"
+#include "text.hpp"
+
+namespace {
+// decode one UTF-8 sequence at s[i], advancing i (invalid bytes -> U+FFFD)
+auto next_cp(const std::string_view s, size_t& i) -> char32_t {
+    const auto c = uint8_t(s[i]);
+    const auto n = c < 0x80 ? 0 : (c & 0xe0) == 0xc0 ? 1
+                              : (c & 0xf0) == 0xe0   ? 2
+                              : (c & 0xf8) == 0xf0   ? 3
+                                                     : -1;
+    if(n < 0 || i + n >= s.size()) {
+        i += 1;
+        return n == 0 ? c : U'\uFFFD';
+    }
+    auto cp = char32_t(n == 0 ? c : c & (0x3f >> n));
+    for(auto k = 1; k <= n; k += 1) {
+        cp = (cp << 6) | (uint8_t(s[i + k]) & 0x3f);
+    }
+    i += n + 1;
+    return cp;
+}
+
+auto key(const FontSize size, const char32_t cp) -> uint64_t {
+    return uint64_t(size) << 32 | cp;
+}
+} // namespace
+
+auto TextCache::init(const Renderer& r, const char* const regular, const char* const bold) -> bool {
+    renderer = &r;
+    ensure(FT_Init_FreeType(&ft) == 0);
+    struct Spec {
+        const char* path;
+        int         px;
+    };
+    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}};
+    for(auto i = size_t(0); i < fonts.size(); i += 1) {
+        auto& f = fonts[i];
+        ensure(FT_New_Face(ft, specs[i].path, 0, &f.face) == 0, "font {}", specs[i].path);
+        ensure(FT_Set_Pixel_Sizes(f.face, 0, specs[i].px) == 0);
+        const auto& m = f.face->size->metrics;
+        f.ascent      = int((m.ascender + 63) >> 6);
+        f.height      = f.ascent + int((-m.descender + 63) >> 6);
+    }
+
+    glGenTextures(1, &atlas);
+    glBindTexture(GL_TEXTURE_2D, atlas);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, atlas_size, atlas_size, 0, GL_ALPHA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    clear_atlas();
+    return true;
+}
+
+auto TextCache::deinit() -> void {
+    for(auto& f : fonts) {
+        if(f.face != nullptr) {
+            FT_Done_Face(f.face);
+            f.face = nullptr;
+        }
+    }
+    if(ft != nullptr) {
+        FT_Done_FreeType(ft);
+        ft = nullptr;
+    }
+    if(atlas != 0) {
+        glDeleteTextures(1, &atlas);
+        atlas = 0;
+    }
+}
+
+auto TextCache::clear_atlas() -> void {
+    glyphs.clear();
+    pen_x = 1;
+    pen_y = 1;
+    row_h = 0;
+    // texels outside any glyph must be transparent (linear filtering samples
+    // the 1px gaps)
+    glBindTexture(GL_TEXTURE_2D, atlas);
+    const auto zero = std::vector<uint8_t>(size_t(atlas_size) * atlas_size);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, atlas_size, atlas_size, GL_ALPHA, GL_UNSIGNED_BYTE, zero.data());
+}
+
+auto TextCache::glyph(const FontSize size, const char32_t cp) -> const Glyph* {
+    const auto k = key(size, cp);
+    if(const auto it = glyphs.find(k); it != glyphs.end()) {
+        return &it->second;
+    }
+    const auto face = fonts[size_t(size)].face;
+    if(FT_Load_Char(face, cp, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT) != 0) {
+        return &glyphs.emplace(k, Glyph{}).first->second; // nothing to draw, no advance
+    }
+    const auto& bm = face->glyph->bitmap;
+    const auto  w  = int(bm.width);
+    const auto  h  = int(bm.rows);
+    if(pen_x + w + 1 > atlas_size) {
+        pen_x = 1;
+        pen_y += row_h + 1;
+        row_h = 0;
+    }
+    if(pen_y + h + 1 > atlas_size) {
+        return nullptr;
+    }
+    if(w > 0 && h > 0) {
+        auto rows = std::vector<uint8_t>(size_t(w) * h);
+        for(auto y = 0; y < h; y += 1) {
+            std::copy_n(bm.buffer + y * bm.pitch, w, rows.begin() + y * w);
+        }
+        glBindTexture(GL_TEXTURE_2D, atlas);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, pen_x, pen_y, w, h, GL_ALPHA, GL_UNSIGNED_BYTE, rows.data());
+    }
+    constexpr auto s = 1.f / atlas_size;
+    const auto     g = Glyph{
+        .u0      = pen_x * s,
+        .v0      = pen_y * s,
+        .u1      = (pen_x + w) * s,
+        .v1      = (pen_y + h) * s,
+        .w       = w,
+        .h       = h,
+        .left    = face->glyph->bitmap_left,
+        .top     = face->glyph->bitmap_top,
+        .advance = int((face->glyph->advance.x + 32) >> 6),
+    };
+    pen_x += w + 1;
+    row_h = std::max(row_h, h);
+    return &glyphs.emplace(k, g).first->second;
+}
+
+auto TextCache::width(const FontSize size, const std::string_view s) -> int {
+    auto w = 0;
+    for(auto i = size_t(0); i < s.size();) {
+        auto g = glyph(size, next_cp(s, i));
+        if(g == nullptr) {
+            clear_atlas();
+            return width(size, s);
+        }
+        w += g->advance;
+    }
+    return w;
+}
+
+auto TextCache::measure(const FontSize size, const std::string_view s, int* const w, int* const h) -> void {
+    *w = width(size, s);
+    *h = fonts[size_t(size)].height;
+}
+
+auto TextCache::fit(const FontSize size, const std::string& s, const int max_w) -> std::string {
+    if(width(size, s) <= max_w) {
+        return s;
+    }
+    const auto avail = max_w - width(size, "…");
+    auto       w     = 0;
+    auto       cut   = size_t(0);
+    for(auto i = size_t(0); i < s.size();) {
+        const auto g = glyph(size, next_cp(s, i));
+        if(g == nullptr || (w += g->advance) > avail) {
+            break;
+        }
+        cut = i;
+    }
+    return s.substr(0, cut) + "…";
+}
+
+auto TextCache::draw(const FontSize size, const std::string_view s, const float x, const float y, const Align align, const Color c) -> void {
+    const auto w    = width(size, s); // also makes sure every glyph is in the atlas
+    const auto dx   = align == Align::center ? w / 2.f : align == Align::right ? float(w)
+                                                                               : 0.f;
+    const auto fc   = c.fcolor();
+    auto       pen  = x - dx;
+    const auto base = y + float(fonts[size_t(size)].ascent);
+    auto       v    = std::vector<Vertex>();
+    auto       idx  = std::vector<int>();
+    for(auto i = size_t(0); i < s.size();) {
+        const auto& g = *glyph(size, next_cp(s, i));
+        if(g.w > 0) {
+            const auto x0 = std::round(pen) + g.left;
+            const auto y0 = std::round(base) - g.top;
+            const auto x1 = x0 + g.w;
+            const auto y1 = y0 + g.h;
+            const auto n  = int(v.size());
+            v.push_back({{x0, y0}, fc, {g.u0, g.v0}});
+            v.push_back({{x1, y0}, fc, {g.u1, g.v0}});
+            v.push_back({{x1, y1}, fc, {g.u1, g.v1}});
+            v.push_back({{x0, y1}, fc, {g.u0, g.v1}});
+            idx.insert(idx.end(), {n, n + 1, n + 2, n, n + 2, n + 3});
+        }
+        pen += g.advance;
+    }
+    renderer->geometry(v.data(), int(v.size()), idx.data(), int(idx.size()), atlas);
+}

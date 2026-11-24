@@ -1,0 +1,179 @@
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <coop/generator.hpp>
+#include <coop/single-event.hpp>
+#include <coop/thread.hpp>
+
+#include "../args.hpp"
+#include "../core/render/renderer.hpp"
+#include "../core/render/text.hpp"
+#include "../core/sound.hpp"
+#include "clock.hpp"
+#include "dummy-gnss.hpp"
+#include "map-renderer.hpp"
+#include "nav-ui.hpp"
+#include "route-tracker.hpp"
+#include "router.hpp"
+
+// eases the map scale toward a target (exponential, ~1.5 s time constant, in
+// log space so zooming in and out feel the same). Driven by real frame time so
+// fast-forward doesn't make it jumpy.
+struct SmoothZoom {
+    double mpp = -1;
+    double tau = 1.5;
+
+    SmoothZoom(const double time_constant = 1.5)
+        : tau(time_constant) {}
+
+    auto reset() -> void {
+        mpp = -1;
+    }
+
+    auto update(const double target, const double dt) -> void {
+        if(mpp <= 0) {
+            mpp = target;
+            return;
+        }
+        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / tau);
+        mpp          = std::exp(std::log(mpp) + (std::log(target) - std::log(mpp)) * k);
+    }
+
+    auto current() const -> double {
+        return mpp > 0 ? mpp : 6.0;
+    }
+};
+
+// eases the displayed map heading toward the vehicle heading (shortest way
+// round), so a 90-degree turn at a junction rotates the heading-up map over a
+// fraction of a second instead of snapping (§2-5). Real frame time, like SmoothZoom.
+struct SmoothHeading {
+    double deg  = 0;
+    bool   init = false;
+    double tau  = 0.35;
+
+    auto update(const double target, const double dt) -> void {
+        if(!init) {
+            deg  = target;
+            init = true;
+            return;
+        }
+        auto d = std::fmod(target - deg, 360.0);
+        if(d > 180) {
+            d -= 360;
+        } else if(d <= -180) {
+            d += 360;
+        }
+        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / tau);
+        deg          = std::fmod(deg + d * k + 360.0, 360.0);
+    }
+};
+
+struct TileMap;
+
+// The navigation screen: the (dummy GNSS) drive, route search (Valhalla on its
+// own thread), guidance with SE, and the map / enlarge panel / info band.
+// Driven by App: update() then render() once per frame; sim time comes from
+// App's clock.
+struct NavScreen {
+    // from init()
+    const Options*  opts     = nullptr;
+    const SimClock* clock    = nullptr;
+    Renderer*       renderer = nullptr;
+    TextCache*      text     = nullptr;
+    Sound*          sound    = nullptr;
+
+    DummyGnss                    gnss;
+    std::unique_ptr<Router>      router;        // runs on router_thread only
+    coop::Thread                 router_thread; // keeps searches off the render loop
+    std::unique_ptr<Router>      detour_router; // D key: synchronous, main thread only (own actor)
+    RouteTracker                 tracker;
+    Ui                           ui;
+    std::unique_ptr<MapRenderer> map;
+    TileMap*                     tile_map = nullptr; // == map.get() when the real tiles are open
+
+    // routing state
+    SearchOptions               options;
+    Route                       current_route;
+    LatLon                      dest;
+    bool                        have_dest    = false;
+    bool                        routing      = false;
+    bool                        stopping     = false;
+    uint64_t                    route_req_ns = 0; // wall time of the last request (headless waits for it, max 30 s)
+    uint64_t                    req_id       = 0;
+    std::optional<RouteRequest> pending_req;         // newest request not yet handed to router_thread
+    coop::SingleEvent           route_requested;     // wakes router_task
+    std::string                 route_error;         // last failed search (shown briefly)
+    double                      route_error_at = -1; // real-time seconds when it failed
+    double                      real_time      = 0;  // accumulated real frame time
+    double                      rerouted_until = -1; // real time until which the "new route" notice shows
+
+    // live state
+    Fix                 last_fix;
+    TrackState          track;
+    UiState             ui_state;
+    bool                north_up     = false;
+    double              arrived_at   = -1; // sim time of arrival (headless stops ~2s later)
+    double              eta_base_sod = 0;  // seconds-of-day the sim clock's t=0 corresponds to
+    SmoothZoom          zoom;
+    SmoothHeading       view_heading;              // heading-up map rotation (eased)
+    double              panel_shift = 0;           // 0..1, eased: main map anchor moves to the right half while the panel is open
+    SmoothZoom          panel_zoom{0.6};           // enlarge panel scale (eases in as the point nears)
+    size_t              panel_zoom_for = SIZE_MAX; // maneuver the panel zoom belongs to
+    std::vector<double> route_cum;                 // cumulative length of current_route.shape (m)
+    double              along_m = 0;               // our progress along the route (for the passed part)
+    // 交差点名 for the next maneuver, looked up in the map when the route has none
+    uint64_t    junction_route    = 0;
+    size_t      junction_maneuver = SIZE_MAX;
+    std::string junction_name;
+    GeomBatch   geom; // route / car marker batch
+    // guidance bookkeeping / logs (task 06)
+    bool                was_approaching   = false;
+    size_t              approach_maneuver = 0;
+    double              drive_log_every   = 0; // NAV_DRIVE_LOG=<sec>: periodic speed log (0 = off)
+    double              next_drive_log    = 0;
+    std::vector<FPoint> route_px; // scratch: projected route
+
+    // last frame's map drawing (--stats)
+    uint64_t prof_map_ns     = 0;
+    int      prof_main_level = -1, prof_panel_level = -1;
+    uint64_t prof_main_verts = 0, prof_panel_verts = 0;
+
+    // resolve the route (preset / --from / --to / --cond), open map and router,
+    // request the first search. Returns false (and logs) on fatal error.
+    auto init(const Options& opts, const SimClock& clock, Renderer& renderer, TextCache& text, Sound& sound) -> bool;
+    auto update(double real_dt) -> void;
+    auto render() -> void;
+    // H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
+    auto handle_key(const std::string& key) -> bool;
+    // route searches; finishes after stop()
+    auto router_task() -> coop::Async<void>;
+    auto stop() -> void;
+    // headless holds the sim clock while a search runs (max 30 s)
+    auto waiting_for_route() const -> bool;
+    // the first search has finished (route or failure), or there is none
+    auto settled() const -> bool;
+
+    auto open_map() -> void;
+    auto apply_cond(const std::string& list) -> bool;
+    auto request_route(LatLon from, std::optional<double> heading = std::nullopt) -> void;
+    auto apply_route(Route route) -> void;
+    auto deviate() -> void;
+    auto log_guidance(const GuidanceEvent& e) -> void;
+    auto junction_for(size_t maneuver) -> const std::string&;
+    auto build_ui_state(const TrackState& track) -> UiState;
+    auto panel_view(size_t maneuver, FRect rect) const -> std::optional<MapView>;
+    auto panel_box_side(const UiState& s, size_t maneuver) const -> int;
+    auto draw_route(const MapView& view, int w, int h, bool emphasis) -> void;
+    auto project_route(const MapView& view) -> void;
+    auto set_label_keepout(const MapView& view, std::vector<FRect> mask, float route_hw) -> void;
+    auto draw_maneuver_point(const MapView& view, size_t maneuver) -> void;
+    auto draw_car(FPoint at, double rot_deg) -> void;
+    auto overview_view() const -> MapView;
+    auto draw_overview_overlay() -> void;
+};

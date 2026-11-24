@@ -1,0 +1,287 @@
+#include <array>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <coop/io.hpp>
+#include <coop/promise.hpp>
+#include <coop/runner.hpp>
+#include <coop/single-event.hpp>
+#include <fcntl.h>
+#include <gbm.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
+
+#include "../log.hpp"
+#include "display.hpp"
+
+// Direct KMS output: renders into a GBM surface and shows each frame with a
+// page flip; the flip-complete event arrives on the DRM fd. Uses the
+// connector's current mode (the HU: 720x480), else its preferred one.
+// Keyboards (development only; the car has none) are read from evdev.
+namespace {
+struct FbHolder {
+    int      fd;
+    uint32_t fb;
+};
+
+auto has_key(const int fd, const int code) -> bool {
+    auto bits = std::array<uint8_t, KEY_MAX / 8 + 1>();
+    if(ioctl(fd, EVIOCGBIT(EV_KEY, bits.size()), bits.data()) < 0) {
+        return false;
+    }
+    return bits[code / 8] & (1 << (code % 8));
+}
+
+struct KmsDisplay : Display {
+    int               fd           = -1;
+    gbm_device*       gbm          = nullptr;
+    gbm_surface*      surface      = nullptr;
+    uint32_t          connector_id = 0;
+    uint32_t          crtc_id      = 0;
+    drmModeModeInfo   mode         = {};
+    drmModeCrtc*      saved_crtc   = nullptr; // restored on exit
+    gbm_bo*           shown        = nullptr; // on screen
+    gbm_bo*           pending      = nullptr; // flip queued
+    std::vector<int>  keyboards;
+    coop::SingleEvent never;
+
+    auto fb_for(gbm_bo* const bo) -> uint32_t {
+        if(const auto h = static_cast<FbHolder*>(gbm_bo_get_user_data(bo))) {
+            return h->fb;
+        }
+        auto fb = uint32_t(0);
+        if(drmModeAddFB(fd, gbm_bo_get_width(bo), gbm_bo_get_height(bo), 24, 32, gbm_bo_get_stride(bo), gbm_bo_get_handle(bo).u32, &fb) != 0) {
+            LOG_ERROR(logger, "drmModeAddFB: {}", strerror(errno));
+            return 0;
+        }
+        gbm_bo_set_user_data(bo, new FbHolder{fd, fb}, [](gbm_bo*, void* const data) {
+            const auto h = static_cast<FbHolder*>(data);
+            drmModeRmFB(h->fd, h->fb);
+            delete h;
+        });
+        return fb;
+    }
+
+    auto on_flip() -> void {
+        if(shown != nullptr) {
+            gbm_surface_release_buffer(surface, shown);
+        }
+        shown = std::exchange(pending, nullptr);
+        presented.notify();
+    }
+
+    auto handle_events() -> void {
+        auto ctx              = drmEventContext{};
+        ctx.version           = 2;
+        ctx.page_flip_handler = [](int, unsigned, unsigned, unsigned, void* const data) {
+            static_cast<KmsDisplay*>(data)->on_flip();
+        };
+        drmHandleEvent(fd, &ctx);
+    }
+
+    auto swap() -> bool override {
+        ensure(eglSwapBuffers(egl_display, egl_surface), "eglSwapBuffers: 0x{:x}", eglGetError());
+        const auto bo = gbm_surface_lock_front_buffer(surface);
+        ensure(bo != nullptr, "gbm_surface_lock_front_buffer");
+        const auto fb = fb_for(bo);
+        if(shown == nullptr) {
+            // first frame: set the mode
+            const auto r = drmModeSetCrtc(fd, crtc_id, fb, 0, 0, &connector_id, 1, &mode);
+            shown        = bo;
+            presented.notify();
+            ensure(r == 0, "drmModeSetCrtc: {}", strerror(errno));
+            return true;
+        }
+        if(fb == 0 || drmModePageFlip(fd, crtc_id, fb, DRM_MODE_PAGE_FLIP_EVENT, this) != 0) {
+            LOG_ERROR(logger, "drmModePageFlip: {}", strerror(errno));
+            gbm_surface_release_buffer(surface, bo);
+            presented.notify(); // keep the render loop going
+            return false;
+        }
+        pending = bo;
+        return true;
+    }
+
+    auto flip_task() -> coop::Async<void> {
+        while(true) {
+            const auto r = co_await coop::wait_for_file(fd, true, false);
+            if(r.error) {
+                LOG_ERROR(logger, "drm fd error");
+                co_return;
+            }
+            handle_events();
+        }
+    }
+
+    auto keyboard_task(const int kfd) -> coop::Async<void> {
+        while(true) {
+            const auto r  = co_await coop::wait_for_file(kfd, true, false);
+            auto       ev = std::array<input_event, 16>();
+            const auto n  = read(kfd, ev.data(), sizeof(ev));
+            if(r.error || (n < 0 && errno != EAGAIN)) {
+                co_return; // unplugged
+            }
+            for(auto i = 0; i < n / int(sizeof(input_event)); i += 1) {
+                if(ev[i].type == EV_KEY && ev[i].value == 1 && on_key) {
+                    on_key(ev[i].code);
+                }
+            }
+        }
+    }
+
+    auto event_task() -> coop::Async<void> override {
+        auto& runner = *(co_await coop::reveal_runner());
+        runner.push_dependent_task(flip_task());
+        for(const auto kfd : keyboards) {
+            runner.push_dependent_task(keyboard_task(kfd));
+        }
+        co_await never; // the children do the work; cancelled with them
+    }
+
+    ~KmsDisplay() {
+        if(pending != nullptr) {
+            handle_events(); // wait for the queued flip (blocking, at exit only)
+        }
+        if(saved_crtc != nullptr) {
+            drmModeSetCrtc(fd, saved_crtc->crtc_id, saved_crtc->buffer_id, saved_crtc->x, saved_crtc->y, &connector_id, 1, &saved_crtc->mode);
+            drmModeFreeCrtc(saved_crtc);
+        }
+        if(shown != nullptr) {
+            gbm_surface_release_buffer(surface, shown);
+        }
+        deinit_egl();
+        if(surface != nullptr) {
+            gbm_surface_destroy(surface);
+        }
+        if(gbm != nullptr) {
+            gbm_device_destroy(gbm);
+        }
+        for(const auto kfd : keyboards) {
+            close(kfd);
+        }
+        if(fd >= 0) {
+            close(fd);
+        }
+    }
+};
+
+// pick connector, mode and CRTC on an opened card; false if nothing is connected
+auto pick_output(KmsDisplay& d) -> bool {
+    const auto res = drmModeGetResources(d.fd);
+    if(res == nullptr) {
+        return false;
+    }
+    auto found = false;
+    for(auto i = 0; i < res->count_connectors && !found; i += 1) {
+        const auto conn = drmModeGetConnector(d.fd, res->connectors[i]);
+        if(conn == nullptr) {
+            continue;
+        }
+        if(conn->connection == DRM_MODE_CONNECTED && conn->count_modes > 0) {
+            d.connector_id = conn->connector_id;
+            // keep the mode that is already set (what the HU negotiated)
+            if(const auto enc = conn->encoder_id != 0 ? drmModeGetEncoder(d.fd, conn->encoder_id) : nullptr) {
+                if(const auto crtc = enc->crtc_id != 0 ? drmModeGetCrtc(d.fd, enc->crtc_id) : nullptr) {
+                    if(crtc->mode_valid) {
+                        d.crtc_id = crtc->crtc_id;
+                        d.mode    = crtc->mode;
+                    }
+                    drmModeFreeCrtc(crtc);
+                }
+                drmModeFreeEncoder(enc);
+            }
+            if(d.crtc_id == 0) {
+                d.mode = conn->modes[0];
+                for(auto m = 0; m < conn->count_modes; m += 1) {
+                    if(conn->modes[m].type & DRM_MODE_TYPE_PREFERRED) {
+                        d.mode = conn->modes[m];
+                        break;
+                    }
+                }
+                for(auto e = 0; e < conn->count_encoders && d.crtc_id == 0; e += 1) {
+                    const auto enc = drmModeGetEncoder(d.fd, conn->encoders[e]);
+                    if(enc == nullptr) {
+                        continue;
+                    }
+                    for(auto c = 0; c < res->count_crtcs; c += 1) {
+                        if(enc->possible_crtcs & (1u << c)) {
+                            d.crtc_id = res->crtcs[c];
+                            break;
+                        }
+                    }
+                    drmModeFreeEncoder(enc);
+                }
+            }
+            found = d.crtc_id != 0;
+        }
+        drmModeFreeConnector(conn);
+    }
+    drmModeFreeResources(res);
+    return found;
+}
+} // namespace
+
+auto open_kms_display() -> std::unique_ptr<Display> {
+    auto d = std::make_unique<KmsDisplay>();
+
+    // $NAV_DRM_CARD, else the first card with a connected output
+    auto cards = std::vector<std::string>();
+    if(const auto e = std::getenv("NAV_DRM_CARD"); e != nullptr && e[0] != '\0') {
+        cards.push_back(e);
+    } else {
+        for(auto i = 0; i < 16; i += 1) {
+            cards.push_back("/dev/dri/card" + std::to_string(i));
+        }
+    }
+    auto card = std::string();
+    for(const auto& path : cards) {
+        if(!std::filesystem::exists(path)) {
+            continue;
+        }
+        d->fd = open(path.c_str(), O_RDWR | O_CLOEXEC);
+        if(d->fd >= 0 && pick_output(*d)) {
+            card = path;
+            break;
+        }
+        if(d->fd >= 0) {
+            close(d->fd);
+            d->fd = -1;
+        }
+    }
+    ensure(!card.empty(), "no DRM card with a connected output (is HDMI plugged in? access to /dev/dri: 'video' group)");
+    ensure(drmIsMaster(d->fd) || drmSetMaster(d->fd) == 0,
+           "{}: not DRM master (another compositor or app is using it: stop sway / hud first)", card);
+    d->saved_crtc = drmModeGetCrtc(d->fd, d->crtc_id);
+    d->width      = d->mode.hdisplay;
+    d->height     = d->mode.vdisplay;
+    LOG_INFO(logger, "kms: {} connector {} crtc {} mode {}x{}@{}", card, d->connector_id, d->crtc_id, d->width, d->height, d->mode.vrefresh);
+
+    d->gbm = gbm_create_device(d->fd);
+    ensure(d->gbm != nullptr, "gbm_create_device");
+    d->surface = gbm_surface_create(d->gbm, d->width, d->height, GBM_FORMAT_XRGB8888, GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+    ensure(d->surface != nullptr, "gbm_surface_create");
+    ensure(d->init_egl(EGL_PLATFORM_GBM_KHR, d->gbm, d->surface, GBM_FORMAT_XRGB8888));
+
+    for(const auto& e : std::filesystem::directory_iterator("/dev/input")) {
+        if(e.path().filename().string().starts_with("event")) {
+            const auto kfd = open(e.path().c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            if(kfd >= 0 && has_key(kfd, KEY_Q) && has_key(kfd, KEY_ESC)) {
+                d->keyboards.push_back(kfd);
+            } else if(kfd >= 0) {
+                close(kfd);
+            }
+        }
+    }
+    LOG_INFO(logger, "kms: {} keyboard(s)", d->keyboards.size());
+    return d;
+}

@@ -11,7 +11,7 @@
 // Columns: km, min, toll km, motorway km, turn (deg/km of shape heading change,
 // segments < 5 m merged), cost, solve s, and "diff km": the length of this
 // route that lies more than 30 m away from the first (baseline) route.
-// The last line is the union bbox of all routes (for s660-nav --overview-box).
+// The last line is the union bbox of all routes (for s660-hud --overview-box).
 
 #include <cctype>
 #include <cmath>
@@ -23,8 +23,8 @@
 #include <vector>
 
 #include "../../src/args.hpp"
-#include "../../src/presets.hpp"
-#include "../../src/valhalla-router.hpp"
+#include "../../src/nav/presets.hpp"
+#include "../../src/nav/valhalla-router.hpp"
 
 namespace {
 struct Xy {

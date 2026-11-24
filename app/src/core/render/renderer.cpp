@@ -1,0 +1,182 @@
+#include <cstring>
+
+#include <png.h>
+
+#include "../log.hpp"
+#include "renderer.hpp"
+
+namespace {
+constexpr auto vs_src = R"(
+attribute vec2 a_pos;
+attribute vec4 a_color;
+attribute vec2 a_uv;
+uniform vec4 u_xf; // ndc = pos * xf.xy + xf.zw
+varying vec4 v_color;
+varying vec2 v_uv;
+void main() {
+    gl_Position = vec4(a_pos * u_xf.xy + u_xf.zw, 0.0, 1.0);
+    v_color     = a_color;
+    v_uv        = a_uv;
+}
+)";
+
+// textures are GL_ALPHA (glyph atlas, the 1x1 white): only alpha modulates
+constexpr auto fs_src = R"(
+precision mediump float;
+uniform sampler2D u_tex;
+varying vec4 v_color;
+varying vec2 v_uv;
+void main() {
+    gl_FragColor = vec4(v_color.rgb, v_color.a * texture2D(u_tex, v_uv).a);
+}
+)";
+
+auto compile(const GLenum type, const char* const src) -> GLuint {
+    const auto s = glCreateShader(type);
+    glShaderSource(s, 1, &src, nullptr);
+    glCompileShader(s);
+    auto ok = GLint(0);
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if(!ok) {
+        auto log = std::array<char, 1024>();
+        glGetShaderInfoLog(s, log.size(), nullptr, log.data());
+        LOG_ERROR(logger, "shader compile failed: {}", log.data());
+        glDeleteShader(s);
+        return 0;
+    }
+    return s;
+}
+} // namespace
+
+auto Renderer::init(const int lw, const int lh) -> bool {
+    logical_w = lw;
+    logical_h = lh;
+
+    const auto* const ext = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    if(ext == nullptr || std::strstr(ext, "GL_OES_element_index_uint") == nullptr) {
+        LOG_WARN(logger, "GL_OES_element_index_uint missing: indexed draws will fail");
+    }
+
+    const auto vs = compile(GL_VERTEX_SHADER, vs_src);
+    const auto fs = compile(GL_FRAGMENT_SHADER, fs_src);
+    if(vs == 0 || fs == 0) {
+        return false;
+    }
+    program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glBindAttribLocation(program, 0, "a_pos");
+    glBindAttribLocation(program, 1, "a_color");
+    glBindAttribLocation(program, 2, "a_uv");
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    auto ok = GLint(0);
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if(!ok) {
+        LOG_ERROR(logger, "shader link failed");
+        return false;
+    }
+    glUseProgram(program);
+    u_xf = glGetUniformLocation(program, "u_xf");
+    glUniform1i(glGetUniformLocation(program, "u_tex"), 0);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+
+    const auto px = uint8_t(255);
+    glGenTextures(1, &white);
+    glBindTexture(GL_TEXTURE_2D, white);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 1, 1, 0, GL_ALPHA, GL_UNSIGNED_BYTE, &px);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    return true;
+}
+
+auto Renderer::deinit() -> void {
+    if(program != 0) {
+        glDeleteProgram(program);
+        glDeleteTextures(1, &white);
+        program = 0;
+    }
+}
+
+auto Renderer::begin_frame(const int w, const int h, const bool stretch) -> void {
+    out_w = w;
+    out_h = h;
+    if(stretch) {
+        vx = 0;
+        vy = 0;
+        vw = float(w);
+        vh = float(h);
+    } else {
+        const auto s = std::max(1, std::min(w / logical_w, h / logical_h));
+        vw           = float(logical_w * s);
+        vh           = float(logical_h * s);
+        vx           = std::floor((w - vw) / 2);
+        vy           = std::floor((h - vh) / 2);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    clip_rect.reset();
+    glViewport(0, 0, w, h);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glViewport(GLint(vx), GLint(h - vy - vh), GLsizei(vw), GLsizei(vh));
+    glUniform4f(u_xf, 2.f / logical_w, -2.f / logical_h, -1.f, 1.f);
+}
+
+auto Renderer::geometry(const Vertex* const v, const int nv, const int* const idx, const int ni, const GLuint tex) const -> void {
+    if(nv == 0) {
+        return;
+    }
+    glBindTexture(GL_TEXTURE_2D, tex != 0 ? tex : white);
+    constexpr auto stride = GLsizei(sizeof(Vertex));
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, &v->position);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, &v->color);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, &v->tex_coord);
+    if(idx == nullptr) {
+        glDrawArrays(GL_TRIANGLES, 0, nv);
+    } else {
+        glDrawElements(GL_TRIANGLES, ni, GL_UNSIGNED_INT, idx);
+    }
+}
+
+auto Renderer::clip(const Rect* const rect) const -> void {
+    if(rect == nullptr) {
+        clip_rect.reset();
+        glDisable(GL_SCISSOR_TEST);
+        return;
+    }
+    clip_rect     = *rect;
+    const auto sx = vw / logical_w;
+    const auto sy = vh / logical_h;
+    const auto x0 = std::lround(vx + rect->x * sx);
+    const auto x1 = std::lround(vx + (rect->x + rect->w) * sx);
+    const auto y0 = std::lround(vy + rect->y * sy);
+    const auto y1 = std::lround(vy + (rect->y + rect->h) * sy);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(GLint(x0), GLint(out_h - y1), GLsizei(x1 - x0), GLsizei(y1 - y0));
+}
+
+auto Renderer::save_png(const std::string& path) const -> bool {
+    auto px = std::vector<uint8_t>(size_t(out_w) * out_h * 4);
+    glReadPixels(0, 0, out_w, out_h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    auto image    = png_image{};
+    image.version = PNG_IMAGE_VERSION;
+    image.width   = png_uint_32(out_w);
+    image.height  = png_uint_32(out_h);
+    image.format  = PNG_FORMAT_RGBA;
+    for(auto i = size_t(3); i < px.size(); i += 4) {
+        px[i] = 255; // the framebuffer may carry alpha; the PNG should not
+    }
+    // negative stride: GL rows are bottom-up
+    if(png_image_write_to_file(&image, path.c_str(), 0, px.data(), -png_int_32(out_w * 4), nullptr) == 0) {
+        LOG_WARN(logger, "save png {}: {}", path, image.message);
+        return false;
+    }
+    return true;
+}

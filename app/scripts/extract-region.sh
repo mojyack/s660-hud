@@ -9,8 +9,8 @@
 #                          as the boundary and extracts with strategy=smart.
 #
 # Defaults:
-#   input    = nav/data/src/japan-latest.osm.pbf
-#   output   = nav/data/<region>.osm.pbf
+#   input    = app/data/src/japan-latest.osm.pbf
+#   output   = app/data/<region>.osm.pbf
 #
 # Idempotent: if the output already exists and is newer than input+boundary,
 # it is left as-is unless FORCE=1 is set in the environment.

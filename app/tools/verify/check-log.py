@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Check a headless s660-nav log (task 08-final, items 5 and 6).
+# Check a headless s660-hud log (task 08-final, items 5 and 6).
 #   - every GUIDE/REROUTE/ARRIVE event has a matching "SE <kind>" at the same sim time
 #   - per guidance class (street / highway): how late each threshold crossing fired
 #     (300/100 m on streets, 1000/300 m on highways; pass = 20 m after the point)

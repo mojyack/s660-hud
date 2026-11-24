@@ -6,14 +6,14 @@
 # (-j2, for the weak PSU / limited RAM) and installs into third_party/prefix/.
 #
 # Idempotent / resumable: re-running skips steps already done. To force a clean
-# rebuild, remove nav/third_party/valhalla and nav/third_party/prefix first.
+# rebuild, remove app/third_party/valhalla and app/third_party/prefix first.
 #
 # Env overrides: JOBS (default 2), BUILD_TYPE (default Release).
 set -euo pipefail
 
 # --- paths -----------------------------------------------------------------
-SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # nav/valhalla
-NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # nav
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # app/valhalla
+NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # app
 SRC_DIR="$NAV_DIR/third_party/valhalla"
 BUILD_DIR="$SRC_DIR/build"
 PREFIX_DIR="$NAV_DIR/third_party/prefix"

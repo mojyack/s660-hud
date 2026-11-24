@@ -7,9 +7,21 @@ project(
 )
 add_project_arguments('-Wno-missing-field-initializers', language: 'cpp')
 
-# renders one view of a .nmap with the app's TileMap (src/map/renderer.cpp)
+# renders one view of a .nmap with the app's TileMap (src/nav/map/renderer.cpp)
 executable(
     'mapview',
-    files('src/main.cpp', '../../src/map/renderer.cpp'),
-    dependencies: [dependency('sdl3'), dependency('sdl3-ttf')],
+    files(
+        'src/main.cpp',
+        '../../src/nav/map/renderer.cpp',
+        '../../src/core/render/renderer.cpp',
+        '../../src/core/render/text.cpp',
+        '../../src/core/display/display.cpp',
+    ),
+    dependencies: [
+        dependency('libpng'),
+        dependency('freetype2'),
+        dependency('egl'),
+        dependency('glesv2'),
+        dependency('coop'),
+    ],
 )

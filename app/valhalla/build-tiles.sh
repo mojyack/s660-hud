@@ -35,8 +35,8 @@ fi
 INPUT=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 OUTDIR="$2"
 
-SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # nav/valhalla
-NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # nav
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # app/valhalla
+NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # app
 PREFIX_DIR="$NAV_DIR/third_party/prefix"
 export PATH="$PREFIX_DIR/bin:$PATH"
 export LD_LIBRARY_PATH="$PREFIX_DIR/lib:${LD_LIBRARY_PATH:-}"

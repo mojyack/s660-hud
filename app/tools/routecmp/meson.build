@@ -23,7 +23,7 @@ endif
 
 executable(
     'routecmp',
-    files('main.cpp', '../../src/valhalla-router.cpp'),
+    files('main.cpp', '../../src/nav/valhalla-router.cpp'),
     dependencies: [
         valhalla_dep,
         dependency('protobuf'),

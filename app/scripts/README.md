@@ -1,7 +1,7 @@
 # nav データパイプライン
 
 地図データを OSM の生 PBF から、ナビが使う成果物（経路探索タイル・地図描画タイル）まで
-変換する手順。すべての生成物は `nav/data/` 以下に置き、git には入れない。
+変換する手順。すべての生成物は `app/data/` 以下に置き、git には入れない。
 
 入力の PBF を差し替え、対応する領域ファイル（`scripts/regions/<name>.geojson`）を足すだけで
 別の地域・日本全域に広げられるように作ってある。
@@ -20,11 +20,11 @@
 
 ## [1] ダウンロード
 
-Geofabrik の日本全域 PBF を `nav/data/src/japan-latest.osm.pbf` に置く。
+Geofabrik の日本全域 PBF を `app/data/src/japan-latest.osm.pbf` に置く。
 
 ```sh
-mkdir -p nav/data/src
-curl -C - -L -o nav/data/src/japan-latest.osm.pbf \
+mkdir -p app/data/src
+curl -C - -L -o app/data/src/japan-latest.osm.pbf \
     https://download.geofabrik.de/asia/japan/japan-latest.osm.pbf
 ```
 
@@ -36,15 +36,15 @@ curl -C - -L -o nav/data/src/japan-latest.osm.pbf \
 
 ```sh
 # osmium-tool をビルド（済みなら何もしない）
-sh nav/scripts/build-osmium.sh
-# バイナリ: nav/third_party/osmium-tool/build/osmium
+sh app/scripts/build-osmium.sh
+# バイナリ: app/third_party/osmium-tool/build/osmium
 
 # 四国を切り出す
-sh nav/scripts/extract-region.sh \
-    nav/data/src/japan-latest.osm.pbf shikoku nav/data/shikoku.osm.pbf
+sh app/scripts/extract-region.sh \
+    app/data/src/japan-latest.osm.pbf shikoku app/data/shikoku.osm.pbf
 ```
 
-- 領域の定義: `nav/scripts/regions/shikoku.geojson`（四国4県を囲むポリゴン。海峡の中を通して
+- 領域の定義: `app/scripts/regions/shikoku.geojson`（四国4県を囲むポリゴン。海峡の中を通して
   本州・九州の本土を含まない。瀬戸内の島、しまなみ海道の島（向島まで）、瀬戸大橋の島、小豆島、
   淡路島は大鳴門橋のたもとだけ含む）。
 - strategy は `smart`（既定）。ウェイは境界をまたいでも全ノードを含める。multipolygon の補完は
@@ -57,23 +57,23 @@ sh nav/scripts/extract-region.sh \
   （日本全域で後続の生成を試すとき用）。
 - 再実行すると、出力が入力・領域ファイルより新しければスキップする。`FORCE=1` で強制再生成。
 
-出力: `nav/data/shikoku.osm.pbf`。
+出力: `app/data/shikoku.osm.pbf`。
 
 ### デモ用の地点を探す
 
 ```sh
-sh nav/scripts/find-pois.sh            # 既定の入力: nav/data/shikoku.osm.pbf
+sh app/scripts/find-pois.sh            # 既定の入力: app/data/shikoku.osm.pbf
 ```
 
-駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `nav/data/pois.geojson` に書き出し、
+駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `app/data/pois.geojson` に書き出し、
 デモルートの候補（名前と座標）を表示する（`pick-pois.py`）。オフラインで動く。
 
 ## [3] 経路探索タイル（Valhalla）
 
-前提: `nav/valhalla/build.sh` で Valhalla のフォークをビルド済み（約 32 分。`third_party/prefix/bin/valhalla_build_tiles` ができる）。
+前提: `app/valhalla/build.sh` で Valhalla のフォークをビルド済み（約 32 分。`third_party/prefix/bin/valhalla_build_tiles` ができる）。
 
 ```sh
-CONCURRENCY=2 sh nav/valhalla/build-tiles.sh nav/data/shikoku.osm.pbf nav/data/valhalla
+CONCURRENCY=2 sh app/valhalla/build-tiles.sh app/data/shikoku.osm.pbf app/data/valhalla
 ```
 
 - 出力: `data/valhalla/valhalla.json`（`valhalla/valhalla.json.in` から生成）、`tiles/`、`tiles.tar`（アプリはこちらを mmap する）、`build-tiles-time.log`。
@@ -86,9 +86,9 @@ CONCURRENCY=2 sh nav/valhalla/build-tiles.sh nav/data/shikoku.osm.pbf nav/data/v
 ## [4] 地図描画タイル（自前の変換ツール `tools/maptile`）
 
 ```sh
-sh nav/scripts/build-maptiles.sh                                  # data/shikoku.osm.pbf -> data/map/shikoku.nmap
-sh nav/scripts/build-maptiles.sh nav/data/foo.osm.pbf foo         # 別の範囲 -> data/map/foo.nmap
-FORCE=1 sh nav/scripts/build-maptiles.sh                          # 強制的に作り直す
+sh app/scripts/build-maptiles.sh                                  # data/shikoku.osm.pbf -> data/map/shikoku.nmap
+sh app/scripts/build-maptiles.sh app/data/foo.osm.pbf foo         # 別の範囲 -> data/map/foo.nmap
+FORCE=1 sh app/scripts/build-maptiles.sh                          # 強制的に作り直す
 ```
 
 1. `tools/maptile` をビルド（meson、libosmium + GDAL）

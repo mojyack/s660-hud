@@ -5,9 +5,9 @@
 #include <string_view>
 #include <utility>
 
-#include "geo.hpp"
+#include "nav/geo.hpp"
 
-// Command-line options for s660-nav (task 03-skeleton §2). Parsed by a small
+// Command-line options for s660-hud (task 03-skeleton §2). Parsed by a small
 // hand-rolled parser (rather than cutil's args::Parser) because several options
 // take composite values ("lat,lon") and the --help text is worth laying out by
 // hand. parse_args() returns std::nullopt on error or --help (after printing).
@@ -116,8 +116,8 @@ inline auto print_usage(const char* const argv0) -> void {
                  "\n"
                  "presets: city, toll, winding, wide  (see --preset; coordinates in src/presets.hpp)\n"
                  "\n"
-                 "video driver: set SDL_VIDEO_DRIVER=kmsdrm (no compositor) or =wayland.\n"
-                 "  e.g. SDL_VIDEO_DRIVER=kmsdrm %s --hu\n",
+                 "output: a window inside a wayland session, else the DRM output directly (KMS);\n"
+                 "  NAV_DISPLAY=kms|wayland|headless overrides, e.g. NAV_DISPLAY=kms %s --hu\n",
                  argv0, argv0);
 }
 

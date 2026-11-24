@@ -1,0 +1,47 @@
+#pragma once
+#include <cstdint>
+
+#include "geom.hpp"
+
+// Color palette. Dark navy base matching the existing HUD (proto/hud/hud.c).
+struct Color {
+    uint8_t r, g, b, a = 255;
+
+    auto fcolor() const -> FColor {
+        return FColor{r / 255.f, g / 255.f, b / 255.f, a / 255.f};
+    }
+};
+
+inline auto mix(const Color a, const Color b, const float t) -> Color {
+    const auto l = [&](const uint8_t x, const uint8_t y) -> uint8_t {
+        return uint8_t(x + (y - x) * t);
+    };
+    return Color{l(a.r, b.r), l(a.g, b.g), l(a.b, b.b), l(a.a, b.a)};
+}
+
+namespace colors {
+// background / chrome (same tones as the HUD)
+constexpr auto bg0    = Color{8, 14, 26};     // top of background gradient
+constexpr auto bg1    = Color{2, 3, 8};       // bottom of background gradient
+constexpr auto dim    = Color{40, 52, 70};    // frames, inactive
+constexpr auto txt    = Color{235, 242, 250}; // primary text
+constexpr auto sub    = Color{130, 150, 175}; // secondary text
+constexpr auto off    = Color{80, 95, 120};   // inactive indicator text (still readable)
+constexpr auto grid   = Color{24, 34, 52};    // placeholder-map grid
+constexpr auto cyan   = Color{0, 220, 255};
+constexpr auto orange = Color{255, 150, 0};
+constexpr auto red    = Color{255, 40, 40};
+constexpr auto green  = Color{60, 255, 110};
+constexpr auto blue   = Color{60, 140, 255};
+
+// map / navigation
+constexpr auto panel_bg     = Color{14, 20, 34}; // enlarged-panel background
+constexpr auto panel_fg     = Color{20, 28, 46};
+constexpr auto route        = Color{70, 180, 255};   // the active route line
+constexpr auto route_hi     = Color{120, 215, 255};  // route emphasis in the panel
+constexpr auto route_casing = Color{2, 16, 40};      // dark outline under the route
+constexpr auto route_passed = Color{84, 98, 122};    // part of the route already driven
+constexpr auto car          = Color{60, 255, 110};   // own-vehicle marker
+constexpr auto band_bg      = Color{6, 10, 20, 220}; // info band background (alpha)
+constexpr auto arrow        = Color{90, 255, 150};   // maneuver arrow
+} // namespace colors

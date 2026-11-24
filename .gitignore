@@ -1,0 +1,8 @@
+ref/
+var/
+proto/kmsshow
+proto/hud/hud
+proto/dummy_hcd/*
+!proto/dummy_hcd/dummy_hcd.c
+!proto/dummy_hcd/Makefile
+__pycache__/

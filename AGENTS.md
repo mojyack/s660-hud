@@ -1,0 +1,40 @@
+# goal
+utilize HONDA S660's center display in three ways:
+1. vehicle information viewer
+2. music player
+3. car navigation
+
+# tips
+- this host is for AI agents. you can install packages with "doas pacman ..." freely.
+- do avoid redoing work, ask user for any uncertains.
+
+# directory layout
+single native C++ app (one process, multiple threads) built from nav; HUD and music player are added to it as features.
+```
+s660-hud/                 git root
+  AGENTS.md
+  docs/                   specs and plans: protocol-spec.md (HU/FTAvn protocol), nav-roadmap.md,
+                          nav-beta1-report.md, nav-decisions.md
+  app/                    the app (meson, C++23). executable: app/build/s660-hud. details: app/README.md
+    src/
+      main.cpp, args.hpp, app.*   entry, options, main loop / screen switching
+      core/               shared by all screens: display/ (kms, wayland, headless; non-blocking frame
+                          pacing via coop), render/ (GLES2, FreeType text), sound, colors, log
+      nav/                car navigation: routing (valhalla), tracking, map tiles, nav UI
+      vehicle/            (to add) FTAvn session + RCN decoding, ported from proto/
+      hud/                (to add) vehicle information screen
+      music/              (to add) music player
+      util/, macros/      symlinks into submodules/ (cutil, managed by submod)
+    tools/                maptile (OSM -> .nmap), mapview, routecmp, verify
+    valhalla/             valhalla fork: pinned commit, patches, build scripts
+    scripts/              map data generation (see scripts/README.md)
+    tasks/, reports/      worker task specs and their reports
+    data/, third_party/, submodules/, build*/, logs/   generated, not in git
+  proto/                  python/C prototypes (FTAvn session, HU simulator, kmsshow, hud.c).
+                          reference until ported to app/, then delete
+  prompts/                master prompts given to workers
+  ref/, var/              vendor binaries, captures, drive logs, misc artifacts (not in git)
+```
+- put a module in core/ only when more than one screen uses it; otherwise keep it in its feature dir.
+- create a feature dir when its implementation starts, not before.
+- source includes are relative to the including file (no include_directories).

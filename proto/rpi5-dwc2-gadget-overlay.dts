@@ -1,0 +1,52 @@
+// Adds the BCM2712 dwc2 OTG controller (Pi 5 USB-C port) to the *mainline*
+// bcm2712-rpi-5-b.dtb, which does not describe it. Mirrors the downstream
+// node (usb@480000 in raspberrypi/linux bcm2712.dtsi) + dwc2.dtbo FIFO sizes.
+// Build: dtc -@ -I dts -O dtb -o /boot/overlays/rpi5-dwc2-gadget.dtbo <this>
+// Enable: dtoverlay=rpi5-dwc2-gadget  in /boot/config.txt
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2712";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			dwc2_clk_usb: clk-usb-dwc2 {
+				compatible = "fixed-clock";
+				#clock-cells = <0>;
+				clock-frequency = <480000000>;
+				clock-output-names = "otg";
+			};
+			dwc2_usbphy: usbphy-dwc2 {
+				compatible = "usb-nop-xceiv";
+				#phy-cells = <0>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&axi>;
+		__overlay__ {
+			#address-cells = <2>;
+			#size-cells = <2>;
+			dwc2_usb: usb@1000480000 {
+				compatible = "brcm,bcm2835-usb";
+				reg = <0x10 0x00480000 0x0 0x10000>;
+				interrupts = <0 73 4>; /* GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH */
+				#address-cells = <1>;
+				#size-cells = <0>;
+				clocks = <&dwc2_clk_usb>;
+				clock-names = "otg";
+				phys = <&dwc2_usbphy>;
+				phy-names = "usb2-phy";
+				power-domains = <&power 6>; /* RPI_POWER_DOMAIN_USB */
+				dr_mode = "peripheral";
+				g-np-tx-fifo-size = <32>;
+				g-rx-fifo-size = <558>;
+				g-tx-fifo-size = <512 512 512 512 512 256 256>;
+				status = "okay";
+			};
+		};
+	};
+};

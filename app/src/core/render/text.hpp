@@ -1,0 +1,68 @@
+#pragma once
+#include <array>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+
+#include <ft2build.h>
+#include FT_FREETYPE_H
+
+#include "renderer.hpp"
+
+// Text drawing with FreeType and one GL_ALPHA glyph atlas. Japanese needs no
+// shaping, so a string is laid out by summing glyph advances (no HarfBuzz).
+// Glyphs are rasterized on first use; when the atlas is full it is cleared and
+// refilled from the glyphs still in use (each draw() is its own draw call, so
+// earlier strings of the frame are unaffected).
+enum class FontSize {
+    xs, // 13px  - minor labels (>= the 12px floor of §2-8)
+    sm, // 15px
+    md, // 20px
+    lg, // 28px bold - names / distances in the enlarged panel
+    xl, // 36px bold - countdown distance in the enlarged panel
+    count,
+};
+
+enum class Align {
+    left,
+    center,
+    right,
+};
+
+struct TextCache {
+    struct Glyph {
+        float u0, v0, u1, v1;
+        int   w, h;      // bitmap size
+        int   left, top; // bitmap offset from the pen position (top: up from the baseline)
+        int   advance;
+    };
+    struct Font {
+        FT_Face face   = nullptr;
+        int     ascent = 0; // px above the baseline
+        int     height = 0; // ascent + descent: the text box height
+    };
+    static constexpr auto atlas_size = 2048; // VideoCore IV max texture size
+
+    const Renderer*                           renderer = nullptr;
+    FT_Library                                ft       = nullptr;
+    std::array<Font, size_t(FontSize::count)> fonts;
+    std::unordered_map<uint64_t, Glyph>       glyphs; // (size << 32 | codepoint)
+    GLuint                                    atlas = 0;
+    int                                       pen_x = 0, pen_y = 0, row_h = 0; // shelf packer
+
+    auto init(const Renderer& r, const char* regular, const char* bold) -> bool;
+    auto deinit() -> void;
+
+    // nullptr when the atlas is full
+    auto glyph(FontSize size, char32_t cp) -> const Glyph*;
+    auto clear_atlas() -> void;
+
+    // pixel size of a string (height: the font's text box)
+    auto measure(FontSize size, std::string_view s, int* w, int* h) -> void;
+    // `s` as is if it is at most `max_w` px wide, else cut at a character
+    // boundary with "…" appended
+    auto fit(FontSize size, const std::string& s, int max_w) -> std::string;
+    auto width(FontSize size, std::string_view s) -> int;
+    // draw `s`; x is the anchor per `align`, y is the top of the text box
+    auto draw(FontSize size, std::string_view s, float x, float y, Align align, Color c) -> void;
+};

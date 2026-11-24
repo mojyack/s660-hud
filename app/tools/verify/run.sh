@@ -1,10 +1,10 @@
 #!/bin/sh
-# usage: tools/verify/run.sh NAME [s660-nav args...]
-# Runs build-08/s660-nav (or $NAV_BIN) under /usr/bin/time -v, writes
+# usage: tools/verify/run.sh NAME [s660-hud args...]
+# Runs build/s660-hud (or $NAV_BIN) under /usr/bin/time -v, writes
 # reports/08-final/NAME.log (ANSI colours stripped) and NAME.time.
 set -u
 name=$1; shift
-bin=${NAV_BIN:-./build-08/s660-nav}
+bin=${NAV_BIN:-./build/s660-hud}
 out=reports/08-final
 mkdir -p "$out"
 start=$(date +%s.%N)
