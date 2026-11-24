@@ -45,4 +45,11 @@ constexpr auto car_lit      = Color{150, 255, 180};  // own-vehicle marker, left
 constexpr auto car_shade    = Color{20, 165, 70};    // ... right (shaded) half
 constexpr auto band_bg      = Color{6, 10, 20, 220}; // info band background (alpha)
 constexpr auto arrow        = Color{90, 255, 150};   // maneuver arrow
+
+// enforcement points (docs/enforcement.md)
+constexpr auto enf_fixed = Color{255, 40, 40}; // オービス
+constexpr auto enf_past  = Color{255, 150, 0}; // past places (ネズミ捕り / 検問 / 移動式)
+constexpr auto enf_dark  = Color{14, 20, 34};  // inside the past-place rings
+constexpr auto enf_grey  = Color{26, 34, 50};  // N システム / tunnel box
+constexpr auto sign_blue = Color{20, 70, 200}; // speed-limit sign numerals
 } // namespace colors

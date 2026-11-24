@@ -58,7 +58,8 @@ struct DummyGnss final : PositionSource {
     LatLon last_pos{34.0, 133.0};
     bool   have_pos = false;
 
-    double       noise_m = 0; // gaussian noise (sigma, m) on the reported position; 0 = off
+    double       noise_m      = 0; // gaussian noise (sigma, m) on the reported position; 0 = off
+    double       speed_factor = 1; // drive this much faster than the profile (verification: over the limit)
     std::mt19937 rng{20261123};
 
     auto rebuild_profile() -> void;

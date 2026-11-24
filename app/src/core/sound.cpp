@@ -1,12 +1,11 @@
 #include "sound.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <numbers>
-#include <algorithm>
-
 
 #include "log.hpp"
 
@@ -56,6 +55,10 @@ auto se_name(const Se kind) -> const char* {
         return "reroute";
     case Se::arrive:
         return "arrive";
+    case Se::enf_first:
+        return "enf-first";
+    case Se::enf_over:
+        return "enf-over";
     default:
         return "?";
     }
@@ -83,6 +86,17 @@ auto Sound::init(const bool open_device) -> void {
     tone(arrive, rate, 0.00, 0.30, 1046.5, 0.30, 5.0); // C6
     tone(arrive, rate, 0.14, 0.30, 1318.5, 0.30, 5.0); // E6
     tone(arrive, rate, 0.28, 0.55, 1568.0, 0.32, 4.0); // G6 (major arpeggio)
+
+    // enforcement point: E6 / C6 alternating, a little square (alarm-like,
+    // unlike any guidance sound; docs/enforcement.md)
+    auto& enf_first = pcm[size_t(Se::enf_first)];
+    for(auto i = 0; i < 4; i += 1) {
+        tone(enf_first, rate, i * 0.14, 0.13, i % 2 == 0 ? 1318.5 : 1046.5, 0.28, 6.0, 0.3);
+    }
+    auto& enf_over = pcm[size_t(Se::enf_over)]; // the same, faster and longer
+    for(auto i = 0; i < 6; i += 1) {
+        tone(enf_over, rate, i * 0.10, 0.09, i % 2 == 0 ? 1318.5 : 1046.5, 0.28, 6.0, 0.3);
+    }
 
     // --- device ---
     if(!open_device) {
@@ -131,7 +145,7 @@ auto Sound::play(const Se kind, const double sim_time) -> void {
 }
 
 auto Sound::loop() -> void {
-    constexpr auto duck_to   = 0.35f;            // music level under an effect
+    constexpr auto duck_to   = 0.35f;             // music level under an effect
     constexpr auto duck_step = 1.f / (rate / 20); // 50 ms ramps
     auto           buf       = std::vector<float>(period * 2);
     auto           out       = std::vector<int16_t>(period * 2);

@@ -9,6 +9,7 @@
 #include "../core/colors.hpp"
 #include "../core/render/renderer.hpp"
 #include "../core/render/text.hpp"
+#include "enforcement.hpp"
 #include "nav-types.hpp"
 
 // On-screen chrome drawn on top of the map (§2-6): the always-on info band
@@ -50,6 +51,18 @@ struct UiState {
     std::string error;     // failed search notice ("" = none)
     std::string dest_name; // "" = unknown
 
+    // enforcement warning tile (docs/enforcement.md)
+    struct Enf {
+        bool     active    = false;
+        uint32_t idx       = 0; // which point (a different one crossfades the content)
+        EnfKind  kind      = EnfKind::orbis;
+        uint16_t limit_kmh = 0;
+        double   dist_m    = 0;
+        float    frac      = 1;     // remaining / start distance (the gauge)
+        bool     over      = false; // over the limit: the speed turns red
+        uint32_t beeps     = 0;     // sounds so far (a change flashes the tile's top line)
+    } enf;
+
     // search condition indicators (§2-4)
     bool use_tolls = true;
     bool winding   = false;
@@ -89,13 +102,21 @@ struct Ui {
         Anim                   shown;
         Anim                   on;
     };
-    bool                started = false;
-    Anim                panel   = {0, 0.3f}; // enlarge panel slide-in; the main map and the notice move with it
-    Crossfade<UiState>  panel_s;             // panel content (crossfades to the next point; frozen while closing)
-    Crossfade<UiState>  band_s;              // info band content (arrow / mode)
-    Anim                notice = {0, 0.25f};
-    Crossfade<Notice>   notice_s;
-    std::array<Chip, 6> chips; // status strip: heading, toll, winding, wide, fast-forward, pause
+    bool                    started = false;
+    Anim                    panel   = {0, 0.3f}; // enlarge panel slide-in; the main map and the notice move with it
+    Crossfade<UiState>      panel_s;             // panel content (crossfades to the next point; frozen while closing)
+    Crossfade<UiState>      band_s;              // info band content (arrow / mode)
+    Anim                    notice = {0, 0.25f};
+    Crossfade<Notice>       notice_s;
+    std::array<Chip, 6>     chips;                  // status strip: heading, toll, winding, wide, fast-forward, pause
+    Anim                    enf = {0, 0.3f};        // enforcement tile: slides in from the right, fades
+    Crossfade<UiState::Enf> enf_s;                  // its content (another point crossfades)
+    Anim                    enf_over  = {0, 0.25f}; // speed number white -> red
+    float                   enf_flash = 0;          // top line flash on each sound, 1 -> 0 in 0.4 s
+    uint32_t                enf_beeps = 0;
+
+    static constexpr auto enf_tile_w = 76.f, enf_tile_h = 100.f;
+    static auto           enf_tile_rect(int w, int h) -> FRect;
 
     // Draw the overlay into the (0,0,w,h) logical rect, on top of the main map.
     // When the panel is open, `draw_panel_map(rect)` is called after the panel
@@ -113,7 +134,17 @@ struct Ui {
     auto draw_panel_content(const Renderer& r, TextCache& text, const UiState& s, int w, int h, float dx) -> void;
     auto draw_status(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
     auto draw_notices(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
+    auto draw_enf_tile(const Renderer& r, TextCache& text, int w, int h) -> void;
+    auto draw_enf_content(const Renderer& r, TextCache& text, const UiState::Enf& e, FRect box) -> void;
 };
+
+// enforcement-point icons (map and tile), about 18 px, centred on (cx,cy):
+// the shapes go into `b` (flush it), then enf_icon_letter() draws the letter
+// of the kinds that have one on top
+auto enf_icon_shape(GeomBatch& b, EnfKind kind, float cx, float cy) -> void;
+auto enf_icon_letter(TextCache& text, EnfKind kind, float cx, float cy) -> void;
+auto enf_color(EnfKind kind) -> Color;
+auto enf_name(EnfKind kind) -> const char*;
 
 // maneuver arrow (shape per type / turn degree), centred at (cx,cy) in a box
 // about `size` px square, with a dark outline. Queued into `b`; the caller flushes.

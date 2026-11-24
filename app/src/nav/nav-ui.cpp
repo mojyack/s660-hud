@@ -34,7 +34,7 @@ auto fmt_clock(const double seconds_of_day) -> std::string {
 
 namespace {
 // nominal pixel size of each FontSize (TextCache::init)
-constexpr float font_px[] = {13, 15, 20, 28, 36};
+constexpr float font_px[] = {13, 15, 20, 28, 36, 20, 12, 16};
 
 // TextCache draws from the top of the line box (Noto CJK: 1.45 em tall, the
 // glyphs' visual centre ~0.74 em below the top): top y that centres `f` on cy
@@ -413,6 +413,9 @@ auto Ui::chrome_rects(const int w, const int h) const -> std::vector<FRect> {
         const auto cx = w * (0.5f + 0.25f * panel.value());
         v.push_back({cx - 110, status_h + 2, 220, 30});
     }
+    if(enf.t > 0) {
+        v.push_back(enf_tile_rect(w, h));
+    }
     return v;
 }
 
@@ -486,6 +489,23 @@ auto Ui::update(const UiState& s, double dt) -> void {
     }
     notice.step(n.msg != nullptr, dt);
 
+    // enforcement tile: the content keeps its last state while it slides out
+    if(s.enf.active && enf.t == 0) {
+        enf_s.reset(s.enf);
+    } else if(s.enf.active) {
+        enf_s.update(s.enf, s.enf.idx != enf_s.cur.idx, dt);
+    } else {
+        enf_s.k.step(true, dt);
+    }
+    enf.dur = s.enf.active ? 0.3f : 0.25f;
+    enf.step(s.enf.active, dt);
+    enf_over.step(s.enf.active && s.enf.over, dt);
+    if(s.enf.beeps != enf_beeps) {
+        enf_beeps = s.enf.beeps;
+        enf_flash = 1;
+    }
+    enf_flash = std::max(0.f, enf_flash - float(dt) / 0.4f);
+
     auto mult = std::array<char, 8>();
     std::snprintf(mult.data(), mult.size(), "×%d", int(s.speed_mult));
     const char* const labels[] = {s.north_up ? "N↑" : "進行↑", "有料", "曲", "広", mult.data(), "停止中"};
@@ -513,6 +533,9 @@ auto Ui::draw(const Renderer& r, TextCache& text, const UiState& s, const int w,
     draw_info_band(r, text, s, w, h);
     draw_status(r, text, s, w, h);
     draw_notices(r, text, s, w, h);
+    if(enf.t > 0) {
+        draw_enf_tile(r, text, w, h);
+    }
 }
 
 auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
@@ -565,7 +588,8 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
     // right: speed
     auto spd = std::array<char, 16>();
     std::snprintf(spd.data(), spd.size(), "%d", int(std::round(s.speed_mps * 3.6)));
-    text.draw(FontSize::lg, spd.data(), w - 40.f, text_top(FontSize::lg, cy), Align::right, colors::txt);
+    // red while over the limit of the warned point
+    text.draw(FontSize::lg, spd.data(), w - 40.f, text_top(FontSize::lg, cy), Align::right, mix(colors::txt, colors::red, enf_over.value()));
     text.draw(FontSize::xs, "km/h", w - 4.f, text_top(FontSize::xs, cy + 3), Align::right, colors::sub);
 }
 
@@ -808,4 +832,148 @@ auto draw_icon_sheet(const Renderer& renderer, TextCache& text) -> void {
         b.flush(renderer);
         text.draw(FontSize::xs, items[i].label, cx - 36, cy + 36, Align::left, colors::txt);
     }
+}
+
+// ---- enforcement points (docs/enforcement.md) ----
+
+auto enf_color(const EnfKind kind) -> Color {
+    switch(kind) {
+    case EnfKind::orbis:
+        return colors::enf_fixed;
+    case EnfKind::nsystem:
+    case EnfKind::tunnel:
+        return colors::sub;
+    default:
+        return colors::enf_past;
+    }
+}
+
+auto enf_name(const EnfKind kind) -> const char* {
+    switch(kind) {
+    case EnfKind::orbis:
+        return "オービス";
+    case EnfKind::nsystem:
+        return "Nシステム";
+    case EnfKind::tunnel:
+        return "トンネル";
+    case EnfKind::rat:
+        return "取締り";
+    case EnfKind::check:
+        return "検問";
+    case EnfKind::mobile:
+        return "移動式";
+    }
+    return "";
+}
+
+namespace {
+// camera glyph (~11x8) centred on (cx,cy); `hole` is the lens colour
+auto camera(GeomBatch& b, const float cx, const float cy, const Color c, const Color hole) -> void {
+    b.round_rect(cx - 5.5f, cy - 3.5f, 11, 8, 1.5f, c);
+    b.rect(cx - 2.5f, cy - 5.5f, 5, 2.5f, c);
+    b.disc({cx, cy + 0.6f}, 2.4f, hole, 12);
+}
+
+auto enf_letter(const EnfKind kind) -> const char* {
+    switch(kind) {
+    case EnfKind::rat:
+        return "取";
+    case EnfKind::check:
+        return "検";
+    case EnfKind::nsystem:
+        return "N";
+    case EnfKind::tunnel:
+        return "T";
+    default:
+        return nullptr; // a camera
+    }
+}
+} // namespace
+
+auto enf_icon_shape(GeomBatch& b, const EnfKind kind, const float cx, const float cy) -> void {
+    switch(kind) {
+    case EnfKind::orbis:
+        // red rounded square, white rim, white camera
+        b.round_rect(cx - 9, cy - 9, 18, 18, 4, colors::txt);
+        b.round_rect(cx - 7, cy - 7, 14, 14, 2.5f, colors::enf_fixed);
+        camera(b, cx, cy, colors::txt, colors::enf_fixed);
+        break;
+    case EnfKind::nsystem:
+    case EnfKind::tunnel:
+        b.round_rect(cx - 7, cy - 7, 14, 14, 3, colors::sub);
+        b.round_rect(cx - 5.5f, cy - 5.5f, 11, 11, 2, colors::enf_grey);
+        break;
+    default:
+        // past places: dark disc in an orange ring
+        b.disc({cx, cy}, 10, colors::enf_past, 20);
+        b.disc({cx, cy}, 8, colors::enf_dark, 20);
+        if(kind == EnfKind::mobile) {
+            camera(b, cx, cy, colors::enf_past, colors::enf_dark);
+        }
+        break;
+    }
+}
+
+auto enf_icon_letter(TextCache& text, const EnfKind kind, const float cx, const float cy) -> void {
+    if(const auto l = enf_letter(kind)) {
+        text.draw_centered(FontSize::xsb, l, cx, cy, enf_color(kind));
+    }
+}
+
+auto Ui::enf_tile_rect(const int w, const int h) -> FRect {
+    // bottom right of the live map, above the speed (the same with the panel open)
+    return {float(w) - enf_tile_w - 6, float(h) - band_h - enf_tile_h - 6, enf_tile_w, enf_tile_h};
+}
+
+auto Ui::draw_enf_content(const Renderer& r, TextCache& text, const UiState::Enf& e, const FRect box) -> void {
+    const auto cx  = box.x + box.w / 2;
+    const auto col = enf_color(e.kind);
+    // kind icon
+    batch.rect(box.x, box.y, box.w, 3, col);
+    enf_icon_shape(batch, e.kind, cx, box.y + 15);
+    // speed-limit sign (white, red ring) or, unknown, the kind's name
+    const auto sy = box.y + 48;
+    if(e.limit_kmh > 0) {
+        // red ring, white face: stacked discs (fans have no seams; a ring of
+        // quads, or a sub-pixel white rim, showed as dots on the edge)
+        batch.disc({cx, sy}, 21, colors::enf_fixed, 32);
+        batch.disc({cx, sy}, 16.5f, colors::txt, 32);
+    }
+    batch.flush(r);
+    enf_icon_letter(text, e.kind, cx, box.y + 15);
+    if(e.limit_kmh > 0) {
+        auto num = std::array<char, 8>();
+        std::snprintf(num.data(), num.size(), "%d", int(e.limit_kmh));
+        const auto f = e.limit_kmh >= 100 ? FontSize::smb : FontSize::mdb;
+        text.draw_ink_centered(f, num.data(), cx, sy, colors::sign_blue);
+    } else {
+        text.draw(FontSize::xs, enf_name(e.kind), cx, text_top(FontSize::xs, sy), Align::center, col);
+    }
+    // remaining distance and its gauge (full at the start, empty at the point)
+    text.draw(FontSize::mdb, fmt_distance(e.dist_m), cx, text_top(FontSize::mdb, box.y + 81), Align::center, colors::txt);
+    batch.rect(box.x + 8, box.y + box.h - 5, box.w - 16, 2, colors::dim);
+    batch.rect(box.x + 8, box.y + box.h - 5, (box.w - 16) * std::clamp(e.frac, 0.f, 1.f), 2, col);
+    batch.flush(r);
+}
+
+auto Ui::draw_enf_tile(const Renderer& r, TextCache& text, const int w, const int h) -> void {
+    // slides in from 24 px to the right while fading in; out the same way
+    const auto v   = enf.value();
+    auto       box = enf_tile_rect(w, h);
+    box.x          = std::round(box.x + 24 * (1 - v));
+    r.set_alpha(v);
+    batch.round_rect(box.x, box.y, box.w, box.h, 6, colors::band_bg);
+    batch.flush(r);
+    // another point: the content crossfades
+    if(enf_s.out() > 0 && enf_s.prev.active) {
+        r.set_alpha(v * enf_s.out());
+        draw_enf_content(r, text, enf_s.prev, box);
+    }
+    r.set_alpha(v * (enf_s.prev.active ? enf_s.in() : 1.f));
+    draw_enf_content(r, text, enf_s.cur, box);
+    if(enf_flash > 0) {
+        r.set_alpha(v * enf_flash);
+        r.fill_rect(box.x, box.y, box.w, 3, colors::txt);
+    }
+    r.set_alpha(1);
 }

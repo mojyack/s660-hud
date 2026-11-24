@@ -256,7 +256,7 @@ auto DummyGnss::sample(const double sim_time) -> Fix {
     // integrate in <= 0.1 s steps (headless x16 frames are 0.53 s)
     while(dt > 1e-9) {
         const auto h   = std::min(dt, 0.1);
-        const auto tgt = std::max(target_speed_at(along), along < total - 0.3 ? 0.5 : 0.0); // never stall short of the end
+        const auto tgt = std::max(target_speed_at(along) * speed_factor, along < total - 0.3 ? 0.5 : 0.0); // never stall short of the end
         if(v < tgt) {
             v = std::min(tgt, v + accel_mps2 * h);
         } else {

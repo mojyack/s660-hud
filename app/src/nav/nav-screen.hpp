@@ -1,9 +1,11 @@
 #pragma once
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <coop/generator.hpp>
@@ -17,6 +19,7 @@
 #include "../core/toast.hpp"
 #include "clock.hpp"
 #include "dummy-gnss.hpp"
+#include "enforcement.hpp"
 #include "map-renderer.hpp"
 #include "nav-ui.hpp"
 #include "route-tracker.hpp"
@@ -151,6 +154,26 @@ struct NavScreen {
     double              next_drive_log    = 0;
     std::vector<FPoint> route_px; // scratch: projected route
 
+    // enforcement points (--enforcement; docs/enforcement.md). The TSV is read
+    // on enf_loader; enf_db is handed over by enf_loaded (release / acquire)
+    std::unique_ptr<EnfDb> enf_db;
+    std::thread            enf_loader;
+    std::atomic<bool>      enf_loaded = false;
+    bool                   enf_ready  = false; // enf_db usable on this thread (null if loading failed)
+    bool                   enf_free   = false; // NAV_ENF_FREE=1: always the no-route judgement (verification)
+    std::vector<EnfHit>    enf_hits;           // points on current_route
+    uint64_t               enf_hits_route = 0; // the route id enf_hits belong to
+    bool                   enf_hits_valid = false;
+    EnfWarner              enf_warner;
+    uint32_t               enf_beeps = 0;
+    Anim                   enf_icons = {0, 0.4f}; // map icons fade in once the data is read
+    struct EnfVis {
+        FPoint   at;
+        float    d2; // squared screen distance from the car
+        uint32_t idx;
+    };
+    std::vector<EnfVis> enf_vis; // scratch: icons on screen
+
     // last frame's map drawing (--stats)
     uint64_t prof_map_ns     = 0;
     int      prof_main_level = -1, prof_panel_level = -1;
@@ -198,6 +221,8 @@ struct NavScreen {
     auto draw_car(FPoint at, double rot_deg) -> void;
     auto draw_dest_pin(FPoint at) -> void;
     auto drop_route() -> void; // the current route starts fading out
+    auto update_enforcement(double now, double real_dt) -> void;
+    auto draw_enf_icons(const MapView& view) -> void;
     auto overview_view() const -> MapView;
     auto draw_overview_overlay() -> void;
 };

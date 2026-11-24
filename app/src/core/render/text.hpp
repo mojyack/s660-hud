@@ -15,12 +15,14 @@
 // refilled from the glyphs still in use (each draw() is its own draw call, so
 // earlier strings of the frame are unaffected).
 enum class FontSize {
-    xs, // 13px  - minor labels (>= the 12px floor of §2-8)
-    sm, // 15px
-    md, // 20px
-    lg, // 28px bold - names / distances in the enlarged panel
-    xl, // 36px bold - countdown distance in the enlarged panel
+    xs,  // 13px  - minor labels (>= the 12px floor of §2-8)
+    sm,  // 15px
+    md,  // 20px
+    lg,  // 28px bold - names / distances in the enlarged panel
+    xl,  // 36px bold - countdown distance in the enlarged panel
     mdb, // 20px bold - the music screen's track number
+    xsb, // 12px bold - letters in map icons (取 / 検 / N)
+    smb, // 16px bold - 3-digit speed-limit signs
     count,
 };
 
@@ -69,6 +71,9 @@ struct TextCache {
     auto ink_rows(FontSize size, std::string_view s) -> std::pair<int, int>;
     // draw `s`; x is the anchor per `align`, y is the top of the text box
     auto draw(FontSize size, std::string_view s, float x, float y, Align align, Color c) -> void;
+    // draw `s` with its ink box (not the advance / line box) centred on (cx, cy)
+    // (numerals in a round sign)
+    auto draw_ink_centered(FontSize size, std::string_view s, float cx, float cy, Color c) -> void;
     // draw the first character of `s` with its ink box centred on (cx, cy)
     // (for symbols like ♪ that sit off-centre in the font box)
     auto draw_centered(FontSize size, std::string_view s, float cx, float cy, Color c) -> void;

@@ -37,7 +37,7 @@ auto TextCache::init(const Renderer& r, const char* const regular, const char* c
         const char* path;
         int         px;
     };
-    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}, {bold, 20}};
+    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}, {bold, 20}, {bold, 12}, {bold, 16}};
     for(auto i = size_t(0); i < fonts.size(); i += 1) {
         auto& f = fonts[i];
         ensure(FT_New_Face(ft, specs[i].path, 0, &f.face) == 0, "font {}", specs[i].path);
@@ -209,6 +209,25 @@ auto TextCache::draw(const FontSize size, const std::string_view s, const float 
         pen += g.advance;
     }
     renderer->geometry(v.data(), int(v.size()), idx.data(), int(idx.size()), atlas);
+}
+
+auto TextCache::draw_ink_centered(const FontSize size, const std::string_view s, const float cx, const float cy, const Color c) -> void {
+    // ink columns as draw() places them, from a pen starting at 0
+    width(size, s); // every glyph in the atlas
+    auto left = INT_MAX, right = INT_MIN, pen = 0;
+    for(auto i = size_t(0); i < s.size();) {
+        const auto& g = *glyph(size, next_cp(s, i));
+        if(g.w > 0) {
+            left  = std::min(left, pen + g.left);
+            right = std::max(right, pen + g.left + g.w);
+        }
+        pen += g.advance;
+    }
+    if(left > right) {
+        return;
+    }
+    const auto [top, bottom] = ink_rows(size, s);
+    draw(size, s, std::round(cx - (left + right) / 2.f), std::round(cy - (top + bottom) / 2.f), Align::left, c);
 }
 
 auto TextCache::draw_centered(const FontSize size, const std::string_view s, const float cx, const float cy, const Color c) -> void {

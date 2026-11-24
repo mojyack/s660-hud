@@ -24,6 +24,8 @@ enum class Se {
     pass,      // 通過
     reroute,   // リルート
     arrive,    // 到着
+    enf_first, // 取締り地点の警告: 始まり
+    enf_over,  // ... 速度超過のまま 1 km / 500 m / 200 m
     count,
 };
 

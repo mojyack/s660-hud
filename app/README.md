@@ -162,9 +162,9 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 **オーディオ（HDMI 音声）**: 音楽と SE を 1 本のステレオ 44.1 kHz のストリームにして ALSA のデバイス（`NAV_ALSA_DEVICE`、既定 `default`）に出す。専用の音声スレッドが書く（ブロックする書き込み。バッファ約 100 ms）。何も鳴らないときも無音を流し続ける。HU は HDMI 音声を鳴らすことを確認済み。
 画面なしで音を確かめるときは `NAV_DISPLAY=headless`（`--headless` は付けない）: 実時間で動き、音も出る。
 - 起動時のログ `sound: audio device opened (48000 Hz)` / `sound: no audio device (...), continuing silent` で状態が分かる。デバイスが無くても落ちない。
-- HDMI をつないでいない今のこのホストは `/proc/asound/cards` が空（`--sound-test` は「no audio device」で終了）。HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認し、`./build/s660-hud --sound-test` で 5 種類の音を鳴らす。
+- HDMI をつないでいない今のこのホストは `/proc/asound/cards` が空（`--sound-test` は「no audio device」で終了）。HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認し、`./build/s660-hud --sound-test` で 7 種類の音を鳴らす。
 - 既定のデバイスが HDMI にならないときは `NAV_ALSA_DEVICE` で指定する（例: `aplay -L` に出る `hdmi:CARD=vc4hdmi0` など）か、`~/.asoundrc` の `defaults.pcm.card` を vc4hdmi のカード番号にする。音を出さずに試すなら `NAV_ALSA_DEVICE=null`。
-- `--dump-se DIR` で 5 つの SE を WAV（48kHz mono 16bit）に書き出せる。
+- `--dump-se DIR` で 7 つの SE（案内 5 + 取締り地点の警告 2）を WAV（48kHz mono 16bit）に書き出せる。
 
 ### キー操作（`--script` でも同じ名前を使う）
 | キー | 動作 |
@@ -198,9 +198,10 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `--stats` | 1 秒ごとのフレーム時間の統計と、33 ms を超えたフレームの内訳 |
 | `--font PATH` / `--font-bold PATH` / `--data DIR` | フォント（既定 Noto Sans CJK JP）、データディレクトリ |
 | `--sound-test` / `--dump-se DIR` | SE を鳴らして終了 / WAV に書き出して終了 |
+| `--enforcement PATH` | 取締り地点の TSV（`scripts/README.md` [5] で作る。git の外に置く）。地図のアイコンと接近の警告（`docs/enforcement.md`）。無ければ機能ごと無効 |
 | `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 で無効）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
 
-環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_DRIVE_LOG=<秒>`（走行の状態を一定間隔で出す）、`NAV_GNSS_NOISE=<σ m>`（GNSS にノイズ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）、`NAV_ICON_SHEET=<png>`（矢印アイコンの一覧を書き出す）。
+環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_DRIVE_LOG=<秒>`（走行の状態と位置を一定間隔で出す）、`NAV_GNSS_SPEED=<倍率>`（ダミーの走行を予定の速度の n 倍にする。制限速度の超過の確認用）、`NAV_ENF_FREE=1`（取締り地点の判定を常に経路なしの方法で行う。確認用）、`NAV_GNSS_NOISE=<σ m>`（GNSS にノイズ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）、`NAV_ICON_SHEET=<png>`（矢印アイコンの一覧を書き出す）。
 
 ### プリセット（デモルート）
 座標はすべて四国の PBF の OSM 地物から取った（`scripts/find-pois.sh`、オンラインのジオコーダは使っていない）。
@@ -227,7 +228,7 @@ NAV_FPS_CAP=30 ./build/s660-hud --headless --preset city --max-sim-time 9000 --s
   120 H
   ```
 - ログ（INFO は stdout、WARN/ERROR は stderr。色を消すには `sed 's/\x1b\[[0-9;]*m//g'`）:
-  `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
+  `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`ENF <first|over> kind=… limit=… dist=…m speed=… mode=<route|free> t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
 - `python3 -I tools/verify/check-log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`reports/06-drive/guide-table.py LOG` は maneuver ごとの表を出す。
 - PNG を 2×2 に並べる: `ffmpeg -i a.png -i b.png -i c.png -i d.png -filter_complex "[0][1][2][3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0" out.png`
 

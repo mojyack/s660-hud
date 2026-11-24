@@ -117,15 +117,38 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
     gnss.set_fallback(from);
     // verification knobs (env, so the option parser stays untouched):
     //   NAV_GNSS_NOISE=<m>  gaussian position noise (sigma), default off
-    //   NAV_DRIVE_LOG=<s>   log speed / next maneuver distance every <s> sim seconds
+    //   NAV_DRIVE_LOG=<s>   log position / speed / next maneuver distance every <s> sim seconds
+    //   NAV_GNSS_SPEED=<f>  drive f times the planned speed (over the limit)
     if(const auto* const e = std::getenv("NAV_GNSS_NOISE"); e != nullptr && std::atof(e) > 0) {
         gnss.noise_m = std::atof(e);
         LOG_INFO(logger, "gnss: position noise sigma {} m", std::atof(e));
+    }
+    if(const auto* const e = std::getenv("NAV_GNSS_SPEED"); e != nullptr && std::atof(e) > 0) {
+        gnss.speed_factor = std::atof(e);
+        LOG_INFO(logger, "gnss: speed x{}", gnss.speed_factor);
     }
     if(const auto* const e = std::getenv("NAV_DRIVE_LOG"); e != nullptr && std::atof(e) > 0) {
         drive_log_every = std::atof(e);
     }
     last_fix.pos = from;
+    if(!opts->enforcement.empty()) {
+        if(const auto* const e = std::getenv("NAV_ENF_FREE"); e != nullptr && std::atoi(e) != 0) {
+            enf_free = true;
+            LOG_INFO(logger, "enforcement: no-route judgement only (NAV_ENF_FREE)");
+        }
+        enf_loader = std::thread([this, path = opts->enforcement] {
+            const auto t0  = ticks_ns();
+            auto       db  = std::make_unique<EnfDb>();
+            auto       err = std::string();
+            if(db->load(path, err)) {
+                LOG_INFO(logger, "enforcement: {} points from {} ({} ms)", db->points.size(), path, (ticks_ns() - t0) / 1'000'000);
+                enf_db = std::move(db);
+            } else {
+                LOG_WARN(logger, "enforcement: {}; disabled", err);
+            }
+            enf_loaded.store(true, std::memory_order_release);
+        });
+    }
     if(have_dest) {
         request_route(from);
     }
@@ -239,6 +262,9 @@ auto NavScreen::apply_route(Route route) -> void {
 }
 
 auto NavScreen::stop() -> void {
+    if(enf_loader.joinable()) {
+        enf_loader.join();
+    }
     stopping = true;
     route_requested.notify(); // router_task finishes (after an in-flight search)
 }
@@ -811,8 +837,8 @@ auto NavScreen::update(const double real_dt) -> void {
     }
     if(drive_log_every > 0 && now >= next_drive_log) {
         next_drive_log = (std::floor(now / drive_log_every) + 1) * drive_log_every;
-        LOG_INFO(logger, "DRIVE t={:.1f} speed={:.1f}km/h target={:.1f}km/h limit={:.0f}km/h next=#{} next_maneuver_dist={:.0f}m off={:.0f}m remaining={:.0f}m eta={:.0f}s{}",
-                 now, last_fix.speed * 3.6, gnss.target_speed() * 3.6, gnss.limit_speed() * 3.6, track.next_maneuver, track.dist_to_next_m, track.off_route_m,
+        LOG_INFO(logger, "DRIVE t={:.1f} pos={:.6f},{:.6f} speed={:.1f}km/h target={:.1f}km/h limit={:.0f}km/h next=#{} next_maneuver_dist={:.0f}m off={:.0f}m remaining={:.0f}m eta={:.0f}s{}",
+                 now, last_fix.pos.lat, last_fix.pos.lon, last_fix.speed * 3.6, gnss.target_speed() * 3.6, gnss.limit_speed() * 3.6, track.next_maneuver, track.dist_to_next_m, track.off_route_m,
                  track.remaining_m, track.eta_s, gnss.diverted ? " diverted" : "");
     }
 
@@ -842,6 +868,7 @@ auto NavScreen::update(const double real_dt) -> void {
         panel_zoom.update(panel_mpp(track.dist_to_next_m, hw), real_dt);
     }
     ui_state = build_ui_state(track);
+    update_enforcement(now, real_dt);
     ui.update(ui_state, real_dt); // panel slide (moves the main map too), notices, ...
     route_fade.step(true, real_dt);
     old_fade.step(false, real_dt);
@@ -885,6 +912,7 @@ auto NavScreen::render() -> void {
     prof_panel_level = -1;
     prof_panel_verts = 0;
     draw_routes(view, false);
+    draw_enf_icons(view);
     if(pin.t > 0) {
         // drops onto the destination with a small bounce; fades when guidance ends
         auto p = map->project(view, canvas_w, canvas_h, dest);
@@ -950,4 +978,111 @@ auto NavScreen::render() -> void {
         draw_overview_overlay();
     }
     prof_map_ns = map_ns;
+}
+
+// enforcement points: match them onto a new route, pick the point to warn
+// about, sound, and fill ui_state.enf (docs/enforcement.md)
+auto NavScreen::update_enforcement(const double now, const double real_dt) -> void {
+    if(!enf_ready && enf_loaded.load(std::memory_order_acquire)) {
+        enf_loader.join();
+        enf_ready = true;
+    }
+    enf_icons.step(enf_ready && enf_db != nullptr, real_dt);
+    if(!enf_ready || enf_db == nullptr) {
+        return;
+    }
+    if(tracker.has && (!enf_hits_valid || enf_hits_route != current_route.id)) {
+        const auto t0  = ticks_ns();
+        enf_hits       = enf_route_hits(*enf_db, current_route.shape, route_cum);
+        enf_hits_route = current_route.id;
+        enf_hits_valid = true;
+        enf_warner.reset();
+        auto warned = 0;
+        for(const auto& h : enf_hits) {
+            warned += enf_warns(enf_db->points[h.idx].kind);
+        }
+        LOG_INFO(logger, "enforcement: {} points on the route ({} warned), {:.1f} ms", enf_hits.size(), warned, (ticks_ns() - t0) / 1e6);
+    } else if(!tracker.has) {
+        enf_hits_valid = false;
+    }
+    const auto on_route = tracker.has && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m && !enf_free;
+    const auto snd      = on_route ? enf_warner.update_route(*enf_db, enf_hits, track.along_m, last_fix.pos, last_fix.speed)
+                                   : enf_warner.update_free(*enf_db, last_fix.pos, last_fix.heading, last_fix.speed);
+    if(snd != EnfWarner::Sound::none) {
+        const auto& p = enf_db->points[enf_warner.idx];
+        LOG_INFO(logger, "ENF {} kind={} limit={} dist={:.0f}m speed={:.0f}km/h mode={} t={:.2f}", snd == EnfWarner::Sound::first ? "first" : "over",
+                 int(p.kind), p.limit_kmh, enf_warner.dist_m, last_fix.speed * 3.6, on_route ? "route" : "free", now);
+        sound->play(snd == EnfWarner::Sound::first ? Se::enf_first : Se::enf_over, now);
+        enf_beeps += 1;
+    }
+    auto& e = ui_state.enf;
+    e.beeps = enf_beeps;
+    if(enf_warner.active) {
+        const auto& p = enf_db->points[enf_warner.idx];
+        e.active      = true;
+        e.idx         = enf_warner.idx;
+        e.kind        = p.kind;
+        e.limit_kmh   = p.limit_kmh;
+        e.dist_m      = enf_warner.dist_m;
+        e.frac        = float(std::clamp(enf_warner.dist_m / enf_warner.start_m, 0.0, 1.0));
+        e.over        = enf_warner.over;
+    }
+}
+
+// icons of the points on the main map: N / tunnel under the past places under
+// the cameras; zoomed out (expressway scale) only the cameras, at most 60
+auto NavScreen::draw_enf_icons(const MapView& view) -> void {
+    if(!enf_ready || enf_db == nullptr || enf_icons.t == 0) {
+        return;
+    }
+    constexpr auto max_icons = size_t(60);
+    const auto     wide      = view.zoom_mpp > 12;
+    const auto     car       = map->project(view, canvas_w, canvas_h, last_fix.pos);
+    enf_vis.clear();
+    enf_db->for_each_near(view.center, std::hypot(canvas_w, canvas_h) * view.zoom_mpp, [&](const uint32_t k) {
+        const auto& p = enf_db->points[k];
+        if(wide && p.kind != EnfKind::orbis) {
+            return;
+        }
+        const auto q = map->project(view, canvas_w, canvas_h, p.pos);
+        if(q.x < -12 || q.x > canvas_w + 12 || q.y < -12 || q.y > canvas_h + 12) {
+            return;
+        }
+        enf_vis.push_back({q, (q.x - car.x) * (q.x - car.x) + (q.y - car.y) * (q.y - car.y), k});
+    });
+    if(enf_vis.empty()) {
+        return;
+    }
+    if(enf_vis.size() > max_icons) {
+        std::nth_element(enf_vis.begin(), enf_vis.begin() + max_icons, enf_vis.end(), [](const EnfVis& a, const EnfVis& b) { return a.d2 < b.d2; });
+        enf_vis.resize(max_icons);
+    }
+    const auto rank = [&](const EnfVis& v) {
+        const auto k = enf_db->points[v.idx].kind;
+        return k == EnfKind::orbis ? 2 : enf_warns(k) ? 1
+                                                      : 0;
+    };
+    std::sort(enf_vis.begin(), enf_vis.end(), [&](const EnfVis& a, const EnfVis& b) { return rank(a) < rank(b); });
+    // points at (nearly) the same place show one icon
+    auto n = size_t(0);
+    for(auto i = size_t(0); i < enf_vis.size(); i += 1) {
+        auto dup = false;
+        for(auto j = size_t(0); j < n && !dup; j += 1) {
+            const auto dx = enf_vis[i].at.x - enf_vis[j].at.x, dy = enf_vis[i].at.y - enf_vis[j].at.y;
+            dup = rank(enf_vis[i]) == rank(enf_vis[j]) && dx * dx + dy * dy < 10 * 10;
+        }
+        if(!dup) {
+            enf_vis[n++] = enf_vis[i];
+        }
+    }
+    enf_vis.resize(n);
+    renderer->set_alpha(enf_icons.value());
+    for(const auto& v : enf_vis) {
+        enf_icon_shape(geom, enf_db->points[v.idx].kind, std::round(v.at.x), std::round(v.at.y));
+    }
+    geom.flush(*renderer);
+    for(const auto& v : enf_vis) {
+        enf_icon_letter(*text, enf_db->points[v.idx].kind, std::round(v.at.x), std::round(v.at.y));
+    }
+    renderer->set_alpha(1);
 }

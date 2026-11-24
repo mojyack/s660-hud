@@ -80,6 +80,7 @@ executable(
         'src/music/library.cpp',
         'src/music/music-screen.cpp',
         'src/music/stream.cpp',
+        'src/nav/enforcement.cpp',
         'src/nav/nav-ui.cpp',
         'src/nav/nav-screen.cpp',
         'src/nav/router.cpp',
@@ -97,3 +98,4 @@ executable(
 
 test('share-url', executable('share-url-test', files('src/phone/share-url-test.cpp', 'src/phone/share-url.cpp')))
 test('music-player', executable('music-player-test', files('src/music/player-test.cpp')))
+test('enforcement', executable('enforcement-test', files('src/nav/enforcement-test.cpp', 'src/nav/enforcement.cpp')))
