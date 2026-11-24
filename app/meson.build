@@ -19,6 +19,9 @@ deps = [
     dependency('libdrm'),
     dependency('coop', version: ['>=1.3.1', '<1.4.0']),
     dependency('nlohmann_json'),
+    dependency('vorbisfile'),
+    dependency('vorbis'),
+    dependency('libturbojpeg'),
 ]
 
 # libvalhalla (task 02's fork, a static archive installed into
@@ -73,6 +76,8 @@ executable(
         'src/core/display/display.cpp',
         'src/core/display/kms.cpp',
         'src/core/display/wayland.cpp',
+        'src/music/library.cpp',
+        'src/music/music-screen.cpp',
         'src/nav/nav-ui.cpp',
         'src/nav/nav-screen.cpp',
         'src/nav/router.cpp',
@@ -89,3 +94,4 @@ executable(
 )
 
 test('share-url', executable('share-url-test', files('src/phone/share-url-test.cpp', 'src/phone/share-url.cpp')))
+test('music-player', executable('music-player-test', files('src/music/player-test.cpp')))

@@ -27,6 +27,8 @@ struct Renderer {
     GLuint program = 0;
     GLint  u_xf    = -1;
     GLint  u_alpha = -1;
+    GLint  u_rgb   = -1;
+    mutable bool rgb_on = false;
     GLuint white   = 0; // 1x1 opaque texture for untextured geometry
 
     mutable std::optional<Rect> clip_rect; // logical px
@@ -37,7 +39,10 @@ struct Renderer {
     // start a frame on an out_w x out_h framebuffer: stretch the canvas to it,
     // or scale by the largest integer factor that fits (centered, black around)
     auto begin_frame(int out_w, int out_h, bool stretch) -> void;
-    auto geometry(const Vertex* v, int nv, const int* idx, int ni, GLuint tex = 0) const -> void;
+    // rgb: tex is an RGB image (upload_rgb), tinted by the vertex color
+    auto geometry(const Vertex* v, int nv, const int* idx, int ni, GLuint tex = 0, bool rgb = false) const -> void;
+    // (re)fill an RGB texture (created on first use), linear filtering, clamped
+    auto upload_rgb(GLuint& tex, int w, int h, const uint8_t* px) const -> void;
     auto clip(const Rect* rect) const -> void;
     auto set_alpha(float a) const -> void;
     // the current framebuffer (output px) as a PNG
@@ -197,9 +202,36 @@ struct GeomBatch {
         }
     }
 
-    auto flush(const Renderer& r) -> void {
+    // rectangle with round corners (r <= 0: plain), as a fan; uv spans 0..1
+    // over the rectangle (for images: flush with the texture)
+    auto round_rect(const float x, const float y, const float w, const float h, const float r, const Color col) -> void {
+        const auto fc   = col.fcolor();
+        const auto base = int(v.size());
+        const auto add  = [&](const float px, const float py) {
+            v.push_back({{px, py}, fc, {(px - x) / w, (py - y) / h}});
+        };
+        add(x + w / 2, y + h / 2);
+        if(r <= 0) {
+            add(x, y), add(x + w, y), add(x + w, y + h), add(x, y + h);
+        } else {
+            constexpr auto  segs = 5;
+            const FPoint    cs[4] = {{x + w - r, y + r}, {x + w - r, y + h - r}, {x + r, y + h - r}, {x + r, y + r}};
+            for(auto c = 0; c < 4; c += 1) { // corners clockwise from top right
+                for(auto i = 0; i <= segs; i += 1) {
+                    const auto a = (c - 1 + float(i) / segs) * pi_f / 2;
+                    add(cs[c].x + r * std::cos(a), cs[c].y + r * std::sin(a));
+                }
+            }
+        }
+        const auto n = int(v.size()) - base - 1;
+        for(auto i = 0; i < n; i += 1) {
+            idx.insert(idx.end(), {base, base + 1 + i, base + 1 + (i + 1) % n});
+        }
+    }
+
+    auto flush(const Renderer& r, const GLuint tex = 0, const bool rgb = false) -> void {
         if(!v.empty()) {
-            r.geometry(v.data(), int(v.size()), idx.data(), int(idx.size()));
+            r.geometry(v.data(), int(v.size()), idx.data(), int(idx.size()), tex, rgb);
         }
         v.clear();
         idx.clear();

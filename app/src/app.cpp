@@ -74,6 +74,20 @@ auto key_name(const uint32_t code) -> std::string {
         return "S";
     case KEY_Q:
         return "Q";
+    case KEY_M:
+        return "M";
+    case KEY_N:
+        return "N";
+    case KEY_B:
+        return "B";
+    case KEY_K:
+        return "K";
+    case KEY_G:
+        return "G";
+    case KEY_U:
+        return "U";
+    case KEY_R:
+        return "R";
     case KEY_ESC:
         return "Esc";
     default:
@@ -143,6 +157,13 @@ auto App::init(const Options& o) -> bool {
         return false;
     }
     nav.toasts = &toasts;
+    music.init(player, *renderer, text);
+    if(!opts.music_dir.empty()) {
+        library_scan = std::async(std::launch::async, scan_library, opts.music_dir);
+        if(opts.headless) {
+            update_music(0); // reproducible runs: playing from the first frame
+        }
+    }
     if(!opts.script.empty()) {
         load_script(opts.script);
     }
@@ -201,10 +222,11 @@ auto App::hu_screen() const -> const char* {
     return r == "guiding" || r == "searching" ? "nav" : "hud";
 }
 
-// HUD and music screens are not written yet
+// the HUD screen is not written yet
 auto App::render_placeholder(const char* const name) -> void {
+    (void)name;
     renderer->clear(colors::bg1);
-    text.draw(FontSize::lg, std::string_view(name) == "hud" ? "HUD" : "音楽", canvas_w / 2.f, canvas_h / 2.f - 34, Align::center, colors::txt);
+    text.draw(FontSize::lg, "HUD", canvas_w / 2.f, canvas_h / 2.f - 34, Align::center, colors::txt);
     text.draw(FontSize::sm, "（未実装）", canvas_w / 2.f, canvas_h / 2.f + 6, Align::center, colors::off);
 }
 
@@ -272,8 +294,51 @@ auto App::handle_key(const std::string& key) -> void {
     } else if(key == "Q" || key == "Esc") {
         running = false;
         LOG_INFO(logger, "key {}: quit", key);
-    } else if(!nav.handle_key(key)) {
+    } else if(!music_key(key) && !nav.handle_key(key)) {
         LOG_WARN(logger, "unknown key '{}'", key);
+    }
+}
+
+// music keys: stand-ins for the phone's music controls (docs/todo.md)
+auto App::music_key(const std::string& key) -> bool {
+    using R = Player::Range;
+    if(key == "M") {
+        hu_mode = hu_mode == "music" ? "auto" : "music";
+    } else if(key == "N") {
+        player.next();
+    } else if(key == "B") {
+        player.prev();
+    } else if(key == "K") {
+        player.paused = !player.paused;
+    } else if(key == "G") {
+        player.set_range(R((int(player.range) + 1) % 3));
+    } else if(key == "U") { // off -> album -> ... -> the range -> off
+        player.set_shuffle(!player.shuffle ? std::optional(R::album) : *player.shuffle >= player.range ? std::nullopt : std::optional(R(int(*player.shuffle) + 1)));
+    } else if(key == "R") {
+        player.repeat = Player::Repeat((int(player.repeat) + 1) % 3);
+    } else {
+        return false;
+    }
+    LOG_INFO(logger, "key {}: music hu={} range={} shuffle={} repeat={} paused={}", key, hu_mode, int(player.range),
+             player.shuffle ? int(*player.shuffle) : -1, int(player.repeat), player.paused);
+    return true;
+}
+
+// the library scan, the player, the music screen; a toast for a new track on the other screens
+auto App::update_music(const double real_dt) -> void {
+    if(library_scan.valid() && (opts.headless || library_scan.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+        library = library_scan.get();
+        player.start(library);
+        toast_serial = player.serial; // the first track is not news
+    }
+    player.update(real_dt);
+    music.update(real_dt);
+    if(const auto* const t = player.track(); t != nullptr && player.serial != toast_serial) {
+        toast_serial = player.serial;
+        if(shown_screen != "music") {
+            const auto& al = library.albums[size_t(t->album)];
+            toasts.show(Toast{.title = t->title, .sub = (t->artist.empty() ? al.artist : t->artist) + " — " + al.name, .icon = Toast::Icon::note, .accent = colors::cyan});
+        }
     }
 }
 
@@ -309,6 +374,7 @@ auto App::record_frame() -> void {
 auto App::frame(const double real_dt) -> void {
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     nav.update(real_dt);
+    update_music(real_dt);
     renderer->begin_frame(display->width, display->height, stretch);
     if(const auto* const want = hu_screen(); shown_screen.empty()) {
         shown_screen = want;
@@ -321,6 +387,8 @@ auto App::frame(const double real_dt) -> void {
     }
     if(shown_screen == "nav") {
         nav.render();
+    } else if(shown_screen == "music") {
+        music.render();
     } else {
         render_placeholder(shown_screen.c_str());
     }
@@ -490,6 +558,9 @@ auto App::main_loop() -> coop::Async<void> {
 }
 
 auto App::deinit() -> void {
+    if(renderer != nullptr) {
+        music.deinit();
+    }
     sound.deinit();
     text.deinit();
     if(renderer != nullptr) {

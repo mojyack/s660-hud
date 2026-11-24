@@ -20,6 +20,7 @@ enum class FontSize {
     md, // 20px
     lg, // 28px bold - names / distances in the enlarged panel
     xl, // 36px bold - countdown distance in the enlarged panel
+    mdb, // 20px bold - the music screen's track number
     count,
 };
 

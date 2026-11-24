@@ -29,6 +29,7 @@ app/
       render/                  GLES2 の描画（太線・三角形・GeomBatch）、TextCache（FreeType + グリフアトラス）
       sound.*                  SE の合成と再生
       colors.hpp, log.hpp
+    music/                   音楽: library.*（ogg のタグとジャケットの読み込み）、player.hpp（仮のプレーヤー）、music-screen.*（HU の音楽画面、docs/music-hu.md）
     nav/                     ナビ固有
       nav-screen.*             ナビ画面: 経路探索（Valhalla を専用スレッドで）、走行・案内・SE、地図と拡大パネルの描画、キー H 1 2 3 D
       nav-ui.*                 情報帯、拡大パネル、矢印アイコン、路線番号の盾、通知
@@ -61,7 +62,7 @@ app/
 ### 1. 依存パッケージ（Arch Linux ARM）
 ```sh
 doas pacman -S --needed meson ninja cmake boost protobuf lz4 curl sqlite libspatialite geos luajit \
-    gdal rapidjson libosmium protozero alsa-lib libpng freetype2 mesa libdrm wayland wayland-protocols noto-fonts-cjk ffmpeg python time clang
+    gdal rapidjson libosmium protozero alsa-lib libvorbis libjpeg-turbo libpng freetype2 mesa libdrm wayland wayland-protocols noto-fonts-cjk ffmpeg python time clang
 ```
 `osmium-tool` は pacman に無いので `scripts/build-osmium.sh` でソースからビルドする（データ生成にだけ使う）。
 

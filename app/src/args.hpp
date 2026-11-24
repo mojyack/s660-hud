@@ -43,6 +43,7 @@ struct Options {
     std::string font;              // --font PATH (regular)
     std::string font_bold;         // --font-bold PATH (default: --font if given, else Noto Sans CJK Bold)
     std::string data_dir = "data"; // --data DIR
+    std::string music_dir;         // --music DIR: the music library (scanned at startup)
 
     // sound
     bool        sound_test = false; // --sound-test: play all SE then exit
@@ -133,6 +134,7 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
     parser.kwarg(&opts.font, {"--font"}, "PATH", "regular font (default: Noto Sans CJK JP Regular)", opt);
     parser.kwarg(&opts.font_bold, {"--font-bold"}, "PATH", "bold font (default: --font if given, else Noto Sans CJK JP Bold)", opt);
     parser.kwarg(&opts.data_dir, {"--data"}, "DIR", "data directory ", def);
+    parser.kwarg(&opts.music_dir, {"--music"}, "DIR", "music library: .ogg files (+ cover.jpg) in album directories", opt);
     // sound
     parser.kwflag(&opts.sound_test, {"--sound-test"}, "play every sound effect once, then exit");
     parser.kwarg(&opts.dump_se_dir, {"--dump-se"}, "DIR", "write each sound effect to DIR/se-<kind>.wav, then exit", opt);
@@ -147,6 +149,8 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
         std::println(stderr, "keys (also usable in --script):\n"
                              "  H heading/north-up   1/2/3 toll/winding/wide   F fast-forward   P pause\n"
                              "  D deviate (reroute)  S screenshot              Q/Esc quit\n"
+                             "  M music screen on/off  N/B next/previous track  K play/pause\n"
+                             "  G range  U shuffle  R repeat (stand-in for the phone until it has music controls)\n"
                              "\n"
                              "output: a window inside a wayland session, else the DRM output directly (KMS);\n"
                              "  NAV_DISPLAY=kms|wayland|headless overrides, e.g. NAV_DISPLAY=kms {} --hu",

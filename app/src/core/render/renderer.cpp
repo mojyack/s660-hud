@@ -20,15 +20,18 @@ void main() {
 }
 )";
 
-// textures are GL_ALPHA (glyph atlas, the 1x1 white): only alpha modulates
+// GL_ALPHA textures (glyph atlas, the 1x1 white): only alpha modulates.
+// u_rgb = 1 (RGB images): the texture color is multiplied by the vertex color.
 constexpr auto fs_src = R"(
 precision mediump float;
 uniform sampler2D u_tex;
 uniform float u_alpha;
+uniform float u_rgb;
 varying vec4 v_color;
 varying vec2 v_uv;
 void main() {
-    gl_FragColor = vec4(v_color.rgb, v_color.a * u_alpha * texture2D(u_tex, v_uv).a);
+    vec4 t = texture2D(u_tex, v_uv);
+    gl_FragColor = vec4(v_color.rgb * mix(vec3(1.0), t.rgb, u_rgb), v_color.a * u_alpha * t.a);
 }
 )";
 
@@ -81,7 +84,9 @@ auto Renderer::init(const int lw, const int lh) -> bool {
     glUseProgram(program);
     u_xf    = glGetUniformLocation(program, "u_xf");
     u_alpha = glGetUniformLocation(program, "u_alpha");
+    u_rgb   = glGetUniformLocation(program, "u_rgb");
     glUniform1f(u_alpha, 1.f);
+    glUniform1f(u_rgb, 0.f);
     glUniform1i(glGetUniformLocation(program, "u_tex"), 0);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
@@ -140,11 +145,15 @@ auto Renderer::set_alpha(const float a) const -> void {
     }
 }
 
-auto Renderer::geometry(const Vertex* const v, const int nv, const int* const idx, const int ni, const GLuint tex) const -> void {
+auto Renderer::geometry(const Vertex* const v, const int nv, const int* const idx, const int ni, const GLuint tex, const bool rgb) const -> void {
     if(nv == 0) {
         return;
     }
     glBindTexture(GL_TEXTURE_2D, tex != 0 ? tex : white);
+    if(rgb != rgb_on) {
+        rgb_on = rgb;
+        glUniform1f(u_rgb, rgb ? 1.f : 0.f);
+    }
     constexpr auto stride = GLsizei(sizeof(Vertex));
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, &v->position);
     glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, &v->color);
@@ -154,6 +163,20 @@ auto Renderer::geometry(const Vertex* const v, const int nv, const int* const id
     } else {
         glDrawElements(GL_TRIANGLES, ni, GL_UNSIGNED_INT, idx);
     }
+}
+
+auto Renderer::upload_rgb(GLuint& tex, const int w, const int h, const uint8_t* const px) const -> void {
+    if(tex == 0) {
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); // NPOT on GLES2
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, px);
 }
 
 auto Renderer::clip(const Rect* const rect) const -> void {

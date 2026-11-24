@@ -37,7 +37,7 @@ auto TextCache::init(const Renderer& r, const char* const regular, const char* c
         const char* path;
         int         px;
     };
-    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}};
+    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}, {bold, 20}};
     for(auto i = size_t(0); i < fonts.size(); i += 1) {
         auto& f = fonts[i];
         ensure(FT_New_Face(ft, specs[i].path, 0, &f.face) == 0, "font {}", specs[i].path);

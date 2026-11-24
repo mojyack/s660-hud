@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <string>
 #include <utility>
@@ -15,6 +16,7 @@
 #include "core/render/text.hpp"
 #include "core/sound.hpp"
 #include "nav/clock.hpp"
+#include "music/music-screen.hpp"
 #include "nav/nav-screen.hpp"
 #include "phone/phone-api.hpp"
 #include "util/fd.hpp"
@@ -39,6 +41,11 @@ struct App {
     SimClock                  clock;
     NavScreen                 nav;
     Toasts                    toasts;
+    Library                   library;
+    std::future<Library>      library_scan; // --music, on a worker thread
+    Player                    player;
+    MusicScreen               music;
+    int                       toast_serial = 0; // the player serial last announced
     PhoneApi                  phone;
     coop::TaskHandle          http_events;
     coop::TaskHandle          persist_events;
@@ -82,6 +89,8 @@ struct App {
     auto main_loop() -> coop::Async<void>;
     auto frame(double real_dt) -> void;
     auto handle_key(const std::string& key) -> void;
+    auto music_key(const std::string& key) -> bool;
+    auto update_music(double real_dt) -> void;
     auto load_script(const std::string& path) -> void;
     auto dispatch_script(double sim_time) -> void;
     auto screenshot(const std::string& dir) -> void;
