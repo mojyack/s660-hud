@@ -395,9 +395,8 @@ auto MusicScreen::render_player() -> void {
         draw_texts(cur, 1, 0);
     }
 
-    // position: on a change the filled part runs back to the new track's position
-    const auto frac = [](const View& v) { return v.t->duration > 0 ? float(std::clamp(v.pos / v.t->duration, 0.0, 1.0)) : 0.f; };
-    const auto p    = changing ? frac(prev) + (frac(cur) - frac(prev)) * ke : frac(cur);
+    // position: jumps to the new track's position on a change (a running-back bar looked odd)
+    const auto p = cur.t->duration > 0 ? float(std::clamp(cur.pos / cur.t->duration, 0.0, 1.0)) : 0.f;
     batch.round_rect(60, 226, 360, 4, 2, bar_track);
     if(const auto w = 360 * p; w > 0.5f) {
         batch.round_rect(60, 226, w, 4, std::min(2.f, w / 2), mix(colors::txt, colors::sub, pause_k.value()));
