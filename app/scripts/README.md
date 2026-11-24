@@ -101,6 +101,22 @@ FORCE=1 sh app/scripts/build-maptiles.sh                          # 強制的に
 - 日本全域: 変換ツールは全地物をメモリに持つので数 GB になる見込み。ノード位置は `INDEX=sparse_file_array,data/map/nodes.idx` でディスクに逃がせる。8 GB に収まるかは未確認。
 - 確認: `tools/mapview/build/mapview --map data/map/shikoku.nmap --center 33.836,132.763 --mpp 3 --out out.png`
 
+## [5] 取締り地点（オービスガイド）
+
+オービス・N システム・ネズミ捕り・検問などの地点を、オービスガイドのアプリ（`com.pasoya.orbis.free`）の
+APK に同梱されたデータから作る。**運営者の許可は「再配布しない」条件付き**なので、APK と TSV は git に入れない
+（`~/build/s660-mapdata/` など、リポジトリの外に置く）。
+
+```sh
+D=~/build/s660-mapdata/orbis-guide
+sh app/scripts/fetch-orbis-apk.sh $D/orbis-guide.apk          # APKPure から最新版を取得
+python3 app/scripts/orbis-tsv.py $D/orbis-guide.apk $D/orbis.tsv
+```
+
+- 出力の列と値の意味は `orbis-tsv.py` の先頭のコメント。1 行 = 1 地点（2.6.9 で 15,071 地点。うちオービス 334・移動式 2,589）。
+- APK の `assets/tsv/*.tsv` の各行は「base64 → 1 バイトずつ XOR 7」で難読化されている（アプリの `k8.a0.e`）。
+  アプリの更新で形式が変わると、`orbis-tsv.py` の列数チェックで止まる。
+
 ## まとめ（四国、Pi 5）
 
 | 段階 | 時間 | 最大メモリ | 出力 |
