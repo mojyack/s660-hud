@@ -8,6 +8,17 @@ utilize HONDA S660's center display in three ways:
 - this host is for AI agents. you can install packages with "doas pacman ..." freely.
 - do avoid redoing work, ask user for any uncertains.
 
+# HU UI: animate every change
+everything drawn on the head unit (nav, HUD, music, notices) must change smoothly, never in a single frame:
+- anything that appears, disappears, moves, resizes, rotates or switches content animates (slide / fade / ease / crossfade).
+  values that change continuously (speed, distances, the moving map) need no extra animation.
+- drive animations by real frame time (`real_dt`), not simulation time, so fast-forward and pause don't affect them.
+- keep them short (about 0.15-0.4 s) and eased (ease-out cubic, or exponential approach like `SmoothZoom`);
+  reuse the existing helpers instead of writing new easing code each time.
+- the target is the Pi Zero 2W at 60 fps: no per-frame allocation or extra full-screen passes for an animation.
+- motion is UI design: show a demo video (`--headless --record DIR --record-every 1` -> ffmpeg) and get the user's OK first.
+- open items: prompts/hu-animation.md.
+
 # directory layout
 single native C++ app (one process, multiple threads) built from nav; HUD and music player are added to it as features.
 ```
