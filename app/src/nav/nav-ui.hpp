@@ -1,8 +1,12 @@
 #pragma once
+#include <array>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 
+#include "../core/anim.hpp"
+#include "../core/colors.hpp"
 #include "../core/render/renderer.hpp"
 #include "../core/render/text.hpp"
 #include "nav-types.hpp"
@@ -26,6 +30,8 @@ struct UiState {
     double speed_mult  = 1;
 
     // next guided maneuver
+    uint64_t     route_id         = 0;        // with next_index: which point the panel shows
+    size_t       next_index       = SIZE_MAX; // index in the route's maneuvers
     ManeuverType next_type        = ManeuverType::turn;
     TurnDir      next_dir         = TurnDir::none;
     int          next_turn_degree = 0;
@@ -68,9 +74,28 @@ struct Ui {
     // the small "高速" tag in the other top corner of the panel map
     static auto panel_tag_rect(const UiState& s, int w, int h) -> FRect;
 
-    // screen rects covered by the chrome for this state (status strip as of
-    // the last draw, info band, panel, notices): the map places no labels there
-    auto chrome_rects(const UiState& s, int w, int h) const -> std::vector<FRect>;
+    // screen rects covered by the chrome as of the last update (status strip as
+    // of the last draw, info band, panel, notices): the map places no labels there
+    auto chrome_rects(int w, int h) const -> std::vector<FRect>;
+
+    // motion: call once per frame with the new state before draw()
+    auto update(const UiState& s, double real_dt) -> void;
+    struct Notice {
+        const char* msg = nullptr; // nullptr = none
+        Color       col = colors::cyan;
+    };
+    struct Chip {
+        Crossfade<std::string> label;
+        Anim                   shown;
+        Anim                   on;
+    };
+    bool                started = false;
+    Anim                panel   = {0, 0.3f}; // enlarge panel slide-in; the main map and the notice move with it
+    Crossfade<UiState>  panel_s;             // panel content (crossfades to the next point; frozen while closing)
+    Crossfade<UiState>  band_s;              // info band content (arrow / mode)
+    Anim                notice = {0, 0.25f};
+    Crossfade<Notice>   notice_s;
+    std::array<Chip, 6> chips; // status strip: heading, toll, winding, wide, fast-forward, pause
 
     // Draw the overlay into the (0,0,w,h) logical rect, on top of the main map.
     // When the panel is open, `draw_panel_map(rect)` is called after the panel
@@ -83,8 +108,9 @@ struct Ui {
     float     status_w = 160; // width of the status strip at the last draw
 
     auto draw_info_band(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
-    auto draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s, int w, int h,
-                            const std::function<void(FRect)>& draw_panel_map) -> void;
+    auto draw_band_content(const Renderer& r, TextCache& text, const UiState& s, float cy) -> void;
+    auto draw_enlarge_panel(const Renderer& r, TextCache& text, int w, int h, const std::function<void(FRect)>& draw_panel_map) -> void;
+    auto draw_panel_content(const Renderer& r, TextCache& text, const UiState& s, int w, int h, float dx) -> void;
     auto draw_status(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
     auto draw_notices(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
 };

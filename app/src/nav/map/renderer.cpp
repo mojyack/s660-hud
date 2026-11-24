@@ -501,7 +501,12 @@ static auto estimate_text(const FontSize f, const char* s, int& w, int& h) -> vo
 auto TileMap::place_labels(const int level, const double mpp) -> void {
     cands.clear();
     queue.clear();
-    auto& prev = prev_ids[size_t(slot)];
+    auto&      prev    = prev_ids[size_t(slot)];
+    auto&      fade    = fades[size_t(slot)];
+    const auto fade_of = [&](const uintptr_t id) {
+        const auto it = std::lower_bound(fade.begin(), fade.end(), id, [](const LabelFade& f, const uintptr_t v) { return f.id < v; });
+        return it != fade.end() && it->id == id ? it->a : 0.f;
+    };
     for(const auto& v : vis) {
         for(auto i = uint32_t(0); i < v.t.hdr->label_count; i += 1) {
             const auto& l = v.t.labels[i];
@@ -511,12 +516,14 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
                 continue;
             }
             const auto prio = label_priority(LabelKind(l.kind), l.rank, l.sub, mpp);
-            if(prio < 0) {
+            const auto id   = uintptr_t(&l);
+            const auto a    = fade_of(id);
+            if(prio < 0 && a <= 0) {
                 continue;
             }
-            const auto id     = uintptr_t(&l);
             const auto sticky = std::binary_search(prev.begin(), prev.end(), id);
-            cands.push_back(Candidate{reader.str(l.name), x, y, LabelKind(l.kind), uint8_t(prio), l.sub, l.name, id, sticky});
+            cands.push_back(Candidate{reader.str(l.name), x, y, LabelKind(l.kind), uint8_t(prio < 0 ? 255 : prio), l.sub, l.name, id, sticky,
+                                      a, prio < 0, false});
         }
     }
     // deterministic priority: rank, then what was shown last frame, then the
@@ -532,6 +539,7 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
         return a.name != b.name ? a.name < b.name : a.id < b.id;
     });
     cur_ids.clear();
+    cur_fades.clear();
 
     placed.clear();
     names.clear();
@@ -539,11 +547,11 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
     auto areas  = 0;
     auto budget = new_label_budget > 0 ? new_label_budget : 1 << 30;
 
-    for(const auto& c : cands) {
+    for(auto& c : cands) {
         if(count >= max_labels) {
             break;
         }
-        if(c.str[0] == '\0') {
+        if(c.fading || c.str[0] == '\0') {
             continue;
         }
         if(c.kind == LabelKind::suburb && areas >= max_areas) {
@@ -644,8 +652,27 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
                 continue;
             }
         }
-        queue.push_back(QueuedLabel{c.str, c.x, c.y, st.font, st.text, c.kind, c.sub, int16_t(tw), int16_t(th)});
+        const auto a = std::min(1.f, c.fade + label_dt / label_fade);
+        queue.push_back(QueuedLabel{c.str, c.x, c.y, st.font, st.text, c.kind, c.sub, int16_t(tw), int16_t(th), a});
+        cur_fades.push_back({c.id, a});
+        c.shown = true;
     }
+    // dropped this frame: keep drawing while it fades out
+    for(const auto& c : cands) {
+        if(c.shown || c.fade <= 0) {
+            continue;
+        }
+        const auto a  = c.fade - label_dt / label_fade;
+        const auto st = label_style(c.kind, level);
+        const auto it = sizes.find(uint64_t(st.font) << 32 | c.name);
+        if(a <= 0 || it == sizes.end()) {
+            continue;
+        }
+        queue.push_back(QueuedLabel{c.str, c.x, c.y, st.font, st.text, c.kind, c.sub, it->second.w, it->second.h, a});
+        cur_fades.push_back({c.id, a});
+    }
+    std::sort(cur_fades.begin(), cur_fades.end(), [](const LabelFade& a, const LabelFade& b) { return a.id < b.id; });
+    fade.swap(cur_fades);
     stats.labels = int(queue.size());
     std::sort(cur_ids.begin(), cur_ids.end());
     prev.swap(cur_ids);
@@ -657,6 +684,7 @@ auto TileMap::render_labels(const Renderer& r) -> void {
     // shield / halo shift against each other from frame to frame (flicker,
     // magnified by the HU / monitor scaling).
     for(const auto& q : queue) {
+        r.set_alpha(q.alpha);
         const auto shield  = q.kind == LabelKind::road_ref;
         const auto station = q.kind == LabelKind::station;
         const auto padx    = shield ? 4.f : 1.f;
@@ -688,6 +716,7 @@ auto TileMap::render_labels(const Renderer& r) -> void {
         }
         text->draw(q.font, q.str, tx, ty, Align::left, q.col);
     }
+    r.set_alpha(1);
 }
 
 auto TileMap::draw(const Renderer& r, const MapView& view, const int w, const int h) -> void {

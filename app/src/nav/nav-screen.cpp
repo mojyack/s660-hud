@@ -241,10 +241,11 @@ auto NavScreen::apply_route(Route route) -> void {
     }
     route_error.clear();
     LOG_INFO(logger, "route ready: {:.1f} km, {:.0f} s, {} maneuvers", route.length_m / 1000.0, route.duration_s, route.maneuvers.size());
-    current_route  = std::move(route);
-    route_cum      = geo::cumulative_lengths(current_route.shape);
-    along_m        = 0;
-    panel_zoom_for = SIZE_MAX;
+    drop_route();
+    route_fade.snap(0);
+    current_route = std::move(route);
+    route_cum     = geo::cumulative_lengths(current_route.shape);
+    along_m       = 0;
     gnss.set_route(current_route);
     tracker.set_route(current_route);
     arrived_at = -1;
@@ -293,6 +294,7 @@ auto NavScreen::cancel_route() -> void {
     req_id += 1; // drops a search still running
     pending_req.reset();
     route_error.clear();
+    drop_route();
     current_route = Route{};
     dest_name.clear();
     route_cum.clear();
@@ -300,6 +302,16 @@ auto NavScreen::cancel_route() -> void {
     gnss.set_route(current_route); // the dummy car stops where it is
     arrived_at = -1;
     LOG_INFO(logger, "route cancelled");
+}
+
+auto NavScreen::drop_route() -> void {
+    if(!tracker.has) {
+        return;
+    }
+    old_route = std::move(current_route);
+    old_cum   = std::move(route_cum);
+    old_along = along_m;
+    old_fade.snap(1);
 }
 
 auto NavScreen::route_state() const -> const char* {
@@ -417,7 +429,7 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
     s.wide       = options.wide;
     s.speed_mps  = last_fix.speed;
     if(s.has_route) {
-        s.approaching = track.approaching;
+        s.approaching = track.approaching && !opts->overview; // no enlarge panel over the overview
         s.arrived     = track.arrived;
         s.rerouting   = track.rerouting;
         // away from the route already before the tracker's 3 s confirmation:
@@ -432,6 +444,8 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
         s.eta_clock_sec  = eta_base_sod + clock->sim_time + track.eta_s;
         if(track.next_maneuver < current_route.maneuvers.size()) {
             const auto& m      = current_route.maneuvers[track.next_maneuver];
+            s.route_id         = current_route.id;
+            s.next_index       = track.next_maneuver;
             s.next_type        = m.type;
             s.next_dir         = m.dir;
             s.next_turn_degree = m.turn_degree;
@@ -461,7 +475,8 @@ auto NavScreen::panel_view(const size_t maneuver, const FRect rect) const -> std
     const auto pt       = current_route.shape[idx];
     const auto before   = geo::point_at(current_route.shape, route_cum, route_cum[idx] - 30.0);
     const auto approach = geo::distance_m(before, pt) > 1.0 ? geo::bearing_deg(before, pt) : last_fix.heading;
-    auto       pv       = MapView{pt, north_up ? 0.0 : approach, panel_zoom.current(), north_up};
+    const auto nk       = north_anim.value();
+    auto       pv       = MapView{pt, approach + geo::angle_diff_deg(approach, 0.0) * nk, panel_zoom.current(), false};
     pv.anchor_x         = rect.x + rect.w / 2;
     pv.anchor_y         = rect.y + rect.h - 88;
     return pv;
@@ -499,12 +514,22 @@ auto NavScreen::panel_box_side(const UiState& s, const size_t maneuver) const ->
                                   : 1;
 }
 
-auto NavScreen::draw_route(const MapView& view, const int w, const int h, const bool emphasis) -> void {
-    const auto& shape = current_route.shape;
-    if(!tracker.has || shape.size() < 2 || route_cum.size() != shape.size()) {
+auto NavScreen::draw_routes(const MapView& view, const bool emphasis) -> void {
+    if(old_fade.t > 0) {
+        draw_route(view, canvas_w, canvas_h, emphasis, old_route, old_cum, old_along, old_fade.value());
+    }
+    if(tracker.has) {
+        draw_route(view, canvas_w, canvas_h, emphasis, current_route, route_cum, along_m, route_fade.value());
+    }
+}
+
+auto NavScreen::draw_route(const MapView& view, const int w, const int h, const bool emphasis, const Route& route,
+                           const std::vector<double>& route_cum, const double along_m, const float grow) -> void {
+    const auto& shape = route.shape;
+    if(shape.size() < 2 || route_cum.size() != shape.size()) {
         return;
     }
-    project_route(view);
+    project_route(view, shape);
     // cull segments entirely off one side of the canvas (routes can have
     // thousands of points; only a few dozen are on screen)
     constexpr auto mg  = 16.f;
@@ -514,10 +539,10 @@ auto NavScreen::draw_route(const MapView& view, const int w, const int h, const 
     };
     // casing (2 px each side) under everything, then the fill: the part
     // already driven greyed out, the rest in the route colour
-    const auto wfill = emphasis ? 8.f : 6.f;
+    const auto wfill = (emphasis ? 8.f : 6.f) * grow;
     const auto ahead = emphasis ? colors::route_hi : colors::route;
     for(const auto pass : {0, 1}) {
-        const auto wd = pass == 0 ? wfill + 4 : wfill;
+        const auto wd = pass == 0 ? wfill + 4 * grow : wfill;
         for(auto i = size_t(1); i < route_px.size(); i += 1) {
             auto a = route_px[i - 1];
             auto b = route_px[i];
@@ -555,19 +580,16 @@ auto NavScreen::draw_route(const MapView& view, const int w, const int h, const 
     // destination marker
     const auto d = route_px.back();
     if(d.x > -mg && d.y > -mg && d.x < w + mg && d.y < h + mg) {
-        geom.disc(d, 8, colors::bg1);
-        geom.disc(d, 6, colors::txt);
-        geom.disc(d, 4, colors::red);
+        geom.disc(d, 8 * grow, colors::bg1);
+        geom.disc(d, 6 * grow, colors::txt);
+        geom.disc(d, 4 * grow, colors::red);
         geom.flush(*renderer);
     }
 }
 
-auto NavScreen::project_route(const MapView& view) -> void {
+auto NavScreen::project_route(const MapView& view, const std::vector<LatLon>& shape) -> void {
     route_px.clear();
-    if(!tracker.has) {
-        return;
-    }
-    for(const auto& p : current_route.shape) {
+    for(const auto& p : shape) {
         route_px.push_back(map->project(view, canvas_w, canvas_h, p));
     }
 }
@@ -580,7 +602,10 @@ auto NavScreen::set_label_keepout(const MapView& view, std::vector<FRect> mask, 
     const auto car = map->project(view, canvas_w, canvas_h, last_fix.pos);
     mask.push_back(FRect{car.x - 16, car.y - 16, 32, 32});
     tile_map->mask = mask;
-    project_route(view);
+    route_px.clear();
+    if(tracker.has) {
+        project_route(view, current_route.shape);
+    }
     tile_map->avoid    = route_px;
     tile_map->avoid_hw = route_hw;
 }
@@ -739,6 +764,9 @@ auto NavScreen::draw_overview_overlay() -> void {
 // position, guidance events + SE, zoom / heading / panel easing, UI state
 auto NavScreen::update(const double real_dt) -> void {
     real_time += real_dt;
+    if(tile_map != nullptr) {
+        tile_map->label_dt = float(real_dt);
+    }
     const auto now = clock->sim_time;
     gnss.paused    = clock->paused;
     last_fix       = gnss.sample(now);
@@ -818,55 +846,49 @@ auto NavScreen::update(const double real_dt) -> void {
         zoom.update(avoid_dense_band(target * std::pow(zoom_step_factor, -zoom_step)), real_dt);
     }
     view_heading.update(last_fix.heading, real_dt);
+    north_anim.step(north_up, real_dt);
     if(tracker.has && track.approaching && !track.arrived) {
-        if(panel_zoom_for != track.next_maneuver) {
-            panel_zoom.reset(); // a new point: start at its own scale
-            panel_zoom_for = track.next_maneuver;
+        if(ui.panel.t == 0) {
+            panel_zoom.reset(); // opening: start at the point's own scale (the next point eases to its own)
         }
         const auto hw = track.next_maneuver < current_route.maneuvers.size() && current_route.maneuvers[track.next_maneuver].is_highway;
         panel_zoom.update(panel_mpp(track.dist_to_next_m, hw), real_dt);
-    } else {
-        panel_zoom_for = SIZE_MAX;
     }
     ui_state = build_ui_state(track);
-    {
-        // ease the main map sideways when the panel opens / closes, instead of
-        // jumping 120 px in one frame (every label on screen jumped with it)
-        const auto target = Ui::panel_open(ui_state) && !opts->overview ? 1.0 : 0.0;
-        panel_shift += (target - panel_shift) * (1 - std::exp(-real_dt / 0.12));
-        if(std::fabs(target - panel_shift) < 0.002) {
-            panel_shift = target;
-        }
-    }
+    ui.update(ui_state, real_dt); // panel slide (moves the main map too), notices, ...
+    route_fade.step(true, real_dt);
+    old_fade.step(false, real_dt);
+    pin.step(ui_state.arrived, real_dt);
 }
 
 auto NavScreen::render() -> void {
     renderer->clear(colors::bg1);
 
-    const auto panel = Ui::panel_open(ui_state) && !opts->overview;
+    const auto shift = ui.panel.value(); // enlarge panel slide 0..1
+    const auto panel = ui.panel.t > 0;
 
     // main map: follows the vehicle. Heading-up: eased heading, car low on
     // the screen (more road ahead); north-up: car in the middle of the map
-    // area. While the panel is open the car moves to the right half's centre.
-    auto view = opts->overview ? overview_view() : MapView{last_fix.pos, view_heading.deg, zoom.current(), north_up};
+    // area. Switching between them rotates and moves the car over 0.3 s.
+    // While the panel is open the car moves to the right half's centre.
+    const auto nk   = north_anim.value();
+    auto       view = opts->overview ? overview_view()
+                                     : MapView{last_fix.pos, view_heading.deg + geo::angle_diff_deg(view_heading.deg, 0.0) * nk, zoom.current(), false};
     if(!opts->overview) {
         const auto map_h = canvas_h - Ui::band_h;
-        view.anchor_x    = float(canvas_w * (0.5 + 0.25 * panel_shift));
-        view.anchor_y    = north_up ? (Ui::status_h + map_h) / 2 : map_h * 0.74f;
+        view.anchor_x    = float(canvas_w * (0.5 + 0.25 * shift));
+        view.anchor_y    = map_h * 0.74f + ((Ui::status_h + map_h) / 2 - map_h * 0.74f) * nk;
     }
-    {
-        auto us        = ui_state;
-        us.approaching = panel;
-        set_label_keepout(view, ui.chrome_rects(us, canvas_w, canvas_h), 5);
-        if(tile_map != nullptr) {
-            tile_map->slot = 0;
-        }
+    set_label_keepout(view, ui.chrome_rects(canvas_w, canvas_h), 5);
+    if(tile_map != nullptr) {
+        tile_map->slot = 0;
     }
-    // with the panel open only the right half of the main map is visible:
-    // clip to it, so the map culls the hidden half (half the vertices)
-    const auto right_half = Rect{canvas_w / 2, 0, canvas_w - canvas_w / 2, canvas_h};
+    // with the panel open only the part right of it is visible: clip to it,
+    // so the map culls the hidden part (half the vertices when open)
+    const auto px         = int(canvas_w / 2 * shift);
+    const auto right_part = Rect{px, 0, canvas_w - px, canvas_h};
     if(panel) {
-        renderer->clip(&right_half);
+        renderer->clip(&right_part);
     }
     auto map_t0 = ticks_ns();
     map->draw(*renderer, view, canvas_w, canvas_h);
@@ -875,26 +897,49 @@ auto NavScreen::render() -> void {
     prof_main_verts  = tile_map != nullptr ? tile_map->stats.verts : 0;
     prof_panel_level = -1;
     prof_panel_verts = 0;
-    draw_route(view, canvas_w, canvas_h, false);
-    if(ui_state.arrived) {
-        draw_dest_pin(map->project(view, canvas_w, canvas_h, dest));
+    draw_routes(view, false);
+    if(pin.t > 0) {
+        // drops onto the destination with a small bounce; fades when guidance ends
+        auto p = map->project(view, canvas_w, canvas_h, dest);
+        if(ui_state.arrived) {
+            p.y -= 30 * (1 - ease_out_back(pin.t));
+            renderer->set_alpha(std::min(1.f, pin.t * 3));
+        } else {
+            renderer->set_alpha(pin.value());
+        }
+        draw_dest_pin(p);
+        renderer->set_alpha(1);
     }
     // car marker: heading-up points (nearly) up, north-up rotates the marker only (§2-5)
-    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos),
-             (north_up || opts->overview) ? last_fix.heading : geo::angle_diff_deg(view.heading_deg, last_fix.heading));
+    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), geo::angle_diff_deg(view.heading_deg, last_fix.heading));
     if(panel) {
         renderer->clip(nullptr);
     }
 
     // enlarged view around the next maneuver point (§2-6)
+    // (the point the panel shows: frozen while it closes; moving to the next
+    // point it pans / turns there as the content crossfades)
     const auto draw_panel_map = [&](const FRect rect) {
-        const auto pvo = panel_view(track.next_maneuver, rect);
+        const auto& ps    = ui.panel_s;
+        const auto  valid = [&](const UiState& u) { return u.route_id == current_route.id && tracker.has; };
+        if(!valid(ps.cur)) {
+            return;
+        }
+        const auto pvo = panel_view(ps.cur.next_index, rect);
         if(!pvo) {
             return;
         }
-        const auto pv       = *pvo;
+        auto       pv = *pvo;
+        const auto k  = ps.k.value();
+        if(k < 1 && valid(ps.prev)) {
+            if(const auto pp = panel_view(ps.prev.next_index, rect)) {
+                pv.center.lat  = pp->center.lat + (pv.center.lat - pp->center.lat) * k;
+                pv.center.lon  = pp->center.lon + (pv.center.lon - pp->center.lon) * k;
+                pv.heading_deg = pp->heading_deg + geo::angle_diff_deg(pp->heading_deg, pv.heading_deg) * k;
+            }
+        }
         const auto approach = pv.heading_deg;
-        set_label_keepout(pv, {Ui::panel_arrow_rect(ui_state, canvas_w, canvas_h), Ui::panel_tag_rect(ui_state, canvas_w, canvas_h)}, 6);
+        set_label_keepout(pv, {Ui::panel_arrow_rect(ps.cur, canvas_w, canvas_h), Ui::panel_tag_rect(ps.cur, canvas_w, canvas_h)}, 6);
         if(tile_map != nullptr) {
             tile_map->slot = 1;
         }
@@ -903,18 +948,19 @@ auto NavScreen::render() -> void {
         map_ns += ticks_ns() - map_t0;
         prof_panel_level = tile_map != nullptr ? tile_map->stats.level : -1;
         prof_panel_verts = tile_map != nullptr ? tile_map->stats.verts : 0;
-        draw_route(pv, canvas_w, canvas_h, true);
-        draw_maneuver_point(pv, track.next_maneuver);
-        draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos),
-                 north_up ? last_fix.heading : geo::angle_diff_deg(approach, last_fix.heading));
+        draw_routes(pv, true);
+        if(k < 1 && valid(ps.prev)) {
+            renderer->set_alpha(1 - k);
+            draw_maneuver_point(pv, ps.prev.next_index);
+            renderer->set_alpha(k);
+        }
+        draw_maneuver_point(pv, ps.cur.next_index);
+        renderer->set_alpha(1);
+        draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos), geo::angle_diff_deg(approach, last_fix.heading));
     };
+    ui.draw(*renderer, *text, ui_state, canvas_w, canvas_h, draw_panel_map);
     if(opts->overview) {
-        auto us        = ui_state;
-        us.approaching = false; // no enlarge panel over the overview
-        ui.draw(*renderer, *text, us, canvas_w, canvas_h, draw_panel_map);
         draw_overview_overlay();
-    } else {
-        ui.draw(*renderer, *text, ui_state, canvas_w, canvas_h, draw_panel_map);
     }
     prof_map_ns = map_ns;
 }

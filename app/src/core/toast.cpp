@@ -1,5 +1,7 @@
 #include "toast.hpp"
 
+#include "anim.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -55,9 +57,8 @@ auto Toasts::draw(const Renderer& r, TextCache& text, const int w, const int h) 
     const auto& t = *cur;
     // entry: slides in from the left edge; exit: fades out sinking 8 px
     // (in / out: 0..1, eased)
-    const auto ease = [](const double x) { return float(1 - std::pow(1 - std::clamp(x, 0.0, 1.0), 3)); };
-    const auto in   = ease((now - shown_at) / in_s);
-    const auto out  = ease((shown_at + t.duration - now) / out_s);
+    const auto in  = ease_out(float((now - shown_at) / in_s));
+    const auto out = ease_out(float((shown_at + t.duration - now) / out_s));
 
     // top left card; the accent bar on the left is the gauge (shrinks downward)
     const auto bw = 270.f, bh = 50.f;

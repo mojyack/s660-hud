@@ -62,6 +62,9 @@ struct TileMap final : MapRenderer {
         uint32_t        name;
         uintptr_t       id;     // address of the LabelRec in the mmap: stable across frames
         bool            sticky; // placed in the previous frame of this slot
+        float           fade;   // its opacity in the previous frame of this slot (0 = not shown)
+        bool            fading; // only fading out (no longer a candidate at this scale)
+        bool            shown;  // queued this frame
     };
     struct Box {
         float x0, y0, x1, y1;
@@ -100,6 +103,7 @@ struct TileMap final : MapRenderer {
         nmap::LabelKind kind;
         uint8_t         sub;
         int16_t         tw, th;
+        float           alpha;
     };
     std::vector<QueuedLabel> queue;
     int                      new_label_budget = 6;
@@ -110,6 +114,16 @@ struct TileMap final : MapRenderer {
     std::array<std::vector<uintptr_t>, 2> prev_ids;
     std::vector<uintptr_t>                cur_ids;
     int                                   slot = 0;
+    // labels fade in when placed and out when dropped (a dropped one is drawn
+    // where it is until it has faded, without reserving its box)
+    struct LabelFade {
+        uintptr_t id;
+        float     a;
+    };
+    std::array<std::vector<LabelFade>, 2> fades; // per slot, sorted by id
+    std::vector<LabelFade>                cur_fades;
+    float                                 label_dt   = 0; // real frame time, set by the app every frame
+    static constexpr auto                 label_fade = 0.25f;
     std::vector<FRect>                    mask;
     std::vector<FPoint>                   avoid;
     float                                 avoid_hw = 0;

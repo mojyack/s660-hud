@@ -400,24 +400,115 @@ auto Ui::panel_tag_rect(const UiState& s, const int w, const int h) -> FRect {
     return FRect{x, a.y + a.h + 3, tw, 19};
 }
 
-auto Ui::chrome_rects(const UiState& s, const int w, const int h) const -> std::vector<FRect> {
+auto Ui::chrome_rects(const int w, const int h) const -> std::vector<FRect> {
     auto v = std::vector<FRect>();
     v.push_back({float(w) - status_w, 0, status_w, status_h});
     v.push_back({0, float(h) - band_h, float(w), band_h});
-    if(panel_open(s)) {
-        v.push_back(panel_rect(w, h));
+    if(panel.t > 0) {
+        auto p = panel_rect(w, h);
+        p.w *= panel.value();
+        v.push_back(p);
     }
-    if(s.routing || s.rerouting || s.off_route || s.rerouted || !s.error.empty()) {
-        const auto cx = panel_open(s) ? w * 0.75f : w * 0.5f;
+    if(notice.t > 0) {
+        const auto cx = w * (0.5f + 0.25f * panel.value());
         v.push_back({cx - 110, status_h + 2, 220, 30});
     }
     return v;
 }
 
+namespace {
+auto notice_for(const UiState& s) -> Ui::Notice {
+    if(!s.error.empty()) {
+        return {"経路が見つかりません", colors::orange};
+    } else if(s.rerouting) {
+        return {"再探索中…", colors::cyan};
+    } else if(s.routing) {
+        return {"探索中…", colors::cyan};
+    } else if(s.off_route) {
+        return {"ルートを外れました", colors::orange};
+    } else if(s.rerouted) {
+        return {"新しいルートで案内します", colors::green};
+    }
+    return {};
+}
+
+// what the info band shows apart from the live numbers: a change crossfades
+auto band_differs(const UiState& a, const UiState& b) -> bool {
+    const auto mode = [](const UiState& u) { return !u.has_route ? (u.routing ? 1 : 0) : u.arrived ? 2
+                                                                                                   : 3; };
+    if(mode(a) != mode(b)) {
+        return true;
+    }
+    return mode(a) == 3 && (a.next_type != b.next_type || a.next_dir != b.next_dir || a.next_turn_degree != b.next_turn_degree ||
+                            a.off_route != b.off_route);
+}
+
+// a different point in the panel (a new search that keeps the same next point doesn't fade)
+auto panel_differs(const UiState& a, const UiState& b) -> bool {
+    return a.next_type != b.next_type || a.next_dir != b.next_dir || a.next_turn_degree != b.next_turn_degree ||
+           a.next_is_highway != b.next_is_highway || box_on_right(a) != box_on_right(b) || a.next_junction != b.next_junction ||
+           a.next_road != b.next_road || a.next_ref != b.next_ref || a.next_toward != b.next_toward ||
+           (a.route_id == b.route_id && a.next_index != b.next_index);
+}
+
+auto lerp(const float a, const float b, const float t) -> float {
+    return a + (b - a) * t;
+}
+} // namespace
+
+auto Ui::update(const UiState& s, double dt) -> void {
+    if(!started) {
+        started = true;
+        dt      = 10; // the first frame shows the state as it is
+    }
+    // enlarge panel: the content follows the state while open, crossfades to
+    // the next point, and stays as it was while the panel slides out
+    const auto open = panel_open(s);
+    if(open && panel.t == 0) {
+        panel_s.reset(s);
+    } else if(open) {
+        panel_s.update(s, panel_differs(panel_s.cur, s), dt);
+    } else {
+        panel_s.k.step(true, dt);
+    }
+    panel.step(open, dt);
+
+    band_s.update(s, band_differs(band_s.cur, s), dt);
+
+    // the notice keeps its last text while it fades out
+    const auto n = notice_for(s);
+    if(n.msg != nullptr && notice.t == 0) {
+        notice_s.reset(n);
+    } else if(n.msg != nullptr) {
+        notice_s.update(n, n.msg != notice_s.cur.msg, dt);
+    } else {
+        notice_s.k.step(true, dt);
+    }
+    notice.step(n.msg != nullptr, dt);
+
+    auto mult = std::array<char, 8>();
+    std::snprintf(mult.data(), mult.size(), "×%d", int(s.speed_mult));
+    const char* const labels[] = {s.north_up ? "N↑" : "進行↑", "有料", "曲", "広", mult.data(), "停止中"};
+    const bool        shown[]  = {true, true, true, true, s.speed_mult > 1.5, s.paused};
+    const bool        on[]     = {true, s.use_tolls, s.winding, s.wide, true, true};
+    for(auto i = size_t(0); i < chips.size(); i += 1) {
+        auto& c = chips[i];
+        if(c.shown.t == 0) {
+            c.label.reset(labels[i]);
+        } else if(shown[i]) {
+            c.label.update(labels[i], c.label.cur != labels[i], dt);
+        } else {
+            c.label.k.step(true, dt);
+        }
+        c.shown.step(shown[i], dt);
+        c.on.step(on[i], dt);
+    }
+}
+
 auto Ui::draw(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h,
               const std::function<void(FRect)>& draw_panel_map) -> void {
-    if(panel_open(s)) {
-        draw_enlarge_panel(r, text, s, w, h, draw_panel_map);
+    if(panel.t > 0) {
+        draw_enlarge_panel(r, text, w, h, draw_panel_map);
     }
     draw_info_band(r, text, s, w, h);
     draw_status(r, text, s, w, h);
@@ -425,34 +516,35 @@ auto Ui::draw(const Renderer& r, TextCache& text, const UiState& s, const int w,
 }
 
 auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
+    (void)s;
     (void)h;
-    // one pill under the status strip, centred over the live map
-    auto msg = std::string();
-    auto col = colors::cyan;
-    if(!s.error.empty()) {
-        msg = "経路が見つかりません";
-        col = colors::orange;
-    } else if(s.rerouting) {
-        msg = "再探索中…";
-    } else if(s.routing) {
-        msg = "探索中…";
-    } else if(s.off_route) {
-        msg = "ルートを外れました";
-        col = colors::orange;
-    } else if(s.rerouted) {
-        msg = "新しいルートで案内します";
-        col = colors::green;
+    // one pill under the status strip, centred over the live map: drops in
+    // fading, rises fading out; a new text crossfades and the pill resizes
+    if(notice.t == 0) {
+        return;
     }
-    if(!msg.empty()) {
-        const auto cx = panel_open(s) ? w * 0.75f : w * 0.5f;
-        const auto tw = float(text.width(FontSize::sm, msg));
-        const auto bw = tw + 20;
-        const auto by = status_h + 4;
-        const auto bh = 24.f;
-        r.fill_rect(cx - bw / 2, by, bw, bh, colors::band_bg);
-        r.fill_rect(cx - bw / 2, by + bh - 2, bw, 2, col);
-        text.draw(FontSize::sm, msg, cx, text_top(FontSize::sm, by + bh / 2 - 1), Align::center, col);
+    const auto  v    = notice.value();
+    const auto  k    = notice_s.k.value();
+    const auto  out  = notice_s.out();
+    const auto  in   = notice_s.in();
+    const auto& cur  = notice_s.cur;
+    const auto& prev = notice_s.prev.msg != nullptr ? notice_s.prev : cur;
+    const auto  cx   = w * (0.5f + 0.25f * panel.value());
+    const auto  tw   = lerp(float(text.width(FontSize::sm, prev.msg)), float(text.width(FontSize::sm, cur.msg)), k);
+    const auto  bw   = std::round(tw + 20);
+    const auto  bh   = 24.f;
+    const auto  by   = std::round(status_h + 4 - 8 * (1 - v));
+    const auto  ty   = text_top(FontSize::sm, by + bh / 2 - 1);
+    r.set_alpha(v);
+    r.fill_rect(cx - bw / 2, by, bw, bh, colors::band_bg);
+    r.fill_rect(cx - bw / 2, by + bh - 2, bw, 2, mix(prev.col, cur.col, k));
+    if(out > 0) {
+        r.set_alpha(v * out);
+        text.draw(FontSize::sm, prev.msg, cx, ty, Align::center, prev.col);
     }
+    r.set_alpha(v * in);
+    text.draw(FontSize::sm, cur.msg, cx, ty, Align::center, cur.col);
+    r.set_alpha(1);
 }
 
 auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
@@ -461,6 +553,23 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
     r.fill_rect(0, by, float(w), band_h, colors::band_bg);
     r.fill_rect(0, by, float(w), 2, colors::dim);
 
+    // the arrow / mode crossfades when it changes (the numbers just count)
+    if(band_s.out() > 0) {
+        r.set_alpha(band_s.out());
+        draw_band_content(r, text, band_s.prev, cy);
+    }
+    r.set_alpha(band_s.in());
+    draw_band_content(r, text, band_s.cur, cy);
+    r.set_alpha(1);
+
+    // right: speed
+    auto spd = std::array<char, 16>();
+    std::snprintf(spd.data(), spd.size(), "%d", int(std::round(s.speed_mps * 3.6)));
+    text.draw(FontSize::lg, spd.data(), w - 40.f, text_top(FontSize::lg, cy), Align::right, colors::txt);
+    text.draw(FontSize::xs, "km/h", w - 4.f, text_top(FontSize::xs, cy + 3), Align::right, colors::sub);
+}
+
+auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s, const float cy) -> void {
     // label (xs) followed by a value (md) on the same visual centre line
     const auto pair = [&](const float x, const std::string& label, const std::string& value) {
         text.draw(FontSize::xs, label, x, text_top(FontSize::xs, cy + 2), Align::left, colors::sub);
@@ -482,23 +591,22 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
         pair(128, "残り", fmt_distance(s.remaining_m));
         pair(248, "到着", fmt_clock(s.eta_clock_sec));
     }
-
-    // right: speed
-    auto spd = std::array<char, 16>();
-    std::snprintf(spd.data(), spd.size(), "%d", int(std::round(s.speed_mps * 3.6)));
-    text.draw(FontSize::lg, spd.data(), w - 40.f, text_top(FontSize::lg, cy), Align::right, colors::txt);
-    text.draw(FontSize::xs, "km/h", w - 4.f, text_top(FontSize::xs, cy + 3), Align::right, colors::sub);
 }
 
-auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h,
+auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const int w, const int h,
                             const std::function<void(FRect)>& draw_panel_map) -> void {
-    const auto p = panel_rect(w, h);
-    const auto m = panel_map_rect(w, h);
+    // slides in from the left with the main map (and back out when it closes)
+    const auto dx = std::round(-(w / 2.f) * (1 - panel.value()));
+    auto       p  = panel_rect(w, h);
+    auto       m  = panel_map_rect(w, h);
+    p.x += dx;
+    m.x += dx;
     r.fill_rect(p.x, p.y, p.w, p.h, colors::panel_bg);
 
     // enlarged map around the maneuver point (drawn by the app)
     if(draw_panel_map) {
-        const auto clip = Rect{int(m.x), int(m.y), int(m.w), int(m.h)};
+        const auto x0   = std::max(0, int(m.x));
+        const auto clip = Rect{x0, int(m.y), std::max(0, int(m.x + m.w) - x0), int(m.h)};
         r.clip(&clip);
         draw_panel_map(m);
         r.clip(nullptr);
@@ -507,13 +615,45 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s
     }
     r.fill_rect(m.x, m.y + m.h - 2, m.w, 2, colors::dim);
 
-    // big maneuver icon at the map's top-left
-    const auto ab = panel_arrow_rect(s, w, h);
-    r.fill_rect(ab.x, ab.y, ab.w, ab.h, colors::band_bg);
+    // the next point's arrow / distance / names crossfade in (the arrow box
+    // stays, or fades over when it changes corner)
+    const auto box = [&](const UiState& s, const float a) {
+        auto ab = panel_arrow_rect(s, w, h);
+        r.set_alpha(a);
+        r.fill_rect(ab.x + dx, ab.y, ab.w, ab.h, colors::band_bg);
+    };
+    const auto out   = panel_s.out();
+    const auto moved = panel_arrow_rect(panel_s.prev, w, h).x != panel_arrow_rect(panel_s.cur, w, h).x;
+    if(panel_s.k.t < 1 && moved) {
+        box(panel_s.prev, 1 - panel_s.k.value());
+    }
+    box(panel_s.cur, panel_s.k.t < 1 && moved ? panel_s.k.value() : 1.f);
+    if(out > 0) {
+        r.set_alpha(out);
+        draw_panel_content(r, text, panel_s.prev, w, h, dx);
+    }
+    r.set_alpha(panel_s.in());
+    draw_panel_content(r, text, panel_s.cur, w, h, dx);
+    r.set_alpha(1);
+
+    // divider between the panel and the live map on the right
+    r.fill_rect(p.x + p.w - 2, 0, 2, p.h, colors::route);
+}
+
+auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h, const float dx) -> void {
+    auto p = panel_rect(w, h);
+    auto m = panel_map_rect(w, h);
+    p.x += dx;
+    m.x += dx;
+
+    // big maneuver icon in a top corner of the map
+    auto ab = panel_arrow_rect(s, w, h);
+    ab.x += dx;
     draw_maneuver_icon(batch, ab.x + ab.w / 2, ab.y + ab.h / 2, 64, s.next_type, s.next_dir, s.next_turn_degree);
     batch.flush(r);
     if(s.next_is_highway) {
-        const auto tg = panel_tag_rect(s, w, h);
+        auto tg = panel_tag_rect(s, w, h);
+        tg.x += dx;
         r.fill_rect(tg.x, tg.y, tg.w, tg.h, colors::band_bg);
         text.draw(FontSize::xs, "高速", tg.x + tg.w / 2, text_top(FontSize::xs, tg.y + tg.h / 2), Align::center, colors::orange);
     }
@@ -577,36 +717,23 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const UiState& s
         name_line(r2, "", maneuver_phrase(s), FontSize::md, colors::txt);
     }
     (void)tmax;
-
-    // divider between the panel and the live map on the right
-    r.fill_rect(p.w - 2, 0, 2, p.h, colors::route);
 }
 
 auto Ui::draw_status(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
+    (void)s;
     (void)h;
-    // top-right: heading mode, search conditions, fast-forward, pause
-    struct Chip {
-        const char* label;
-        bool        on;
+    // top-right: heading mode, search conditions, fast-forward, pause. A chip
+    // that comes or goes fades while the strip resizes; a new label
+    // crossfades; on / off fades the colour and draws / retracts the strike.
+    const auto chip_w = [&](const Chip& c) {
+        const auto k = c.label.k.value();
+        return lerp(float(text.width(FontSize::xs, c.label.prev)), float(text.width(FontSize::xs, c.label.cur)), k);
     };
-    auto chips = std::array<Chip, 6>();
-    auto n     = size_t(0);
-    auto mult  = std::array<char, 8>();
-    chips[n++] = {s.north_up ? "N↑" : "進行↑", true};
-    chips[n++] = {"有料", s.use_tolls};
-    chips[n++] = {"曲", s.winding};
-    chips[n++] = {"広", s.wide};
-    if(s.speed_mult > 1.5) {
-        std::snprintf(mult.data(), mult.size(), "×%d", int(s.speed_mult));
-        chips[n++] = {mult.data(), true};
-    }
-    if(s.paused) {
-        chips[n++] = {"停止中", true};
-    }
     auto total = 6.f;
-    for(auto i = size_t(0); i < n; i += 1) {
-        total += float(text.width(FontSize::xs, chips[i].label)) + 8;
+    for(const auto& c : chips) {
+        total += (chip_w(c) + 8) * c.shown.value();
     }
+    total         = std::round(total);
     status_w      = total;
     const auto x0 = float(w) - total;
     r.fill_rect(x0, 0, total, status_h, colors::band_bg);
@@ -616,16 +743,30 @@ auto Ui::draw_status(const Renderer& r, TextCache& text, const UiState& s, const
     const auto y            = std::floor(status_h / 2 - (ink0 + ink1) / 2.f + 0.5f); // half up
     const auto mid          = y + (ink0 + ink1) / 2.f;
     auto       x            = x0 + 6;
-    for(auto i = size_t(0); i < n; i += 1) {
-        const auto cw  = float(text.width(FontSize::xs, chips[i].label));
-        const auto col = chips[i].on ? (i >= 4 ? colors::orange : colors::cyan) : colors::off;
-        text.draw(FontSize::xs, chips[i].label, x, y, Align::left, col);
-        if(!chips[i].on) {
-            // off: struck through, so "off" doesn't rely on the colour alone
-            r.fill_rect(x - 1, std::floor(mid - 0.5f), cw + 2, 2, colors::off);
+    for(auto i = size_t(0); i < chips.size(); i += 1) {
+        const auto& c = chips[i];
+        if(c.shown.t == 0) {
+            continue;
         }
-        x += cw + 8;
+        const auto sv  = c.shown.value();
+        const auto cw  = chip_w(c);
+        const auto on  = c.on.value();
+        const auto col = mix(colors::off, i >= 4 ? colors::orange : colors::cyan, on);
+        const auto lx  = std::round(x);
+        if(c.label.out() > 0) {
+            r.set_alpha(sv * c.label.out());
+            text.draw(FontSize::xs, c.label.prev, lx, y, Align::left, col);
+        }
+        r.set_alpha(sv * c.label.in());
+        text.draw(FontSize::xs, c.label.cur, lx, y, Align::left, col);
+        if(on < 1) {
+            // off: struck through, so "off" doesn't rely on the colour alone
+            r.set_alpha(sv);
+            r.fill_rect(lx - 1, std::floor(mid - 0.5f), (cw + 2) * (1 - on), 2, colors::off);
+        }
+        x += (cw + 8) * sv;
     }
+    r.set_alpha(1);
 }
 
 auto draw_icon_sheet(const Renderer& renderer, TextCache& text) -> void {

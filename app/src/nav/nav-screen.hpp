@@ -126,12 +126,19 @@ struct NavScreen {
     double                arrived_at       = -1;  // sim time of arrival (headless stops ~2s later)
     double                eta_base_sod     = 0;   // seconds-of-day the sim clock's t=0 corresponds to
     SmoothZoom            zoom;
-    SmoothHeading         view_heading;              // heading-up map rotation (eased)
-    double                panel_shift = 0;           // 0..1, eased: main map anchor moves to the right half while the panel is open
-    SmoothZoom            panel_zoom{0.6};           // enlarge panel scale (eases in as the point nears)
-    size_t                panel_zoom_for = SIZE_MAX; // maneuver the panel zoom belongs to
-    std::vector<double>   route_cum;                 // cumulative length of current_route.shape (m)
-    double                along_m = 0;               // our progress along the route (for the passed part)
+    SmoothHeading         view_heading;            // heading-up map rotation (eased)
+    SmoothZoom            panel_zoom{0.6};         // enlarge panel scale (eases in as the point nears)
+    Anim                  north_anim = {0, 0.3f};  // heading-up -> north-up: map rotation and car height
+    Anim                  pin        = {0, 0.45f}; // destination pin: drops in on arrival, fades when guidance ends
+    // a new route line grows in while the previous one thins out (width, not
+    // alpha: a translucent line shows its overlapping joints)
+    Anim                route_fade = {0, 0.3f};
+    Anim                old_fade   = {0, 0.3f};
+    Route               old_route;
+    std::vector<double> old_cum;
+    double              old_along = 0;
+    std::vector<double> route_cum;   // cumulative length of current_route.shape (m)
+    double              along_m = 0; // our progress along the route (for the passed part)
     // 交差点名 for the next maneuver, looked up in the map when the route has none
     uint64_t    junction_route    = 0;
     size_t      junction_maneuver = SIZE_MAX;
@@ -181,12 +188,16 @@ struct NavScreen {
     auto build_ui_state(const TrackState& track) -> UiState;
     auto panel_view(size_t maneuver, FRect rect) const -> std::optional<MapView>;
     auto panel_box_side(const UiState& s, size_t maneuver) const -> int;
-    auto draw_route(const MapView& view, int w, int h, bool emphasis) -> void;
-    auto project_route(const MapView& view) -> void;
+    // `grow` 0..1 scales the line width (a route appears / goes by growing / thinning)
+    auto draw_route(const MapView& view, int w, int h, bool emphasis, const Route& route, const std::vector<double>& cum, double along,
+                    float grow) -> void;
+    auto draw_routes(const MapView& view, bool emphasis) -> void; // current + the one going away
+    auto project_route(const MapView& view, const std::vector<LatLon>& shape) -> void;
     auto set_label_keepout(const MapView& view, std::vector<FRect> mask, float route_hw) -> void;
     auto draw_maneuver_point(const MapView& view, size_t maneuver) -> void;
     auto draw_car(FPoint at, double rot_deg) -> void;
     auto draw_dest_pin(FPoint at) -> void;
+    auto drop_route() -> void; // the current route starts fading out
     auto overview_view() const -> MapView;
     auto draw_overview_overlay() -> void;
 };

@@ -310,10 +310,24 @@ auto App::frame(const double real_dt) -> void {
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     nav.update(real_dt);
     renderer->begin_frame(display->width, display->height, stretch);
-    if(const auto* const screen = hu_screen(); std::string_view(screen) == "nav") {
+    if(const auto* const want = hu_screen(); shown_screen.empty()) {
+        shown_screen = want;
+    } else if(shown_screen != want) {
+        if(screen_dip.step(true, real_dt) >= 1) {
+            shown_screen = want; // at the darkest point
+        }
+    } else {
+        screen_dip.step(false, real_dt);
+    }
+    if(shown_screen == "nav") {
         nav.render();
     } else {
-        render_placeholder(screen);
+        render_placeholder(shown_screen.c_str());
+    }
+    if(screen_dip.t > 0) {
+        auto c = colors::bg1;
+        c.a    = uint8_t(255 * screen_dip.value());
+        renderer->fill_rect(0, 0, canvas_w, canvas_h, c);
     }
     toasts.now += real_dt;
     toasts.draw(*renderer, text, canvas_w, canvas_h);

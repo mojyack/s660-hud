@@ -24,10 +24,11 @@ void main() {
 constexpr auto fs_src = R"(
 precision mediump float;
 uniform sampler2D u_tex;
+uniform float u_alpha;
 varying vec4 v_color;
 varying vec2 v_uv;
 void main() {
-    gl_FragColor = vec4(v_color.rgb, v_color.a * texture2D(u_tex, v_uv).a);
+    gl_FragColor = vec4(v_color.rgb, v_color.a * u_alpha * texture2D(u_tex, v_uv).a);
 }
 )";
 
@@ -78,7 +79,9 @@ auto Renderer::init(const int lw, const int lh) -> bool {
         return false;
     }
     glUseProgram(program);
-    u_xf = glGetUniformLocation(program, "u_xf");
+    u_xf    = glGetUniformLocation(program, "u_xf");
+    u_alpha = glGetUniformLocation(program, "u_alpha");
+    glUniform1f(u_alpha, 1.f);
     glUniform1i(glGetUniformLocation(program, "u_tex"), 0);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
@@ -127,6 +130,14 @@ auto Renderer::begin_frame(const int w, const int h, const bool stretch) -> void
     glClear(GL_COLOR_BUFFER_BIT);
     glViewport(GLint(vx), GLint(h - vy - vh), GLsizei(vw), GLsizei(vh));
     glUniform4f(u_xf, 2.f / logical_w, -2.f / logical_h, -1.f, 1.f);
+    set_alpha(1);
+}
+
+auto Renderer::set_alpha(const float a) const -> void {
+    if(a != alpha) {
+        alpha = a;
+        glUniform1f(u_alpha, a);
+    }
 }
 
 auto Renderer::geometry(const Vertex* const v, const int nv, const int* const idx, const int ni, const GLuint tex) const -> void {

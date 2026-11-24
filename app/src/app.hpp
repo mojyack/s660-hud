@@ -9,6 +9,7 @@
 #include <coop/task-handle.hpp>
 
 #include "args.hpp"
+#include "core/anim.hpp"
 #include "core/display/display.hpp"
 #include "core/render/renderer.hpp"
 #include "core/render/text.hpp"
@@ -42,6 +43,10 @@ struct App {
     coop::TaskHandle          http_events;
     coop::TaskHandle          persist_events;
     std::string               hu_mode = "auto"; // HU screen from the phone: auto / hud / nav / music
+    // HU screen switch: the shown screen dips to dark, the new one comes up
+    // out of it (one screen drawn per frame, plus one dark quad while it runs)
+    std::string shown_screen;
+    Anim        screen_dip = {0, 0.15f};
 
     bool running      = true;
     bool pending_shot = false;
