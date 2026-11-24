@@ -71,13 +71,15 @@ function apply(st) {
     if (m) {
         Object.assign(S, {
             music: m, playing: m.playing, vol: m.volume,
-            scope: toUi[m.range], shuffle: toUi[m.shuffle] || "off", repeat: toUi[m.repeat],
+            scope: toUi[m.range], shuffle: toUi[m.shuffle] || "off", repeat: repeatUi[m.repeat],
         });
         if (m.track && !library) loadLibrary();
     }
 }
 // the segments' names <-> the API's
-const toUi = {all: "library", none: "off", one: "track", album: "album", artist: "artist", off: "off"};
+const toUi = {all: "library", album: "album", artist: "artist", off: "off"};
+const repeatUi = {none: "off", one: "track", all: "all"};
+const repeatApi = {off: "none", track: "one", all: "all"};
 const toApi = {library: "all", off: "off", track: "one", album: "album", artist: "artist", all: "all"};
 
 let polling = 0;
@@ -307,6 +309,7 @@ const actions = {
         const ab = S.music?.track && albumById[S.music.track.album];
         if (!ab) return;
         S.lib = {ai: ab[0], bi: ab[1]};
+        S.stack.push("music"); S.screen = "artists"; // back leads to the artist list
         go("artist");
     },
     "play-album": () => { const b = libAlbum(); if (b) send("POST", "/music/play", {track: b.tracks[0].id}); },
@@ -374,7 +377,7 @@ document.addEventListener("click", e => {
         // shuffle can't be wider than the play scope
         if (scopes.indexOf(S.shuffle) > scopes.indexOf(S.scope)) S.shuffle = S.scope;
         if (seg === "scope" || seg === "shuffle" || seg === "repeat")
-            send("PUT", "/music", {range: toApi[S.scope], shuffle: toApi[S.shuffle], repeat: toApi[S.repeat]});
+            send("PUT", "/music", {range: toApi[S.scope], shuffle: toApi[S.shuffle], repeat: repeatApi[S.repeat]});
         render();
     }
 });

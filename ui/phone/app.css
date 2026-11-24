@@ -75,8 +75,10 @@ html.sim .sim-status {
 }
 .topbar h1 { font-size: 30px; font-weight: 700; letter-spacing: .02em; }
 .topbar.push { align-items: center; padding-bottom: 6px; }
-.topbar.push h1 { font-size: 19px; flex: 1; text-align: center; }
-.topbar.push .side { width: 88px; display: flex; }
+/* title centred while it fits; a long one takes the empty side's space before it is cut */
+.topbar.push { display: grid; grid-template-columns: minmax(max-content, 1fr) fit-content(100%) minmax(max-content, 1fr); }
+.topbar.push h1 { font-size: 19px; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar.push .side { display: flex; }
 .topbar.push .side.r { justify-content: flex-end; }
 .back { display: flex; align-items: center; gap: 2px; height: var(--tap); color: var(--cyan); font-size: 17px; }
 .back svg { width: 22px; height: 22px; }
@@ -250,12 +252,15 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .mini button { width: 48px; height: 48px; display: grid; place-items: center; flex: none; }
 .mini button svg { width: 28px; height: 28px; }
 
-.albums { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 12px; }
+.albums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
 .album { text-align: left; }
 .album .cover { width: 100%; aspect-ratio: 1; font-size: 40px; }
 .album .t { font-size: 15px; font-weight: 600; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .album .s { font-size: 13px; color: var(--sub); }
 .alb-head { display: flex; gap: 14px; align-items: flex-end; margin-top: 4px; }
+.alb-head > div:last-child { flex: 1; min-width: 0; }
+.alb-head .btn { width: auto; height: 36px; padding: 0 16px 0 12px; margin-top: 10px; border-radius: 18px; font-size: 15px; }
+.alb-head .btn svg { width: 16px; height: 16px; }
 .alb-head .cover { width: 128px; height: 128px; font-size: 44px; }
 .alb-head .t { font-size: 20px; font-weight: 700; line-height: 1.25; }
 .alb-head .s { font-size: 14px; color: var(--sub); margin-top: 2px; }
