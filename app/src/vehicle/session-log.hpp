@@ -17,13 +17,12 @@ struct SessionLog {
     using Sink = std::function<void(const Rcn&, double t)>; // t: sim time of the sample
 
     std::vector<std::pair<double, Rcn>> samples; // (seconds from the first sample, data)
-    size_t                              next  = 0;
-    double                              start = 0; // log time at sim time 0
+    size_t                              next = 0;
 
     // the RCN payload of one JSONL line, if it is an RCN frame
     static auto parse_line(std::string_view line, double* t) -> std::optional<Rcn>;
 
-    auto open_replay(const std::string& path, double from) -> bool;
+    auto open_replay(const std::string& path) -> bool; // log time 0 = sim time 0
     // deliver the samples due by sim time `now`
     auto poll(double now, const Sink& sink) -> void;
 };

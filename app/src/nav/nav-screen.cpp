@@ -15,9 +15,7 @@
 #include "../core/colors.hpp"
 #include "../core/log.hpp"
 #include "../core/time.hpp"
-#include "../util/split.hpp"
 #include "map/renderer.hpp"
-#include "presets.hpp"
 #include "valhalla-router.hpp"
 
 namespace {
@@ -68,36 +66,6 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
         eta_base_sod = tmv.tm_hour * 3600.0 + tmv.tm_min * 60.0 + tmv.tm_sec;
     }
 
-    // resolve the route endpoints (preset or explicit)
-    auto from = LatLon{34.0, 133.5}; // somewhere in Shikoku, until set
-    if(!opts->preset.empty()) {
-        const auto p = find_preset(opts->preset);
-        if(!p) {
-            LOG_ERROR(logger, "unknown preset '{}'", opts->preset);
-            return false;
-        }
-        from      = p->from;
-        dest      = p->to;
-        dest_name = p->to_name;
-        have_dest = true;
-        options   = p->options;
-        LOG_INFO(logger, "preset '{}': {}", p->name, p->desc);
-    }
-    if(opts->from) {
-        from = *opts->from;
-    }
-    if(opts->to) {
-        dest      = *opts->to;
-        have_dest = true;
-    }
-    if(!opts->cond.empty() && !apply_cond(opts->cond)) {
-        return false;
-    }
-    if(opts->from && !opts->to && opts->preset.empty()) {
-        LOG_WARN(logger, "--from without --to: no route will be searched");
-        have_dest = false;
-    }
-
     open_map();
     {
         // Valhalla tiles: <data>/valhalla/valhalla.json (task 05). Without them
@@ -114,28 +82,9 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
         }
     }
 
-    gnss.set_fallback(from);
-    // verification knobs (env, so the option parser stays untouched):
-    //   NAV_GNSS_NOISE=<m>  gaussian position noise (sigma), default off
-    //   NAV_DRIVE_LOG=<s>   log position / speed / next maneuver distance every <s> sim seconds
-    //   NAV_GNSS_SPEED=<f>  drive f times the planned speed (over the limit)
-    if(const auto* const e = std::getenv("NAV_GNSS_NOISE"); e != nullptr && std::atof(e) > 0) {
-        gnss.noise_m = std::atof(e);
-        LOG_INFO(logger, "gnss: position noise sigma {} m", std::atof(e));
-    }
-    if(const auto* const e = std::getenv("NAV_GNSS_SPEED"); e != nullptr && std::atof(e) > 0) {
-        gnss.speed_factor = std::atof(e);
-        LOG_INFO(logger, "gnss: speed x{}", gnss.speed_factor);
-    }
-    if(const auto* const e = std::getenv("NAV_DRIVE_LOG"); e != nullptr && std::atof(e) > 0) {
-        drive_log_every = std::atof(e);
-    }
-    last_fix.pos = from;
+    // somewhere in Shikoku until a fix (or POST /debug/position) says otherwise
+    place({34.0, 133.5});
     if(!opts->enforcement.empty()) {
-        if(const auto* const e = std::getenv("NAV_ENF_FREE"); e != nullptr && std::atoi(e) != 0) {
-            enf_free = true;
-            LOG_INFO(logger, "enforcement: no-route judgement only (NAV_ENF_FREE)");
-        }
         enf_loader = std::thread([this, path = opts->enforcement] {
             const auto t0  = ticks_ns();
             auto       db  = std::make_unique<EnfDb>();
@@ -148,9 +97,6 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
             }
             enf_loaded.store(true, std::memory_order_release);
         });
-    }
-    if(have_dest) {
-        request_route(from);
     }
     return true;
 }
@@ -187,28 +133,6 @@ auto NavScreen::open_map() -> void {
         LOG_WARN(logger, "map: {}; using the placeholder grid (build tiles with scripts/build-maptiles.sh)", tiles->err);
         map = std::make_unique<PlaceholderMap>();
     }
-}
-
-auto NavScreen::apply_cond(const std::string& list) -> bool {
-    for(const auto tok : split(list, ",")) {
-        if(tok == "toll") {
-            options.use_tolls = true;
-        } else if(tok == "notoll") {
-            options.use_tolls = false;
-        } else if(tok == "winding") {
-            options.winding = true;
-        } else if(tok == "nowinding") {
-            options.winding = false;
-        } else if(tok == "wide") {
-            options.wide = true;
-        } else if(tok == "nowide") {
-            options.wide = false;
-        } else {
-            LOG_ERROR(logger, "--cond: unknown condition '{}'", tok);
-            return false;
-        }
-    }
-    return true;
 }
 
 auto NavScreen::request_route(const LatLon from, const std::optional<double> heading) -> void {
@@ -273,10 +197,6 @@ auto NavScreen::waiting_for_route() const -> bool {
     return routing && ticks_ns() - route_req_ns <= 30'000'000'000ull;
 }
 
-auto NavScreen::settled() const -> bool {
-    return !routing && (tracker.has || !route_error.empty() || !have_dest);
-}
-
 // H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
 // re-search from where we are: keep the direction of travel once moving
 auto NavScreen::moving_heading() -> std::optional<double> {
@@ -287,6 +207,15 @@ auto NavScreen::moving_heading() -> std::optional<double> {
         return last_fix.heading;
     }
     return std::nullopt;
+}
+
+auto NavScreen::place(const LatLon p) -> void {
+    if(have_dest) {
+        cancel_route();
+    }
+    gnss.place(p);
+    last_fix.pos = p;
+    LOG_INFO(logger, "placed at {:.6f},{:.6f}", p.lat, p.lon);
 }
 
 auto NavScreen::set_dest(const LatLon to) -> void {
@@ -442,7 +371,7 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
     s.wide       = options.wide;
     s.speed_mps  = last_fix.speed;
     if(s.has_route) {
-        s.approaching = track.approaching && !opts->overview; // no enlarge panel over the overview
+        s.approaching = track.approaching;
         s.arrived     = track.arrived;
         s.rerouting   = track.rerouting;
         // away from the route already before the tracker's 3 s confirmation:
@@ -709,70 +638,6 @@ auto NavScreen::draw_dest_pin(const FPoint at) -> void {
     geom.flush(*renderer);
 }
 
-// --overview: north-up, scaled so the whole route (or --overview-box) fits
-// above the info band, so screenshots of different search conditions line up
-auto NavScreen::overview_view() const -> MapView {
-    auto       lo  = LatLon{90, 180};
-    auto       hi  = LatLon{-90, -180};
-    const auto add = [&](const LatLon p) {
-        lo.lat = std::min(lo.lat, p.lat);
-        lo.lon = std::min(lo.lon, p.lon);
-        hi.lat = std::max(hi.lat, p.lat);
-        hi.lon = std::max(hi.lon, p.lon);
-    };
-    if(opts->overview_box) {
-        add(opts->overview_box->first);
-        add(opts->overview_box->second);
-    } else if(current_route.shape.size() >= 2) {
-        for(const auto& p : current_route.shape) {
-            add(p);
-        }
-    } else {
-        add(last_fix.pos);
-        add(dest);
-    }
-    const auto     center  = LatLon{(lo.lat + hi.lat) / 2, (lo.lon + hi.lon) / 2};
-    const auto     dx      = (hi.lon - lo.lon) * 111320.0 * std::cos(center.lat * geo::deg2rad);
-    const auto     dy      = (hi.lat - lo.lat) * 110540.0;
-    constexpr auto margin  = 16.f;
-    const auto     top     = 26.f; // status line
-    const auto     avail_w = canvas_w - 2 * margin;
-    const auto     avail_h = canvas_h - Ui::band_h - top - margin - 20.f; // + the summary line
-    const auto     mpp     = std::max({dx / avail_w, dy / avail_h, 2.0});
-    auto           v       = MapView{center, 0.0, mpp, true};
-    v.anchor_x             = canvas_w / 2.f;
-    v.anchor_y             = top + avail_h / 2.f;
-    return v;
-}
-
-auto NavScreen::draw_overview_overlay() -> void {
-    const auto view = overview_view();
-    // start / goal markers
-    if(current_route.shape.size() >= 2) {
-        const auto a = map->project(view, canvas_w, canvas_h, current_route.shape.front());
-        const auto b = map->project(view, canvas_w, canvas_h, current_route.shape.back());
-        renderer->arc(a.x, a.y, 0, 7, 0, 360, colors::bg1);
-        renderer->arc(a.x, a.y, 0, 5, 0, 360, colors::green);
-        renderer->arc(b.x, b.y, 0, 7, 0, 360, colors::bg1);
-        renderer->arc(b.x, b.y, 0, 5, 0, 360, colors::red);
-    }
-    if(current_route.shape.size() < 2) {
-        return;
-    }
-    // summary line: distance, time, toll, search conditions
-    const auto& r    = current_route;
-    const auto  min  = int(r.duration_s / 60 + 0.5);
-    const auto  line = std::format("{:.1f}km {}:{:02d}  有料{}  [{}{}{}]", r.length_m / 1000.0, min / 60, min % 60,
-                                   r.toll_m > 0 ? std::format("{:.1f}km", r.toll_m / 1000.0) : std::string("なし"),
-                                   r.options.use_tolls ? "有料可" : "有料回避", r.options.winding ? " 曲" : "", r.options.wide ? " 広" : "");
-    auto        tw = 0, th = 0;
-    text->measure(FontSize::sm, line, &tw, &th);
-    // just above the info band (the top-left corner is where routes often start)
-    const auto y = canvas_h - Ui::band_h - th - 8.f;
-    renderer->fill_rect(2, y - 2, tw + 10.f, th + 6.f, colors::band_bg);
-    text->draw(FontSize::sm, line, 7, y, Align::left, colors::txt);
-}
-
 // one frame of the drive (sim time from the clock, easing on real frame time):
 // position, guidance events + SE, zoom / heading / panel easing, UI state
 auto NavScreen::update(const double real_dt) -> void {
@@ -835,12 +700,6 @@ auto NavScreen::update(const double real_dt) -> void {
         was_approaching   = open;
         approach_maneuver = track.next_maneuver;
     }
-    if(drive_log_every > 0 && now >= next_drive_log) {
-        next_drive_log = (std::floor(now / drive_log_every) + 1) * drive_log_every;
-        LOG_INFO(logger, "DRIVE t={:.1f} pos={:.6f},{:.6f} speed={:.1f}km/h target={:.1f}km/h limit={:.0f}km/h next=#{} next_maneuver_dist={:.0f}m off={:.0f}m remaining={:.0f}m eta={:.0f}s{}",
-                 now, last_fix.pos.lat, last_fix.pos.lon, last_fix.speed * 3.6, gnss.target_speed() * 3.6, gnss.limit_speed() * 3.6, track.next_maneuver, track.dist_to_next_m, track.off_route_m,
-                 track.remaining_m, track.eta_s, gnss.diverted ? " diverted" : "");
-    }
 
     along_m = track.along_m;
     {
@@ -886,13 +745,10 @@ auto NavScreen::render() -> void {
     // area. Switching between them rotates and moves the car over 0.3 s.
     // While the panel is open the car moves to the right half's centre.
     const auto nk   = north_anim.value();
-    auto       view = opts->overview ? overview_view()
-                                     : MapView{last_fix.pos, view_heading.deg + geo::angle_diff_deg(view_heading.deg, 0.0) * nk, zoom.current(), false};
-    if(!opts->overview) {
-        const auto map_h = canvas_h - Ui::band_h;
-        view.anchor_x    = float(canvas_w * (0.5 + 0.25 * shift));
-        view.anchor_y    = map_h * 0.74f + ((Ui::status_h + map_h) / 2 - map_h * 0.74f) * nk;
-    }
+    auto       view  = MapView{last_fix.pos, view_heading.deg + geo::angle_diff_deg(view_heading.deg, 0.0) * nk, zoom.current(), false};
+    const auto map_h = canvas_h - Ui::band_h;
+    view.anchor_x    = float(canvas_w * (0.5 + 0.25 * shift));
+    view.anchor_y    = map_h * 0.74f + ((Ui::status_h + map_h) / 2 - map_h * 0.74f) * nk;
     set_label_keepout(view, ui.chrome_rects(canvas_w, canvas_h), 5);
     if(tile_map != nullptr) {
         tile_map->slot = 0;
@@ -974,9 +830,6 @@ auto NavScreen::render() -> void {
         draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos), geo::angle_diff_deg(approach, last_fix.heading));
     };
     ui.draw(*renderer, *text, ui_state, canvas_w, canvas_h, draw_panel_map);
-    if(opts->overview) {
-        draw_overview_overlay();
-    }
     prof_map_ns = map_ns;
 }
 
@@ -1005,7 +858,7 @@ auto NavScreen::update_enforcement(const double now, const double real_dt) -> vo
     } else if(!tracker.has) {
         enf_hits_valid = false;
     }
-    const auto on_route = tracker.has && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m && !enf_free;
+    const auto on_route = tracker.has && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m;
     const auto snd      = on_route ? enf_warner.update_route(*enf_db, enf_hits, track.along_m, last_fix.pos, last_fix.speed)
                                    : enf_warner.update_free(*enf_db, last_fix.pos, last_fix.heading, last_fix.speed);
     if(snd != EnfWarner::Sound::none) {

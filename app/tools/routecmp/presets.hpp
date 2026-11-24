@@ -2,8 +2,8 @@
 #include <optional>
 #include <string_view>
 
-#include "geo.hpp"
-#include "nav-types.hpp"
+#include "../../src/nav/geo.hpp"
+#include "../../src/nav/nav-types.hpp"
 
 // Demo routes (§5 of the master prompt). Endpoints are OSM features picked
 // from the Shikoku PBF by task 01 (scripts/find-pois.sh, reports/01-data.md);

@@ -16,7 +16,7 @@ everything drawn on the head unit (nav, HUD, music, notices) must change smoothl
 - keep them short (about 0.15-0.4 s) and eased (ease-out cubic, or exponential approach like `SmoothZoom`);
   reuse the existing helpers instead of writing new easing code each time.
 - the target is the Pi Zero 2W at 60 fps: no per-frame allocation or extra full-screen passes for an animation.
-- motion is UI design: show a demo video (`--headless --record DIR --record-every 1` -> ffmpeg) and get the user's OK first.
+- motion is UI design: show a demo video (`--display headless --record DIR --record-every 1` -> ffmpeg) and get the user's OK first.
 - open items: prompts/hu-animation.md.
 
 # directory layout

@@ -50,8 +50,8 @@
 - `app/src/hud/hud-screen.*`（画面と動き）、`gear-estimator.hpp`（上のルール。`gear-estimator-test.cpp`）、
   `app/src/vehicle/ftavn-feed.*`（ftavnd のソケットから RCN を受ける）、`session-log.*`（JSONL ログの再生）。
   RCN の解読は `ftavn/src/protocol/rcn.*`（デーモンと共有）。
-- 車両データ: FTAvn のセッションは `ftavnd`（`docs/ftavn-daemon.md`）。アプリは `--vehicle-live`（`/run/ftavn.sock`）で受ける。
-  記録の再生は `--vehicle-log FILE --vehicle-from SEC`（シミュレーション時刻で再生するので、早送り・画面なしの録画もできる）。
+- 車両データ: FTAvn のセッションは `ftavnd`（`docs/ftavn-daemon.md`）。アプリは `--vehicle-socket`（`/run/ftavn.sock`）で受ける。
+  記録の再生は `--vehicle-log FILE`（シミュレーション時刻で再生するので、早送り・画面なしの録画もできる）。
 - オープニングが出るのは、起動して 3 秒以内に HUD が表示されたとき（HUD が最初の画面）と、HUD の表示中にエンジンがかかったとき
   （回転数が 300 未満から 400 以上になった）。キー `O` でも出る。
 - キー `V` で Select を反転する（車が無いときの確認用）。

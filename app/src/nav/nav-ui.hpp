@@ -151,9 +151,6 @@ auto enf_name(EnfKind kind) -> const char*;
 auto draw_maneuver_icon(GeomBatch& b, float cx, float cy, float size, ManeuverType type, TurnDir dir, int turn_degree,
                         bool highlight = true) -> void;
 
-// every maneuver icon on one canvas, labelled (NAV_ICON_SHEET, UI check)
-auto draw_icon_sheet(const Renderer& renderer, TextCache& text) -> void;
-
 // route-number shield ("56", "E11") with its left edge at x, vertically centred
 // on cy; returns its width
 auto draw_shield(const Renderer& r, TextCache& text, FontSize f, const std::string& ref, float x, float cy, bool expressway) -> float;

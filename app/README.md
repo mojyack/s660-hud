@@ -11,7 +11,7 @@ HONDA S660 の HU（センターディスプレイ）に HDMI で映すための
 - 情報帯（次の案内の矢印・距離、残り距離、到着予定、車速）と、案内地点への接近時に左半分に開く拡大パネル（拡大図、大きな矢印、カウントダウン、交差点名・路線番号・道路名・方面）
 - SE（予告 / 直前 / 通過 / リルート / 到着。合成音）
 - 経路外の検出（30 m × 3 秒）と自動リルート、到着の検出
-- 画面なしの検証モード（`--headless`、`--record`、`--script`、`--stats`）
+- 画面なしの検証モード（`--display headless`、`--record`、`--script`、`--stats`）
 
 β1 に**含まない**もの: Web UI・共有 URL・実 GNSS（UART）・HUD 画面との統合・Zero 2W での確認・日本全域（パイプラインは対応済み、未実行）。
 
@@ -41,7 +41,6 @@ app/
       router.*                 Router インターフェース、StubRouter（探索は App::router_task が coop::Thread で回す）
       dummy-gnss.*             PositionSource のダミー実装、D キーの迂回路の計画
       route-tracker.*          スナップ、残り距離、経路外判定、案内イベント
-      presets.hpp              デモルート 4 本
       clock.hpp, geo.hpp, map-renderer.hpp, nav-types.hpp, position-source.hpp
     util/, macros/, towl/    submod（cutil, towl）へのリンク
   tools/
@@ -129,18 +128,18 @@ git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs c
 
 | 接続先 | 起動 | 表示 |
 |---|---|---|
-| S660 の HU（HDMI、720×480、HU 側を「ワイド」設定） | `--hu` | 全画面で 720×480 に引き伸ばす（既存の `hud -f` と同じ）。HU がパネル 480×272 に縮小する |
-| PC モニタ | `--fullscreen` | 全画面、縦横比を保って整数倍（1920×1080 なら 3 倍 = 1440×816、周りは黒） |
-| ウィンドウ（sway など） | （指定なし） | 960×544 のウィンドウ、サイズ変更可、整数倍 |
+| S660 の HU（HDMI、720×480、HU 側を「ワイド」設定） | `--display hu` | 全画面で 720×480 に引き伸ばす（既存の `hud -f` と同じ）。HU がパネル 480×272 に縮小する |
+| ウィンドウ（sway など） | （指定なし = `--display window`） | 960×544 のウィンドウ、サイズ変更可、整数倍。KMS（PC モニタ）では全画面、縦横比を保って整数倍（1920×1080 なら 3 倍 = 1440×816、周りは黒） |
+| 画面なし | `--display headless` | EGL surfaceless + FBO、音なし。固定ステップのシミュレーション（下記「画面なしの検証モード」） |
 
-出力は `--headless` なら画面なし、`WAYLAND_DISPLAY` があれば Wayland のウィンドウ、それ以外は KMS（DRM に直接）。`NAV_DISPLAY=kms|wayland|headless` で指定できる。
+出力は `--display headless` なら画面なし、`WAYLAND_DISPLAY` があれば Wayland のウィンドウ、それ以外は KMS（DRM に直接）。`NAV_DISPLAY=kms|wayland|headless` で指定できる。
 どの出力でも描画ループはブロックしない: `swap()` はすぐ戻り、そのフレームが画面に出たこと（KMS のページフリップ完了 / Wayland の frame コールバック）を coop のイベントで待つ。
 
 **sway なし（KMS）で起動する**:
 ```sh
 cat /sys/class/drm/card*-HDMI-A-*/status        # connected になっている出力があるか（HU は HDMI-A-2 で確認済み）
-./build/s660-hud --hu --preset city          # HU
-./build/s660-hud --fullscreen --preset city  # PC モニタ
+./build/s660-hud --display hu   # HU
+./build/s660-hud                # PC モニタ
 ```
 - `/dev/dri/card*`（`video` グループ）と、キーボードを読むなら `/dev/input/event*`（`input` グループ）へのアクセス権が要る。
 - 他のプロセス（sway、`proto/hud/hud` など）が DRM master を持っていると開けない。先に止める。
@@ -156,18 +155,17 @@ doas sh -c 'V=/sys/kernel/config/vkms/s660-vkms; mkdir $V $V/planes/plane0 $V/cr
   echo 1 > $V/planes/plane0/type
   ln -s $V/crtcs/crtc0 $V/planes/plane0/possible_crtcs/; ln -s $V/crtcs/crtc0 $V/encoders/encoder0/possible_crtcs/
   ln -s $V/encoders/encoder0 $V/connectors/connector0/possible_encoders/; echo 1 > $V/enabled'
-NAV_DISPLAY=kms NAV_DRM_CARD=/dev/dri/card2 ./build/s660-hud --preset city --stats   # カード番号は ls /dev/dri で確認
+NAV_DISPLAY=kms NAV_DRM_CARD=/dev/dri/card2 ./build/s660-hud --script scripts/demo/city.txt --stats   # カード番号は ls /dev/dri で確認
 ```
 vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の密な所では 60 fps を割る。ページフリップによる進み方の確認用。
 
-**sway の中で起動する**: `./build/s660-hud --preset city`（全画面なら `--hu` か `--fullscreen`、または sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
+**sway の中で起動する**: `./build/s660-hud --script scripts/demo/city.txt`（全画面なら `--display hu`、または sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
 
 **オーディオ（HDMI 音声）**: 音楽と SE を 1 本のステレオ 44.1 kHz のストリームにして ALSA のデバイス（`NAV_ALSA_DEVICE`、既定 `default`）に出す。専用の音声スレッドが書く（ブロックする書き込み。バッファ約 100 ms）。何も鳴らないときも無音を流し続ける。HU は HDMI 音声を鳴らすことを確認済み。
-画面なしで音を確かめるときは `NAV_DISPLAY=headless`（`--headless` は付けない）: 実時間で動き、音も出る。
+画面なしで音を確かめるときは `NAV_DISPLAY=headless`（`--display headless` は付けない）: 実時間で動き、音も出る。
 - 起動時のログ `sound: audio device opened (48000 Hz)` / `sound: no audio device (...), continuing silent` で状態が分かる。デバイスが無くても落ちない。
-- HDMI をつないでいない今のこのホストは `/proc/asound/cards` が空（`--sound-test` は「no audio device」で終了）。HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認し、`./build/s660-hud --sound-test` で 7 種類の音を鳴らす。
+- HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認する。
 - 既定のデバイスが HDMI にならないときは `NAV_ALSA_DEVICE` で指定する（例: `aplay -L` に出る `hdmi:CARD=vc4hdmi0` など）か、`~/.asoundrc` の `defaults.pcm.card` を vc4hdmi のカード番号にする。音を出さずに試すなら `NAV_ALSA_DEVICE=null`。
-- `--dump-se DIR` で 7 つの SE（案内 5 + 取締り地点の警告 2）を WAV（48kHz mono 16bit）に書き出せる。
 
 ### キー操作（`--script` でも同じ名前を使う）
 | キー | 動作 |
@@ -189,29 +187,23 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 ### 起動オプション
 | オプション | 意味 |
 |---|---|
-| `--hu` / `--fullscreen` / `--headless` | 表示モード（上記）。`--headless` は画面なし（EGL surfaceless + FBO、音なし） |
-| `--from lat,lon --to lat,lon` | 出発地・目的地（WGS84） |
-| `--preset NAME` | デモルート（下記） |
-| `--cond LIST` | 最初の探索条件（プリセットの既定を上書き）: `toll`/`notoll`、`winding`/`nowinding`、`wide`/`nowide` をカンマ区切り |
-| `--overview` / `--overview-box lat1,lon1,lat2,lon2` | 経路全体（または指定範囲）が入るノースアップの表示（経路の比較用） |
-| `--shot PATH` | 経路が出たら 1 枚 PNG を保存して終了 |
+| `--display MODE` | 表示モード（上記）: `window`（既定）/ `hu` / `headless` |
 | `--speed N` | 最初の早送り（1 / 4 / 16） |
 | `--max-sim-time SEC` | シミュレーション時刻 SEC 秒で終了（省略時は画面ありなら無制限、画面なしは 60 秒。長いルートは 9000 程度に） |
 | `--fps N` | 画面なしのシミュレーションのフレームレート（既定 30） |
 | `--record DIR` / `--record-every N` | N フレームごとに `DIR/frame-NNNNNN.png`（既定 30。最後のフレームは必ず保存） |
-| `--script FILE` | 時刻つきのキー操作 |
+| `--script FILE` | 時刻つきのキー操作と API 呼び出し（下記）。出発地・目的地・探索条件もこれで与える（`scripts/demo/*.txt`） |
 | `--stats` | 1 秒ごとのフレーム時間の統計と、33 ms を超えたフレームの内訳 |
-| `--font PATH` / `--font-bold PATH` / `--data DIR` | フォント（既定 Noto Sans CJK JP）、データディレクトリ |
-| `--sound-test` / `--dump-se DIR` | SE を鳴らして終了 / WAV に書き出して終了 |
+| `--font PATH` / `--data DIR` | フォント（太字にも使う。既定 Noto Sans CJK JP Regular / Bold）、データディレクトリ |
 | `--enforcement PATH` | 取締り地点の TSV（`scripts/README.md` [5] で作る。git の外に置く）。地図のアイコンと接近の警告（`docs/enforcement.md`）。無ければ機能ごと無効 |
-| `--vehicle-log FILE` / `--vehicle-from SEC` | HUD の車両データ: ftavnd（または proto/session.py）の JSONL ログを、シミュレーション時刻に合わせて再生する（SEC 秒目から。早送り・一時停止・画面なしでも使える） |
-| `--vehicle-live` / `--vehicle-socket PATH` | HUD の車両データ: ftavnd（`docs/ftavn-daemon.md`）から実時間で受ける（既定 `/run/ftavn.sock`）。RCN を 100 ms で購読する。ftavnd がいない・再起動したときは 1 秒ごとにつなぎ直す |
-| `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 で無効）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
+| `--vehicle-log FILE` | HUD の車両データ: ftavnd（または proto/session.py）の JSONL ログを、シミュレーション時刻に合わせて再生する（早送り・一時停止・画面なしでも使える） |
+| `--vehicle-socket [PATH]` | HUD の車両データ: ftavnd（`docs/ftavn-daemon.md`）から実時間で受ける（PATH を省くと `/run/ftavn.sock`）。RCN を 100 ms で購読する。ftavnd がいない・再起動したときは 1 秒ごとにつなぎ直す |
+| `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 でサーバを立てない。`--script` からの API は使える）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
 
-環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_DRIVE_LOG=<秒>`（走行の状態と位置を一定間隔で出す）、`NAV_GNSS_SPEED=<倍率>`（ダミーの走行を予定の速度の n 倍にする。制限速度の超過の確認用）、`NAV_ENF_FREE=1`（取締り地点の判定を常に経路なしの方法で行う。確認用）、`NAV_GNSS_NOISE=<σ m>`（GNSS にノイズ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）、`NAV_ICON_SHEET=<png>`（矢印アイコンの一覧を書き出す）。
+環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）。
 
-### プリセット（デモルート）
-座標はすべて四国の PBF の OSM 地物から取った（`scripts/find-pois.sh`、オンラインのジオコーダは使っていない）。
+### デモルート（`scripts/demo/*.txt`）
+`--script` で読ませる。出発地（`POST /debug/position`）・探索条件（`PUT /settings`）・目的地（`POST /dest`）を 0 秒目に送る。座標はすべて四国の PBF の OSM 地物から取った（`scripts/find-pois.sh`、オンラインのジオコーダは使っていない）。
 
 | 名前 | 出発 → 到着 | 既定の条件 | 見どころ |
 |---|---|---|---|
@@ -222,18 +214,20 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 
 ## 画面なしの検証モード
 ```sh
-./build/s660-hud --headless --preset city --speed 16 --max-sim-time 9000                 # 到着の 2 秒後に終了
-./build/s660-hud --headless --preset toll --speed 4 --record /tmp/rec --record-every 75 --script s.txt
-NAV_FPS_CAP=30 ./build/s660-hud --headless --preset city --max-sim-time 9000 --stats     # 実時間（×1）の性能
-./build/s660-hud --headless --preset toll --cond notoll --overview-box 33.48,132.73,34.02,133.72 --shot toll-notoll.png
+./build/s660-hud --display headless --script scripts/demo/city.txt --speed 16 --max-sim-time 9000             # 到着の 2 秒後に終了
+./build/s660-hud --display headless --script scripts/demo/toll.txt --speed 4 --record /tmp/rec --record-every 75
+NAV_FPS_CAP=30 ./build/s660-hud --display headless --script scripts/demo/city.txt --max-sim-time 9000 --stats # 実時間（×1）の性能
 ```
 - 画面なしの 1 フレームは `早送り倍率 / fps` 秒のシミュレーション時刻。探索中はシミュレーション時刻を止める（最大 30 秒）ので、同じ入力なら通常ビルドでも ASan でも同じ時刻に同じイベントが出る。ETA の時計は 12:00 起点に固定。
-- `--script` の形式: 1 行に `<シミュレーション秒> <キー>`、`#` 以降はコメント。キーは `H 1 2 3 F P D S Q Esc`。
+- `--script` の形式: 1 行に `<シミュレーション秒> <キー>` か `<シミュレーション秒> <METHOD> <path> [JSON]`、`#` 以降はコメント。キーは上の表のもの。METHOD（`GET` / `POST` / `PUT` / `DELETE`）の行はスマホの API（`docs/phone-ui.md`）をその時刻に呼ぶ（HTTP は通さないので、画面なしの早送りでも同じ時刻に効く）。同じ時刻の行はファイルの順。
   ```
-  # city で逸脱 → リルート、途中からノースアップ
+  # city: 出発地と目的地、30 秒で逸脱 → リルート、120 秒からノースアップ
+  0 POST /debug/position {"lat":33.835633,"lon":132.761567}
+  0 POST /dest {"lat":33.852064,"lon":132.786433,"name":"道後温泉本館"}
   30 D
   120 H
   ```
+  `POST /debug/position {lat, lon}` はダミー GNSS の車をそこに置く（停止状態、案内中の経路は取り消す）。実 GNSS が入るまでの検証用。
 - ログ（INFO は stdout、WARN/ERROR は stderr。色を消すには `sed 's/\x1b\[[0-9;]*m//g'`）:
   `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`ENF <first|over> kind=… limit=… dist=…m speed=… mode=<route|free> t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
 - `python3 -I tools/verify/check-log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`reports/06-drive/guide-table.py LOG` は maneuver ごとの表を出す。

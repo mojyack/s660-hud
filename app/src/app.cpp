@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstdint>
@@ -117,9 +118,9 @@ static auto explain_display_failure(const std::string& kind) -> void {
         }
     }
     LOG_ERROR(logger, "no usable display ({}); connected DRM outputs: {}", kind, connected.empty() ? "none (is HDMI plugged in?)" : connected);
-    LOG_ERROR(logger, "hint: without a compositor run 's660-hud --hu' with HDMI connected (needs /dev/dri and /dev/input "
+    LOG_ERROR(logger, "hint: without a compositor run 's660-hud --display hu' with HDMI connected (needs /dev/dri and /dev/input "
                       "access: 'video' / 'input' groups, and no other DRM master); inside sway it opens a window; "
-                      "NAV_DISPLAY=kms|wayland|headless overrides; with no display at all use --headless");
+                      "NAV_DISPLAY=kms|wayland|headless overrides; with no display at all use --display headless");
 }
 
 auto App::init(const Options& o) -> bool {
@@ -137,18 +138,9 @@ auto App::init(const Options& o) -> bool {
     renderer = std::make_unique<Renderer>();
     ensure(renderer->init(canvas_w, canvas_h));
     const auto reg  = opts.font.empty() ? default_font : opts.font.c_str();
-    const auto bold = !opts.font_bold.empty() ? opts.font_bold.c_str() : opts.font.empty() ? default_bold
-                                                                                           : opts.font.c_str();
+    const auto bold = opts.font.empty() ? default_bold : opts.font.c_str();
     ensure(text.init(*renderer, reg, bold), "font init failed (regular={}, bold={})", reg, bold);
 
-    // NAV_ICON_SHEET=<png>: draw every maneuver icon once and exit (UI check)
-    if(const auto* const e = std::getenv("NAV_ICON_SHEET"); e != nullptr && e[0] != '\0') {
-        renderer->begin_frame(display->width, display->height, stretch);
-        draw_icon_sheet(*renderer, text);
-        renderer->save_png(e);
-        LOG_INFO(logger, "icon sheet: {}", e);
-        return false;
-    }
     sound.init(!opts.headless);
     sound.music = [this](float* const out, const int frames, const uint64_t at) { stream.fill(out, frames, at); };
     sound.start();
@@ -161,7 +153,7 @@ auto App::init(const Options& o) -> bool {
     }
     if(opts.headless && opts.max_sim_time <= 0) {
         opts.max_sim_time = 60;
-        LOG_WARN(logger, "headless without --max-sim-time: capping at {}s", opts.max_sim_time);
+        LOG_WARN(logger, "--display headless without --max-sim-time: capping at {}s", opts.max_sim_time);
     }
     if(!nav.init(opts, clock, *renderer, text, sound)) {
         return false;
@@ -170,9 +162,9 @@ auto App::init(const Options& o) -> bool {
     music.init(player, *renderer, text);
     hud.init(*renderer, text);
     if(!opts.vehicle_log.empty()) {
-        vehicle.open_replay(opts.vehicle_log, opts.vehicle_from);
-    } else if(opts.vehicle_live || !opts.vehicle_socket.empty()) {
-        vehicle_live.open(opts.vehicle_socket.empty() ? ftavn::default_socket : opts.vehicle_socket);
+        vehicle.open_replay(opts.vehicle_log);
+    } else if(!opts.vehicle_socket.empty()) {
+        vehicle_live.open(opts.vehicle_socket);
     }
     if(!opts.music_dir.empty()) {
         library_scan    = std::async(std::launch::async, scan_library, opts.music_dir);
@@ -186,13 +178,14 @@ auto App::init(const Options& o) -> bool {
     if(!opts.script.empty()) {
         load_script(opts.script);
     }
-    if(opts.http_port > 0) {
-        const auto www = !opts.www_dir.empty() ? opts.www_dir : (std::filesystem::path(exe_dir()) / ".." / ".." / "ui" / "phone").lexically_normal().string();
-        // a run that spells out its scenario (demo / verification) must be
-        // reproducible and must not overwrite the saved state
-        const auto scenario = !opts.preset.empty() || opts.to || !opts.cond.empty() || !opts.script.empty() ||
-                              !opts.record_dir.empty() || !opts.shot.empty() || opts.overview;
-        if(!phone.init(*this, uint16_t(opts.http_port), www, opts.data_dir, !scenario)) {
+    {
+        // the API is always there (--script calls it); --http-port 0 only
+        // turns the server off. A run that spells out its scenario (demo /
+        // verification) must be reproducible and must not overwrite the
+        // saved state, and neither does a run without the server.
+        const auto www     = !opts.www_dir.empty() ? opts.www_dir : (std::filesystem::path(exe_dir()) / ".." / ".." / "ui" / "phone").lexically_normal().string();
+        const auto persist = opts.http_port > 0 && opts.script.empty() && opts.record_dir.empty();
+        if(!phone.init(*this, uint16_t(opts.http_port), www, opts.data_dir, persist)) {
             LOG_WARN(logger, "phone: http server not started, continuing without the web ui");
         }
     }
@@ -206,7 +199,7 @@ auto App::init(const Options& o) -> bool {
     return true;
 }
 
-// $NAV_DISPLAY, else: --headless -> offscreen, in a wayland session -> a
+// $NAV_DISPLAY, else: --display headless -> offscreen, in a wayland session -> a
 // window, otherwise straight to the DRM output (the HU)
 auto App::create_display() -> bool {
     const auto* const env = std::getenv("NAV_DISPLAY");
@@ -216,7 +209,7 @@ auto App::create_display() -> bool {
     if(display_kind == "headless") {
         display = open_headless_display(canvas_w, canvas_h);
     } else if(display_kind == "wayland") {
-        display = open_wayland_display(canvas_w * 2, canvas_h * 2, opts.hu || opts.fullscreen);
+        display = open_wayland_display(canvas_w * 2, canvas_h * 2, opts.hu);
     } else if(display_kind == "kms") {
         display = open_kms_display();
     } else {
@@ -274,6 +267,10 @@ auto App::signal_task() -> coop::Async<void> {
     quit();
 }
 
+// one entry per line, '#' to the end of the line is a comment:
+//   <sim_sec> <key>                      a key press (handle_key)
+//   <sim_sec> <METHOD> <path> [json]     a phone API call (GET / POST / PUT / DELETE)
+// entries at the same time run in file order
 auto App::load_script(const std::string& path) -> void {
     auto in = std::ifstream(path);
     if(!in) {
@@ -282,26 +279,48 @@ auto App::load_script(const std::string& path) -> void {
     }
     auto line = std::string();
     while(std::getline(in, line)) {
-        const auto hash = line.find('#');
-        if(hash != std::string::npos) {
+        if(const auto hash = line.find('#'); hash != std::string::npos) {
             line.erase(hash);
         }
         auto ss  = std::istringstream(line);
         auto t   = 0.0;
-        auto key = std::string();
-        if(ss >> t >> key) {
-            script.emplace_back(t, key);
+        auto cmd = std::string();
+        if(ss >> t >> std::ws && std::getline(ss, cmd)) {
+            while(!cmd.empty() && std::isspace(static_cast<unsigned char>(cmd.back()))) {
+                cmd.pop_back();
+            }
+            script.emplace_back(t, cmd);
         }
     }
-    std::sort(script.begin(), script.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::ranges::stable_sort(script, {}, &std::pair<double, std::string>::first);
     LOG_INFO(logger, "script {}: {} entries", path, script.size());
+}
+
+auto App::run_script_entry(const std::string& cmd) -> void {
+    auto ss     = std::istringstream(cmd);
+    auto method = std::string();
+    ss >> method;
+    if(method != "GET" && method != "POST" && method != "PUT" && method != "DELETE") {
+        handle_key(cmd);
+        return;
+    }
+    auto req = HttpRequest{.method = method};
+    ss >> req.path >> std::ws;
+    std::getline(ss, req.body);
+    if(const auto q = req.path.find('?'); q != std::string::npos) {
+        req.query = req.path.substr(q + 1);
+        req.path.erase(q);
+    }
+    const auto res = phone.handle(req);
+    if(res.status != 200) {
+        LOG_WARN(logger, "script: {} {}: {} {}", req.method, req.path, res.status, res.body);
+    }
 }
 
 auto App::dispatch_script(const double sim_time) -> void {
     while(script_idx < script.size() && script[script_idx].first <= sim_time) {
-        const auto& key = script[script_idx].second;
-        LOG_INFO(logger, "script @ t={:.2f}: key {}", script[script_idx].first, key);
-        handle_key(key);
+        LOG_INFO(logger, "script @ t={:.2f}: {}", script[script_idx].first, script[script_idx].second);
+        run_script_entry(script[script_idx].second);
         script_idx += 1;
     }
 }
@@ -564,13 +583,6 @@ auto App::frame(const double real_dt) -> void {
         screenshot(opts.record_dir);
         pending_shot = false;
     }
-    // --shot: one frame once the first search has finished (route or failure)
-    // (after a few frames, so the map's per-frame label budget has filled in)
-    if(!opts.shot.empty() && nav.settled() && ++shot_frames >= 20) {
-        renderer->save_png(opts.shot);
-        LOG_INFO(logger, "shot: {}", opts.shot);
-        running = false;
-    }
     frame_no += 1;
 }
 
@@ -697,7 +709,7 @@ auto App::main_loop() -> coop::Async<void> {
                 running = false;
             }
             if(display_kind == "headless") {
-                // NAV_DISPLAY=headless without --headless: real time without a screen (e.g. to check the audio)
+                // NAV_DISPLAY=headless without --display headless: real time without a screen (e.g. to check the audio)
                 co_await coop::sleep(std::chrono::milliseconds(16));
             } else {
                 co_await display->presented;

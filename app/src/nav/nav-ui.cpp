@@ -793,47 +793,6 @@ auto Ui::draw_status(const Renderer& r, TextCache& text, const UiState& s, const
     r.set_alpha(1);
 }
 
-auto draw_icon_sheet(const Renderer& renderer, TextCache& text) -> void {
-    struct Item {
-        ManeuverType t;
-        TurnDir      d;
-        int          deg;
-        const char*  label;
-    };
-    static constexpr Item items[] = {
-        {ManeuverType::turn, TurnDir::straight, 0, "直進"},
-        {ManeuverType::turn, TurnDir::slight_right, 35, "斜め右"},
-        {ManeuverType::turn, TurnDir::right, 90, "右折"},
-        {ManeuverType::turn, TurnDir::sharp_right, 140, "鋭角右"},
-        {ManeuverType::turn, TurnDir::slight_left, 325, "斜め左"},
-        {ManeuverType::turn, TurnDir::left, 270, "左折"},
-        {ManeuverType::turn, TurnDir::sharp_left, 220, "鋭角左"},
-        {ManeuverType::turn, TurnDir::uturn, 180, "Uターン"},
-        {ManeuverType::exit, TurnDir::slight_left, 340, "出口左"},
-        {ManeuverType::exit, TurnDir::slight_right, 20, "出口右"},
-        {ManeuverType::fork, TurnDir::slight_left, 340, "分岐左"},
-        {ManeuverType::fork, TurnDir::slight_right, 20, "分岐右"},
-        {ManeuverType::merge, TurnDir::slight_right, 10, "合流右"},
-        {ManeuverType::merge, TurnDir::slight_left, 350, "合流左"},
-        {ManeuverType::roundabout, TurnDir::right, 90, "環状 右"},
-        {ManeuverType::roundabout, TurnDir::straight, 0, "環状 直"},
-        {ManeuverType::roundabout, TurnDir::left, 270, "環状 左"},
-        {ManeuverType::destination, TurnDir::none, 0, "目的地"},
-    };
-    renderer.vgrad(0, 0, canvas_w, canvas_h, colors::bg0, colors::bg1);
-    auto b = GeomBatch();
-    for(auto i = size_t(0); i < std::size(items); i += 1) {
-        const auto cx = 40.f + float(i % 6) * 80.f;
-        const auto cy = 38.f + float(i / 6) * 88.f;
-        renderer.fill_rect(cx - 36, cy - 36, 72, 72, colors::band_bg);
-        draw_maneuver_icon(b, cx, cy, 64, items[i].t, items[i].d, items[i].deg);
-        b.flush(renderer);
-        draw_maneuver_icon(b, cx + 26, cy + 44, 26, items[i].t, items[i].d, items[i].deg);
-        b.flush(renderer);
-        text.draw(FontSize::xs, items[i].label, cx - 36, cy + 36, Align::left, colors::txt);
-    }
-}
-
 // ---- enforcement points (docs/enforcement.md) ----
 
 auto enf_color(const EnfKind kind) -> Color {

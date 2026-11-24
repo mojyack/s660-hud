@@ -103,9 +103,12 @@ auto PhoneApi::init(App& a, const uint16_t port, std::string www, std::string da
         settings_path = (std::filesystem::path(data_dir) / "settings.json").string();
         load_settings();
     } else {
-        LOG_INFO(logger, "phone: scenario given on the command line, settings are not loaded or saved");
+        LOG_INFO(logger, "phone: --script / --record / --http-port 0: settings are not loaded or saved");
     }
     LOG_INFO(logger, "phone: web ui {}, places {} ({})", www_dir, places_path, places.size());
+    if(port == 0) {
+        return true; // no server: the API is only called from --script
+    }
     http.handler = [this](const HttpRequest& req) { return handle(req); };
     return http.init(port);
 }
@@ -458,6 +461,15 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         nav.dest_name = str(body, "name").value_or("");
         dest_addr     = str(body, "addr").value_or("");
         nav.set_dest(*ll);
+        return ok();
+    }
+    if(m == "POST" && p == "/debug/position") {
+        // the dummy car's position (until there is a real GNSS): demo / test scripts
+        const auto ll = latlon(body, "lat", "lon");
+        if(!ll) {
+            return err(400, "lat/lon required");
+        }
+        nav.place(*ll);
         return ok();
     }
     if(m == "DELETE" && p == "/route") {

@@ -50,7 +50,7 @@ struct App {
     MusicScreen               music;
     HudScreen                 hud;
     SessionLog                vehicle;               // RCN replay (--vehicle-log)
-    FtavnFeed                 vehicle_live;          // live RCN from ftavnd (--vehicle-live)
+    FtavnFeed                 vehicle_live;          // live RCN from ftavnd (--vehicle-socket)
     const Track*              toast_track = nullptr; // the track last announced
     // audio (only with a device; else the player runs on its timer)
     MusicStream      stream;
@@ -69,13 +69,12 @@ struct App {
 
     bool running      = true;
     bool pending_shot = false;
-    int  shot_frames  = 0; // --shot: frames rendered since the search finished
 
     // recording / script
     long                                        frame_no      = 0;
     long                                        record_no     = 0;
     long                                        last_recorded = -1;
-    std::vector<std::pair<double, std::string>> script;
+    std::vector<std::pair<double, std::string>> script; // (sim time, key or API call)
     size_t                                      script_idx = 0;
 
     // stats (wall-clock, nanoseconds)
@@ -109,6 +108,7 @@ struct App {
     auto music_settings() const -> nlohmann::json;
     auto restore_music(const nlohmann::json& j) -> void;
     auto load_script(const std::string& path) -> void;
+    auto run_script_entry(const std::string& cmd) -> void;
     auto dispatch_script(double sim_time) -> void;
     auto screenshot(const std::string& dir) -> void;
     auto record_frame() -> void;

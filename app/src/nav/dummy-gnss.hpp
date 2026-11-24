@@ -1,6 +1,5 @@
 #pragma once
 #include <optional>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -58,10 +57,6 @@ struct DummyGnss final : PositionSource {
     LatLon last_pos{34.0, 133.0};
     bool   have_pos = false;
 
-    double       noise_m      = 0; // gaussian noise (sigma, m) on the reported position; 0 = off
-    double       speed_factor = 1; // drive this much faster than the profile (verification: over the limit)
-    std::mt19937 rng{20261123};
-
     auto rebuild_profile() -> void;
     auto target_speed_at(double s) const -> double;
 
@@ -73,24 +68,17 @@ struct DummyGnss final : PositionSource {
     // splice a detour into the path (see Detour). Speed is kept.
     auto divert(const Detour& d) -> void;
 
-    auto set_fallback(const LatLon p) -> void {
+    // stand still at `p` (with no route)
+    auto place(const LatLon p) -> void {
         fallback = p;
-        if(!have_pos) {
-            last_pos = p;
-        }
+        last_pos = p;
+        have_pos = true;
+        v        = 0;
     }
 
     auto route_length() const -> double {
         return cum.empty() ? 0.0 : cum.back();
     }
-
-    // current target (profile) speed at the vehicle position, m/s (for logs)
-    auto target_speed() const -> double {
-        return target_speed_at(along);
-    }
-
-    // speed limit (route speed) of the segment the vehicle is on, m/s (for logs)
-    auto limit_speed() const -> double;
 
     auto sample(double sim_time) -> Fix override;
 

@@ -59,13 +59,6 @@ struct Sound {
     // log + queue for playback. Safe to call with no device.
     auto play(Se kind, double sim_time) -> void;
 
-    // play every effect in order with gaps (for --sound-test). Needs a device.
-    auto test() -> void;
-
-    // write each effect to dir/se-<kind>.wav (16-bit PCM mono). Returns false on
-    // the first write error.
-    auto dump_wav(const std::string& dir) -> bool;
-
     auto deinit() -> void;
 
   private:

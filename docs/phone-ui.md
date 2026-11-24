@@ -121,7 +121,8 @@
 - 保存（一時ファイルに書いて fsync・rename）:
   - 登録地点: `<--data>/places.json`
   - 探索条件・向き・縮尺・HU の画面・目的地: `<--data>/settings.json`。1 秒ごとに変化を見て、変わったときだけ書く（スマホ・キー・到着後の案内の終了のどれでも）。終了時にも書く。目的地は起動時に探索し直す
-  - シナリオを起動オプションで指定した実行（`--preset` `--to` `--cond` `--script` `--record` `--shot` `--overview`）は settings.json を読まず、書かない（検証の再現性のため）。HTTP を無効（`--http-port 0`）にすると保存しない
+  - シナリオを起動オプションで指定した実行（`--script` `--record`）は settings.json を読まず、書かない（検証の再現性のため）。HTTP を無効（`--http-port 0`）にしても読まず、保存しない
+  - `--script` の `<秒> <METHOD> <path> [JSON]` の行は、この API をシミュレーション時刻に合わせて直接呼ぶ（HTTP を通さない。`--http-port 0` でも使える）
 - HU の画面: 「HUD」は、名前と「（未実装）」だけの仮の画面。自動は、探索中・案内中 → ナビ、それ以外 → HUD。到着の 10 秒後に案内を終える（自動なら HUD に戻る）
 - 縮尺: 1 段 2 倍（`NavScreen::zoom_step_factor`）
 
@@ -134,6 +135,7 @@
 | `DELETE /share` | 共有を破棄 |
 | `POST /dest {lat, lon, name, addr}` | 今の探索条件で探索して案内 |
 | `DELETE /route` / `POST /route/reroute` | 案内中止 / 再探索 |
+| `POST /debug/position {lat, lon}` | ダミー GNSS の車をそこに置く（停止、案内中なら取り消す）。実 GNSS までの検証・デモ用（`app/scripts/demo/*.txt`） |
 | `PUT /settings {toll, winding, wide, orient, zoom, hu}` | 一部だけでよい。探索条件は次の探索から |
 | `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | 登録地点 |
 | `GET /state` の `music` | `loaded`、`tracks`（曲数）、`playing`、`range`（album / artist / all）、`shuffle`（off / album / artist / all）、`repeat`（none / one / all）、`volume`（0〜100）、`track`（id, title, artist, album（id）, album_name, album_artist, no, len, pos）、`next`（「次」の曲名） |

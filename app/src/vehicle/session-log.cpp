@@ -45,7 +45,7 @@ auto SessionLog::parse_line(const std::string_view line, double* const t) -> std
     return ftavn::decode_rcn(*p);
 }
 
-auto SessionLog::open_replay(const std::string& path, const double from) -> bool {
+auto SessionLog::open_replay(const std::string& path) -> bool {
     auto in = std::ifstream(path);
     if(!in) {
         LOG_ERROR(logger, "vehicle log: cannot open {}", path);
@@ -62,18 +62,13 @@ auto SessionLog::open_replay(const std::string& path, const double from) -> bool
             samples.emplace_back(t - t0, *r);
         }
     }
-    start = from;
-    while(next < samples.size() && samples[next].first < start - 1) { // keep 1 s before `from` (smoothing history)
-        next += 1;
-    }
-    LOG_INFO(logger, "vehicle log {}: {} RCN samples ({:.0f} s), from {:.1f} s", path, samples.size(),
-             samples.empty() ? 0.0 : samples.back().first, from);
+    LOG_INFO(logger, "vehicle log {}: {} RCN samples ({:.0f} s)", path, samples.size(), samples.empty() ? 0.0 : samples.back().first);
     return !samples.empty();
 }
 
 auto SessionLog::poll(const double now, const Sink& sink) -> void {
-    while(next < samples.size() && samples[next].first - start <= now) {
-        sink(samples[next].second, samples[next].first - start);
+    while(next < samples.size() && samples[next].first <= now) {
+        sink(samples[next].second, samples[next].first);
         next += 1;
     }
 }

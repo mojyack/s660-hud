@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <numbers>
 
@@ -31,15 +30,6 @@ auto tone(std::vector<float>& buf, const int rate, const double at, const double
         const auto v   = (s * (1.0 - square_mix) + sq * square_mix) * env * amp;
         buf[start + i] += float(v);
     }
-}
-
-auto write_u32(std::FILE* f, const uint32_t v) -> void {
-    const uint8_t b[4] = {uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24)};
-    std::fwrite(b, 1, 4, f);
-}
-auto write_u16(std::FILE* f, const uint16_t v) -> void {
-    const uint8_t b[2] = {uint8_t(v), uint8_t(v >> 8)};
-    std::fwrite(b, 1, 2, f);
 }
 } // namespace
 
@@ -187,54 +177,6 @@ auto Sound::loop() -> void {
         }
         heard = written - std::min(written, uint64_t(std::max<snd_pcm_sframes_t>(0, delay)));
     }
-}
-
-auto Sound::test() -> void {
-    if(device == nullptr) {
-        LOG_WARN(logger, "sound-test: no audio device");
-        return;
-    }
-    start();
-    for(auto i = 0; i < int(Se::count); i += 1) {
-        play(Se(i), 0.0);
-        std::this_thread::sleep_for(std::chrono::milliseconds(900));
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-}
-
-auto Sound::dump_wav(const std::string& dir) -> bool {
-    for(auto i = 0; i < int(Se::count); i += 1) {
-        const auto& buf  = pcm[size_t(i)];
-        const auto  path = dir + "/se-" + se_name(Se(i)) + ".wav";
-        auto* const f    = std::fopen(path.c_str(), "wb");
-        if(f == nullptr) {
-            LOG_ERROR(logger, "dump-se: cannot open {}", path);
-            return false;
-        }
-        const auto n         = uint32_t(buf.size());
-        const auto bytes     = n * 2;
-        const auto byte_rate = uint32_t(rate) * 2;
-        std::fwrite("RIFF", 1, 4, f);
-        write_u32(f, 36 + bytes);
-        std::fwrite("WAVE", 1, 4, f);
-        std::fwrite("fmt ", 1, 4, f);
-        write_u32(f, 16);        // fmt chunk size
-        write_u16(f, 1);         // PCM
-        write_u16(f, 1);         // mono
-        write_u32(f, rate);      // sample rate
-        write_u32(f, byte_rate); // byte rate
-        write_u16(f, 2);         // block align
-        write_u16(f, 16);        // bits
-        std::fwrite("data", 1, 4, f);
-        write_u32(f, bytes);
-        for(const auto s : buf) {
-            const auto c = std::max(-1.0f, std::min(1.0f, s));
-            write_u16(f, uint16_t(int16_t(c * 32767.0f)));
-        }
-        std::fclose(f);
-        LOG_INFO(logger, "dump-se: wrote {} ({} samples)", path, n);
-    }
-    return true;
 }
 
 auto Sound::deinit() -> void {

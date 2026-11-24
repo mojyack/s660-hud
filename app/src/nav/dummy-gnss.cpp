@@ -155,15 +155,6 @@ auto DummyGnss::target_speed_at(const double s) const -> double {
     return std::sqrt(std::max(0.0, a + (b - a) * f));
 }
 
-auto DummyGnss::limit_speed() const -> double {
-    if(path.size() < 2) {
-        return 0;
-    }
-    auto seg = size_t(0);
-    geo::point_at(path, cum, along, &seg);
-    return seg < limit.size() ? limit[seg] : 0.0;
-}
-
 auto DummyGnss::set_route(const Route& route) -> void {
     const auto prev_have = have_pos && path.size() >= 2;
     path                 = route.shape;
@@ -256,7 +247,7 @@ auto DummyGnss::sample(const double sim_time) -> Fix {
     // integrate in <= 0.1 s steps (headless x16 frames are 0.53 s)
     while(dt > 1e-9) {
         const auto h   = std::min(dt, 0.1);
-        const auto tgt = std::max(target_speed_at(along) * speed_factor, along < total - 0.3 ? 0.5 : 0.0); // never stall short of the end
+        const auto tgt = std::max(target_speed_at(along), along < total - 0.3 ? 0.5 : 0.0); // never stall short of the end
         if(v < tgt) {
             v = std::min(tgt, v + accel_mps2 * h);
         } else {
@@ -283,16 +274,7 @@ auto DummyGnss::sample(const double sim_time) -> Fix {
     last_pos = p;
     have_pos = true;
 
-    auto out = p;
-    if(noise_m > 0) {
-        auto       nd = std::normal_distribution<double>(0.0, noise_m);
-        const auto dn = nd(rng);
-        const auto de = nd(rng);
-        out.lat += dn / 110540.0;
-        out.lon += de / (111320.0 * std::cos(p.lat * geo::deg2rad));
-        fix.accuracy = noise_m;
-    }
-    fix.pos     = out;
+    fix.pos     = p;
     fix.heading = heading;
     fix.speed   = paused ? 0.0 : v;
     return fix;

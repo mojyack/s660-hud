@@ -106,7 +106,7 @@ struct NavScreen {
     SearchOptions               options;
     Route                       current_route;
     LatLon                      dest;
-    std::string                 dest_name; // from the phone / preset ("" = unknown)
+    std::string                 dest_name; // from the phone ("" = unknown)
     bool                        have_dest    = false;
     bool                        routing      = false;
     bool                        stopping     = false;
@@ -150,8 +150,6 @@ struct NavScreen {
     // guidance bookkeeping / logs (task 06)
     bool                was_approaching   = false;
     size_t              approach_maneuver = 0;
-    double              drive_log_every   = 0; // NAV_DRIVE_LOG=<sec>: periodic speed log (0 = off)
-    double              next_drive_log    = 0;
     std::vector<FPoint> route_px; // scratch: projected route
 
     // enforcement points (--enforcement; docs/enforcement.md). The TSV is read
@@ -160,7 +158,6 @@ struct NavScreen {
     std::thread            enf_loader;
     std::atomic<bool>      enf_loaded = false;
     bool                   enf_ready  = false; // enf_db usable on this thread (null if loading failed)
-    bool                   enf_free   = false; // NAV_ENF_FREE=1: always the no-route judgement (verification)
     std::vector<EnfHit>    enf_hits;           // points on current_route
     uint64_t               enf_hits_route = 0; // the route id enf_hits belong to
     bool                   enf_hits_valid = false;
@@ -179,8 +176,7 @@ struct NavScreen {
     int      prof_main_level = -1, prof_panel_level = -1;
     uint64_t prof_main_verts = 0, prof_panel_verts = 0;
 
-    // resolve the route (preset / --from / --to / --cond), open map and router,
-    // request the first search. Returns false (and logs) on fatal error.
+    // open map and router. Returns false (and logs) on fatal error.
     auto init(const Options& opts, const SimClock& clock, Renderer& renderer, TextCache& text, Sound& sound) -> bool;
     auto update(double real_dt) -> void;
     auto render() -> void;
@@ -191,18 +187,17 @@ struct NavScreen {
     auto stop() -> void;
     // headless holds the sim clock while a search runs (max 30 s)
     auto waiting_for_route() const -> bool;
-    // the first search has finished (route or failure), or there is none
-    auto settled() const -> bool;
 
     // from the phone API; the search conditions are applied by the next search
     auto set_dest(LatLon to) -> void;
+    // move the dummy car to `p`, at rest (any route is cancelled): POST /debug/position
+    auto place(LatLon p) -> void;
     auto reroute() -> void;
     auto cancel_route() -> void;
     auto route_state() const -> const char*; // none / searching / guiding / error
 
     auto moving_heading() -> std::optional<double>;
     auto open_map() -> void;
-    auto apply_cond(const std::string& list) -> bool;
     auto request_route(LatLon from, std::optional<double> heading = std::nullopt) -> void;
     auto apply_route(Route route) -> void;
     auto deviate() -> void;
@@ -223,6 +218,4 @@ struct NavScreen {
     auto drop_route() -> void; // the current route starts fading out
     auto update_enforcement(double now, double real_dt) -> void;
     auto draw_enf_icons(const MapView& view) -> void;
-    auto overview_view() const -> MapView;
-    auto draw_overview_overlay() -> void;
 };
