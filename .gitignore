@@ -1,5 +1,6 @@
 ref/
 var/
+prompts/
 proto/kmsshow
 proto/hud/hud
 proto/dummy_hcd/*
