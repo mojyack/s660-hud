@@ -1,0 +1,4 @@
+# 松山市駅 -> JR 高知駅: 154 km on the Matsuyama / Kochi expressways with tolls,
+# 120 km over R33 without (key 1) (was --preset toll)
+0 POST /debug/position {"lat":33.835633,"lon":132.761567}
+0 POST /dest {"lat":33.567207,"lon":133.543489,"name":"JR 高知駅"}

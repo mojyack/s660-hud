@@ -1,0 +1,6 @@
+# JR 伊予西条駅 -> 道の駅 天空の郷さんさん (久万高原町): expressway via Matsuyama
+# normally; winding takes the mountain roads (黒森峠). Starts with winding on
+# (key 2 turns it off) (was --preset winding)
+0 POST /debug/position {"lat":33.912416,"lon":133.187577}
+0 PUT /settings {"toll":true,"winding":true,"wide":false}
+0 POST /dest {"lat":33.661507,"lon":132.898321,"name":"道の駅 天空の郷さんさん"}

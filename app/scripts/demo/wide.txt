@@ -1,0 +1,5 @@
+# 伊予鉄 三津駅 -> 余戸駅 (Matsuyama): prefectural roads normally; wide takes the
+# multi-lane national road. Starts with wide on (key 3 turns it off) (was --preset wide)
+0 POST /debug/position {"lat":33.863838,"lon":132.719728}
+0 PUT /settings {"toll":true,"winding":false,"wide":true}
+0 POST /dest {"lat":33.816035,"lon":132.733663,"name":"余戸駅"}
