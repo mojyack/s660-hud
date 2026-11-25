@@ -147,7 +147,7 @@
 | | `/music*` はライブラリを読み終えて曲があるまで 503 |
 
 ### Wi-Fi のアクセスポイント
-`sh app/scripts/ap.sh start|stop`（hostapd + dnsmasq、root が要る）。設定は `<data>/ap.conf`（初回にランダムなパスワードで作る。git に入れない）: SSID `HU`、WPA2、2.4GHz ch 6、`192.168.66.1/24`。
+`sh app/scripts/ap.sh start|stop`（hostapd + dnsmasq、root が要る）。設定は `<data>/ap.conf`（初回にランダムなパスワードで作る。git に入れない）: SSID `HU`、WPA2、`192.168.66.1/24`。AP は最初の phy に足す仮想インターフェース（`huap0`）で、同じ phy のクライアント接続（iwd の wlan0）は止めない。チップは 1 チャンネルしか使えないので、wlan0 が接続中ならそのチャンネル、未接続なら `CHANNEL`（既定 6）を使う。wlan0 が別のチャンネルに移ったら stop → start し直す。
 DHCP でゲートウェイと DNS を配らないので、iPhone はインターネットにはモバイル通信を使い続ける（ショートカットの「URL を展開」が動く）。
 開発ホストでは、iwd を止め（インターフェースを作り直す）、systemd-networkd には `/run` に固定アドレスの設定を置く。`stop` で元に戻す。
 
