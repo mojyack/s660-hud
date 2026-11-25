@@ -83,8 +83,6 @@ function view() {
     const c = S.confirm || {};
     return {
         huLabel: huLabels[huEff],
-        huMode: S.hu === "auto" ? "自動で切り替え中" : "手動で固定中",
-        huEff,
         route: S.dest ? {...S.dest, remain: num(S.dest.remain), toll: num(S.dest.toll)} : {},
         share: S.share || {},
         zoomLabel: zoomLabels[S.zoom],
@@ -130,11 +128,7 @@ function render() {
     $$("[data-playicon]").forEach(u => u.setAttribute("href", S.playing ? "#i-pause" : "#i-play"));
     $$("[data-np-bar]").forEach(el => el.style.width = `${S.np.pos / durs[S.np.ti % durs.length] * 100}%`);
     $$("[data-vol]").forEach(el => { el.value = S.vol; el.style.setProperty("--p", `${S.vol}%`); });
-    $$("[data-hu-thumb]").forEach(el => {
-        el.style.backgroundImage = V.huEff === "nav" ? "url(img/hu-nav.png)" : "";
-        el.textContent = "";
-        if (V.huEff !== "nav") el.innerHTML = `<div style="display:grid;place-items:center;height:100%;font-size:12px;color:var(--off)">${V.huLabel}</div>`;
-    });
+    $$("[data-hu-eff]").forEach(el => el.innerHTML = S.hu === "auto" ? `自動 · <b>${V.huLabel}</b>` : "");
     const a = library[S.np.ai];
     $$('[data-cover="np"]').forEach(el => paintCover(el, a.artist, a.albums[S.np.bi].name));
     $$('[data-cover="lib"]').forEach(el => paintCover(el, library[S.lib.ai].artist, library[S.lib.ai].albums[S.lib.bi].name));

@@ -162,7 +162,6 @@ function view() {
     const has = d && d.remain_m !== undefined;
     return {
         huLabel: huLabels[S.huEff],
-        huMode: S.hu === "auto" ? "自動で切り替え中" : "手動で固定中",
         route: d ? {
             name: esc(d.name), addr: esc(d.addr),
             remain: has ? num(dist(d.remain_m)) : "—",
@@ -219,9 +218,8 @@ function render() {
     $$("[data-playicon]").forEach(u => u.setAttribute("href", S.playing ? "#i-pause" : "#i-play"));
     $$("[data-np-bar]").forEach(el => el.style.width = `${S.music?.track ? S.music.track.pos / Math.max(1, S.music.track.len) * 100 : 0}%`);
     $$("[data-vol]").forEach(el => { el.value = S.vol; el.style.setProperty("--p", `${S.vol}%`); });
-    // thumbnail of the HU screen: not implemented yet
-    $$("[data-hu-thumb]").forEach(el => setHTML(el,
-        `<div style="display:grid;place-items:center;align-content:center;height:100%;font-size:12px;line-height:1.3;color:var(--off);text-align:center">${V.huLabel}<br><span style="font-size:10px">画像は未実装</span></div>`));
+    // auto: which screen the HU shows now
+    $$("[data-hu-eff]").forEach(el => setHTML(el, S.hu === "auto" ? `自動 · <b>${V.huLabel}</b>` : ""));
     $$('[data-cover="np"]').forEach(el => paintCover(el, npAlbum()));
     $$('[data-cover="lib"]').forEach(el => paintCover(el, libAlbum()));
     $$("[data-condchips]").forEach(el => setHTML(el,
