@@ -12,7 +12,7 @@
 # channel the client is on at start (CHANNEL in ap.conf when it is not
 # connected). If the client later moves to another channel, the AP stops
 # working: run stop + start again.
-# Needs root (doas).
+# Needs root (doas). Car mode runs it from /etc/s660/late as /usr/lib/s660/ap.sh with DATA=/data/sidecar.
 set -eu
 cd "$(dirname "$0")/.."
 DATA=${DATA:-data}
@@ -32,7 +32,7 @@ EOF
     chmod 600 "$CONF"
     echo "created $CONF"
 fi
-. "./$CONF"
+case $CONF in /*) . "$CONF" ;; *) . "./$CONF" ;; esac
 
 start() {
     [ -e /sys/class/net/$IFACE ] && { echo "$IFACE already exists (AP running? or a name in use: change IFACE in $CONF)" >&2; exit 1; }

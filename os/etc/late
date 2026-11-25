@@ -11,4 +11,10 @@ mount -t configfs configfs /sys/kernel/config
 if [ -x /opt/s660/ftavnd ]; then
     FTAVN_LOGLEVEL=info /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 &
 fi
+# the Wi-Fi AP (SSID HU, password in /data/sidecar/ap.conf: sidecar/scripts/ap.sh) for the phone UI and
+# for ssh (192.168.66.1, keys only). brcmfmac loads its firmware asynchronously: wait for the phy
+i=0
+while [ -z "$(ls /sys/class/ieee80211 2>/dev/null)" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+DATA=/data/sidecar sh /usr/lib/s660/ap.sh start
+/usr/bin/sshd -o PasswordAuthentication=no
 echo "s660-late: done"

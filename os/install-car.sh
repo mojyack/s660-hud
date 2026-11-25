@@ -21,6 +21,7 @@ doas install -Dm644 "$OS/etc/fstab" "$R/etc/fstab"
 doas install -Dm644 "$OS/etc/fstab-car" "$R/etc/s660/fstab"
 doas install -Dm755 "$OS/etc/app" "$R/etc/s660/app"
 doas install -Dm755 "$OS/etc/late" "$R/etc/s660/late"
+doas install -Dm755 "$OS/../sidecar/scripts/ap.sh" "$R/usr/lib/s660/ap.sh"
 doas mkdir -p "$R/data" "$R/boot"
 doas cp "$OS"/boot/* "$R/boot/"
 
