@@ -37,9 +37,10 @@ case $CONF in /*) . "$CONF" ;; *) . "./$CONF" ;; esac
 start() {
     [ -e /sys/class/net/$IFACE ] && { echo "$IFACE already exists (AP running? or a name in use: change IFACE in $CONF)" >&2; exit 1; }
     phy=$(ls /sys/class/ieee80211 | head -n1)
-    # the channel of a connected client interface on this phy
+    # the channel of a connected client interface on this phy (an unconnected one can report a channel too:
+    # brcmfmac on the Pi 5 says 34, which is not allowed for an AP in JP. connected = it has an ssid)
     for i in $(ls /sys/class/ieee80211/$phy/device/net 2>/dev/null); do
-        c=$(iw dev "$i" info | awk '/type managed/ {m=1} /channel/ {ch=$2} END {if (m && ch) print ch}')
+        c=$(iw dev "$i" info | awk '/type managed/ {m=1} /^\tssid / {s=1} /channel/ {ch=$2} END {if (m && s && ch) print ch}')
         [ -n "$c" ] && { CHANNEL=$c; echo "client $i is on channel $c: using it"; break; }
     done
     if [ "$CHANNEL" -gt 14 ]; then mode=a; else mode=g; fi

@@ -2,6 +2,8 @@
 # car mode, stage 2: the app (restarted when it exits), then everything else in the background.
 # shutdown: `kill -USR2 1` for reboot (else poweroff), then kill this script ($(cat /run/s660-stage2.pid))
 echo $$ >/run/s660-stage2.pid
+# barebone-init passes no PATH: sh searches its built-in one but does not export it, and doas (ap.sh) then finds nothing
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
 exec >/dev/kmsg 2>&1
 while :; do
     /etc/s660/app
