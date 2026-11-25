@@ -53,7 +53,9 @@ ftavn/
 
 ### 3.2 セッション
 - 状態: `down`（電話として bind、AOA 待ち）→ `accessory`（再列挙した、ENABLE 待ち）→ `hello`（hello を送った）→ `up`
-- hello は 3 s ごとに送り直す。30 s 応答がなければ down に戻して再列挙（HU が固まっていると何度やっても応答しない。spec §1.2）
+- hello は 3 s ごとに送り直す。4 s 応答がなければ、HU が固まったとみて hello を 64 個続けて送る（固まった HU はこれで読み込みが溢れ、自分でバスをリセットして AOA からやり直し、次の link で応答する。spec §1.2）。
+  30 s 応答がなければ down に戻して再列挙
+- link が切れたら送信待ちの列を捨てる（hello の残りが次の link に出ると、正常な HU もリセットする）
 - HU からの D フレームにはすべて ACK。値はコマンドごと（既定 `CSN=1`、`--ack` / `{"op":"ack"}` で変える）
 - 既定の応答: CTR → CTN（`--tz` の時刻、既定 Asia/Tokyo）。IMR → phone モードで、画面を握ったクライアントがいなければ `--image` の JPEG
 - 要求: ID は 0〜255 の循環。ACK/NACK/UNK を 1 s 待ち、来なければ同じフレームを送り直す（既定 3 回 = 計 4 回、APK と同じ）。
@@ -113,7 +115,7 @@ proto/session.py と同じ形式（`app --vehicle-log` と `proto/hud/rcn_feed.p
 | `ack` | `{"op":"ack","cmd":"PNT","value":2}`（自動 ACK の値） | ok |
 | `status` | | `status`: link, mode, speed, rcn_hz, 受信・送信数, 購読, クライアント数, ログ, AOA の文字列 |
 | `messages` | | 全コマンドの方向・長さ・名前・既定の fields |
-| `reset` | 再列挙して down に戻す。**HU が点いているときは固まるおそれ（spec §1.2）。調査用** | ok |
+| `reset` | 再列挙して down に戻す。HU の送信と重なると固まるが、hello の連打で戻る（spec §1.2）。調査用 | ok |
 
 - `fields` を省いたフィールドは既定値（CNR なら RCN を 100 ms、PDI / PSN なら drive_logger.sh と同じ値）。各メッセージの fields は `ftavnctl messages`
 - 分割するコマンド（IMG/SND/SLR）は、`fields` か `payload`（ヘッダ + データ + チェックサムの論理 payload）を渡すとデーモンが分割する
@@ -184,13 +186,13 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 | 実機のバイト列で確認（単体試験で、実車ログのフレームと一致・解読） | TX: PDI, PSN, CNR, CSR, CTN, ACK, hello / RX: CDI, CSI, VNN, ODN, CSN, IMR, CTR, ADR, RCN, UNK, NACK |
 | ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、アプリまでの RCN |
 | 未試験（APK のレイアウトどおりに型を作り、単体で往復のみ） | SND, SCK, PLY, SER, BEP, SSR, SSN, SEN, ASR, SLR, LMN, LEN, LNN, HW1, PNT, AKR / GTN, ODR, VNN, VSN, ODN（実車では session.py で確認済み。ftavnd では未通し） |
-| ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が CNR を読まないときの再列挙、HU が点いたままの SIGTERM → 起動し直し（1 回）。残りは §9 と todo.md |
+| ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が CNR を読まないときの再列挙、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。残りは §9 と todo.md |
 
 名前に「(仮称)」とあるもの（SND など）は、spec に名前がなく、ここで付けた仮の名前。
 
 ## 9. 残っていること
 - 実車: vehicle モード（HDMI）で RCN を受けて HUD が動く、HU の電源の入り切りに追従する（下の手順）、full-speed で 10 分以上切れない
-- 実車: 止め方（SIGTERM で HU が固まるか、PSN(停止) を先に送れば固まらないか）
+- 実車: 止め方（SIGTERM・SIGKILL では固まらなかった。固まるのは HU の送信中に消えたとき: spec §1.2）
 - 実車: phone モード（IMR が来ない場合の PSN(2)、画像）
 - 未試験メッセージ（音声・リスト・目的地）の実機での挙動。分かったら spec §8 に書く
 - `proto/` を消すかどうか（実車で確認した後）

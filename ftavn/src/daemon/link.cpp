@@ -16,6 +16,9 @@ namespace {
 constexpr auto aoa_protocol = 2;
 constexpr auto aoa_str      = std::array{"manufacturer", "model", "description",
                                          "version", "uri", "serial"};
+// back-to-back hellos that make a wedged HU reset itself (it stopped reading
+// after 27 and 63 frames in the tests)
+constexpr auto hello_burst = 64;
 } // namespace
 
 auto link_name(const LinkState s) -> const char* {
@@ -162,6 +165,10 @@ auto Daemon::stop_link() -> void {
     for(auto& h : link_io) {
         co::cancel(h);
     }
+    txq_wake = nullptr; // pointed into the cancelled writer
+    // frames were queued for this link: what is left of a hello burst would
+    // knock over the HU again on the next one
+    txq.clear();
 }
 
 auto Daemon::on_enable() -> void {
@@ -200,13 +207,25 @@ auto Daemon::bulk_session() -> coop::Async<void> {
     runner->push_task(writer_task(), &link_io[2]);
 
     // hello until the HU answers (UNK 201 "ZZZ"); a wedged HU never does (spec
-    // §1.2)
+    // §1.2). a burst of hellos overruns a wedged HU's reader: it then resets the
+    // bus and restarts AOA itself, and answers on the new link
     hello_at = Clock::now();
     set_link(LinkState::Hello, "bulk open");
+    auto burst_sent = false;
     while(link == LinkState::Hello) {
         if(Clock::now() - hello_at > std::chrono::seconds(30)) {
             request_reset("no reply to the hello for 30 s");
             co_return;
+        }
+        if(!burst_sent && Clock::now() - hello_at > std::chrono::seconds(4)) {
+            burst_sent = true;
+            LOG_WARN(logger, "no reply to the hello for 4 s, the HU may be wedged: "
+                             "sending a burst of {} hellos",
+                     hello_burst);
+            rec_event("hello burst");
+            for(auto i = 0; i < hello_burst; i += 1) {
+                send_frame(ftavn::hello_frame(), "hello burst");
+            }
         }
         send_frame(ftavn::hello_frame(), "hello");
         for(auto i = 0; i < 30 && link == LinkState::Hello; i += 1) {

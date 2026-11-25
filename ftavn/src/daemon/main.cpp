@@ -132,9 +132,10 @@ auto Daemon::run() -> int {
                    std::array<coop::TaskHandle, 3>* hs) -> coop::Async<void> {
         co_await signal_task(fd, q);
         if(d->link == LinkState::Up || d->link == LinkState::Hello) {
-            // spec §1.2: the HU stops answering the hello until it is power-cycled
-            LOG_WARN(logger, "stopping while the HU is connected: it may need a "
-                             "power cycle (IG OFF 10 s) before the next session");
+            // spec §1.2: vanishing while the HU sends wedges it; the next
+            // ftavnd recovers it with a hello burst
+            LOG_WARN(logger, "stopping while the HU is connected: if it wedges, "
+                             "the next ftavnd recovers it with a hello burst");
         }
         LOG_INFO(logger, "stopping");
         for(auto& h : *hs) {
