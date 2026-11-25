@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <optional>
+#include <span>
 
 #include "../../../ftavn/src/protocol/rcn.hpp"
 #include "../core/render/renderer.hpp"
@@ -11,6 +12,9 @@
 // gear, pedal gauges, temperatures / voltage / fuel economy. Select ON: G
 // circle, gear, power chart, pedal trace, temperatures / voltage. An rpm LED
 // strip on top of both. Mock and motion: var/hud-mock/ (gen5.py, anim/hudanim.py).
+// the HUD's font: Oxanium Bold (SIL OFL 1.1, oxanium-ofl.txt), ASCII + U+00B0 only
+extern const std::span<const unsigned char> hud_font;
+
 struct HudScreen {
     // one RCN sample, in the units the screen draws
     struct Sample {

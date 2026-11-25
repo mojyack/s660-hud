@@ -35,21 +35,25 @@ auto key(const FontSize size, const char32_t cp) -> uint64_t {
 }
 } // namespace
 
-auto TextCache::init(const Renderer& r, const char* const regular, const char* const bold) -> bool {
-    return open(regular, bold) && init_gl(r);
+auto TextCache::init(const Renderer& r, const char* const regular, const char* const bold, const std::span<const unsigned char> hud) -> bool {
+    return open(regular, bold, hud) && init_gl(r);
 }
 
-auto TextCache::open(const char* const regular, const char* const bold) -> bool {
+auto TextCache::open(const char* const regular, const char* const bold, const std::span<const unsigned char> hud) -> bool {
     ensure(FT_Init_FreeType(&ft) == 0);
     paths = {regular, bold};
     struct Spec {
         const char* path;
         int         px;
     };
-    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}, {bold, 20}, {bold, 12}, {bold, 16}, {bold, 104}, {bold, 56}, {bold, 22}, {bold, 15}};
+    const Spec specs[size_t(FontSize::count)] = {{regular, 13}, {regular, 15}, {regular, 20}, {bold, 28}, {bold, 36}, {bold, 20}, {bold, 12}, {bold, 16}, {nullptr, 116}, {nullptr, 62}, {nullptr, 24}, {nullptr, 17}, {nullptr, 14}, {nullptr, 22}}; // nullptr: hud
     for(auto i = size_t(0); i < fonts.size(); i += 1) {
         auto& f = fonts[i];
-        ensure(FT_New_Face(ft, specs[i].path, 0, &f.face) == 0, "font {}", specs[i].path);
+        if(specs[i].path == nullptr) {
+            ensure(FT_New_Memory_Face(ft, hud.data(), FT_Long(hud.size()), 0, &f.face) == 0, "hud font");
+        } else {
+            ensure(FT_New_Face(ft, specs[i].path, 0, &f.face) == 0, "font {}", specs[i].path);
+        }
         ensure(FT_Set_Pixel_Sizes(f.face, 0, specs[i].px) == 0);
         const auto& m = f.face->size->metrics;
         f.ascent      = int((m.ascender + 63) >> 6);

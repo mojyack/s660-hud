@@ -138,7 +138,7 @@ auto App::init(const Options& o) -> bool {
     const auto bold  = opts.font.empty() ? default_bold : opts.font.c_str();
     auto       early = std::async(std::launch::async, [&] {
         sound.init(!opts.headless);
-        return text.open(reg, bold);
+        return text.open(reg, bold, hud_font);
     });
     if(!create_display()) {
         return false;

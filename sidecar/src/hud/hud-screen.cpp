@@ -5,6 +5,17 @@
 #include "../core/colors.hpp"
 #include "hud-screen.hpp"
 
+namespace {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+constexpr unsigned char hud_font_data[] = {
+#embed "oxanium-bold.ttf"
+};
+#pragma clang diagnostic pop
+} // namespace
+
+const std::span<const unsigned char> hud_font = hud_font_data;
+
 // geometry, colors and motion: docs/hud.md, var/hud-mock/gen5.py (layout), anim/hudanim.py (motion)
 namespace {
 constexpr auto rpm_max = 9000.f, rpm_shift = 6000.f, rpm_red = 7700.f;
@@ -225,7 +236,8 @@ struct TileSpec {
     bool        green = false; // fuel economy: always green
 };
 
-auto tile(Ctx& c, const TileSpec& s, const float x, const float y, const float w, const float a, const float count, const float dash) -> void {
+// vs: scale of the value (the sport screen's narrow tiles)
+auto tile(Ctx& c, const TileSpec& s, const float x, const float y, const float w, const float a, const float count, const float dash, const float vs = 1) -> void {
     if(a <= .003f) {
         return;
     }
@@ -241,15 +253,15 @@ auto tile(Ctx& c, const TileSpec& s, const float x, const float y, const float w
     if(f > 0) {
         c.b.round_rect(x, y + 32, std::max(5.f, w * f), 5, 2.5f, with_a(zone, a * .85f));
     }
-    const auto uw = c.width(FontSize::xs, s.unit);
-    c.txt(FontSize::xs, s.unit, x + w, y + 22, Align::right, with_a(colors::sub, a));
+    const auto uw = c.width(FontSize::hud_xs, s.unit);
+    c.txt(FontSize::hud_xs, s.unit, x + w, y + 22, Align::right, with_a(colors::sub, a));
     auto buf = std::array<char, 16>();
     if(dash < .99f) {
         std::snprintf(buf.data(), buf.size(), s.fmt, vv);
-        c.txt(FontSize::mdb, buf.data(), x + w - uw - 2, y + 22, Align::right, with_a(zone, a * (1 - dash)));
+        c.txt(FontSize::hud_tile, buf.data(), x + w - uw - 2, y + 22, Align::right, with_a(zone, a * (1 - dash)), vs);
     }
     if(dash > .01f) {
-        c.txt(FontSize::mdb, "--", x + w - uw - 2, y + 22, Align::right, with_a(zone, a * dash));
+        c.txt(FontSize::hud_tile, "--", x + w - uw - 2, y + 22, Align::right, with_a(zone, a * dash));
     }
 }
 
@@ -297,8 +309,8 @@ struct Place {
     float x, y, w;
 };
 constexpr Place tile_n[4] = {{10, 220, 104}, {122, 220, 104}, {234, 220, 110}, {352, 220, 118}}; // water, intake, batt, fuel
-constexpr Place tile_s[3] = {{250, 228, 66}, {324, 228, 66}, {398, 228, 74}};
-constexpr Place gear_n = {338, 118, 100}, gear_s = {281, 90, 70}; // centre x, y, size (Select ON: the next gear stays clear of the trace at y 160)
+constexpr Place tile_s[3] = {{250, 228, 72}, {330, 228, 62}, {400, 228, 72}};                    // fit "105" °C and "14.8" V at the sport value scale
+constexpr Place gear_n = {338, 118, 100}, gear_s = {281, 90, 70};                                // centre x, y, size (Select ON: the next gear stays clear of the trace at y 160)
 } // namespace
 
 auto HudScreen::init(Renderer& rr, TextCache& t) -> void {
@@ -595,7 +607,7 @@ auto HudScreen::render() -> void {
             icon(b, Ico::turbo, {ring_c.x - 16 * sc, ring_c.y - 84 * sc}, with_a(bc, rda), 1.6f * sc);
             std::snprintf(buf.data(), buf.size(), "%+d", int(std::lround(boost)));
             c.txt(FontSize::hud_boost, buf.data(), ring_c.x, ring_c.y - 6 * sc, Align::center, with_a(bc, rda), sc);
-            c.txt(FontSize::xs, "kPa", ring_c.x, ring_c.y + 14 * sc, Align::center, with_a(colors::sub, rda), sc);
+            c.txt(FontSize::hud_xs, "kPa", ring_c.x, ring_c.y + 14 * sc, Align::center, with_a(colors::sub, rda), sc);
         }
         // pedal gauges (brake left, accelerator right, as the pedals are)
         const auto pa = am * (leaving ? 1.f : build(tb, .1f, .3f));
@@ -687,13 +699,13 @@ auto HudScreen::render() -> void {
             b.disc(dot, 9.5f, with_a(colors::red, a), 20);
             b.disc(dot, 6.5f, with_a(colors::txt, a), 20);
             // labels inside their rings (outside, "1G" would run over the circle's edge)
-            c.txt(FontSize::xs, ".5", gc.x + sc * .5f * grow - 3, gc.y - 4, Align::right, with_a(colors::off, a));
-            c.txt(FontSize::xs, "1G", gc.x + sc * grow - 3, gc.y - 4, Align::right, with_a(colors::off, a));
+            c.txt(FontSize::hud_xs, ".5", gc.x + sc * .5f * grow - 3, gc.y - 4, Align::right, with_a(colors::off, a));
+            c.txt(FontSize::hud_xs, "1G", gc.x + sc * grow - 3, gc.y - 4, Align::right, with_a(colors::off, a));
         }
         if(const auto va = am * (leaving ? 1.f : build(tb, .45f, .25f)); va > .003f) {
             std::snprintf(buf.data(), buf.size(), "%.2f", std::hypot(v.gx, v.gy));
             c.txt(FontSize::hud_g, buf.data(), 10, 46, Align::left, with_a(colors::txt, va));
-            c.txt(FontSize::xs, "G", 12 + c.width(FontSize::hud_g, buf.data()), 46, Align::left, with_a(colors::sub, va));
+            c.txt(FontSize::hud_xs, "G", 12 + c.width(FontSize::hud_g, buf.data()), 46, Align::left, with_a(colors::sub, va));
         }
         // power chart: torque (grey) and power (red) at full load, per rpm
         const auto ca = leaving ? 1.f : build(tb, .12f, .3f);
@@ -727,18 +739,18 @@ auto HudScreen::render() -> void {
             }
             for(auto k = 2; k <= 8; k += 2) {
                 std::snprintf(buf.data(), buf.size(), "%d", k);
-                c.txt(FontSize::xs, buf.data(), rx(k * 1000.f), y + h - 4, Align::center, with_a(colors::off, pa));
+                c.txt(FontSize::hud_xs, buf.data(), rx(k * 1000.f), y + h - 4, Align::center, with_a(colors::off, pa));
             }
             std::snprintf(buf.data(), buf.size(), "%.1f", kw);
             auto tx = x + 8;
             c.txt(FontSize::hud_kw, buf.data(), tx, y + 20, Align::left, with_a(colors::red, pa));
             tx += c.width(FontSize::hud_kw, buf.data()) + 2;
-            c.txt(FontSize::xs, "kW", tx, y + 20, Align::left, with_a(colors::sub, pa));
-            tx += c.width(FontSize::xs, "kW") + 8;
+            c.txt(FontSize::hud_xs, "kW", tx, y + 20, Align::left, with_a(colors::sub, pa));
+            tx += c.width(FontSize::hud_xs, "kW") + 8;
             std::snprintf(buf.data(), buf.size(), "%.0f", tq);
             c.txt(FontSize::hud_kw, buf.data(), tx, y + 20, Align::left, with_a(colors::txt, pa));
             tx += c.width(FontSize::hud_kw, buf.data()) + 2;
-            c.txt(FontSize::xs, "Nm", tx, y + 20, Align::left, with_a(colors::sub, pa));
+            c.txt(FontSize::hud_xs, "Nm", tx, y + 20, Align::left, with_a(colors::sub, pa));
         }
         // pedal trace: the last 10 s, accelerator (green) and brake (red)
         const auto ta = leaving ? 1.f : build(tb, .2f, .3f);
@@ -830,7 +842,7 @@ auto HudScreen::render() -> void {
         for(auto i = 0; i < 3; i += 1) {
             const auto ta = T ? ramp(*T, .2f + .06f * i, .3f) : 1.f;
             tile(c, specs[i], lerp(tile_n[i].x, tile_s[i].x, k_sport), lerp(tile_n[i].y, tile_s[i].y, k_sport) + 8 * (1 - ta),
-                 lerp(tile_n[i].w, tile_s[i].w, k_sport), ta, cnt, 0);
+                 lerp(tile_n[i].w, tile_s[i].w, k_sport), ta, cnt, 0, lerp(1.f, .85f, k_sport));
         }
         b.flush(*r);
     }
