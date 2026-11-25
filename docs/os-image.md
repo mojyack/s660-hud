@@ -27,6 +27,8 @@
   2. `/etc/init/2`: `/etc/s660/app`（環境変数と引数を書いたシェルスクリプト。ボードごとの環境変数は `/data/sidecar/env` に書く。
      例: 開発用の PC モニタでは `NAV_DRM_MODE=1280x720`（720×480 だとちらつく）。HU で使うときは消す）を、終了したら 1 秒後に起動し直すループで動かし、
      `/etc/s660/late`（Wi-Fi・ガジェットのモジュール、configfs、ftavnd）を実行する。出力は `/dev/kmsg`（`dmesg` でカーネルと同じ時刻軸）
+     late は最初にカーネルのログ（アプリのログも `/dev/kmsg` に出る）を `dmesg -w` で `/data/log/boot.0.log` に書き続ける。
+     前の起動の分は `boot.1.log` 〜 `boot.4.log`。UART のない車内で起きたことを通常モードで読むため
   3. `/etc/init/3`: 終了処理（`/data` のアンマウント）。barebone-init はそのあと電源オフ（`kill -USR2 1` していれば再起動）。
      stage 2 を終わらせるには `kill $(cat /run/s660-stage2.pid)`
 - udev・systemd・initramfs は、1 フレーム目までの経路に入らない。シェルは入る（stage 1・2、`mount`・`modprobe` 各 1 回）

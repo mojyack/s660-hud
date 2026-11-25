@@ -1,6 +1,11 @@
 #!/bin/sh
 # car mode, started by /etc/init/2 after the app: everything the first frame does not need
 exec >/dev/kmsg 2>&1
+# the kernel log (the app logs there too) to /data/log, for reading in normal mode: boot.0.log is this boot,
+# older ones shift up to boot.4.log. streamed, so a power cut at ACC OFF loses only the last seconds (ext4 commit)
+mkdir -p /data/log
+for i in 3 2 1 0; do [ -e /data/log/boot.$i.log ] && mv /data/log/boot.$i.log /data/log/boot.$((i + 1)).log; done
+dmesg -w >/data/log/boot.0.log 2>&1 &
 modprobe -a libcomposite usb_f_fs brcmfmac
 mount -t configfs configfs /sys/kernel/config
 if [ -x /opt/s660/ftavnd ]; then
