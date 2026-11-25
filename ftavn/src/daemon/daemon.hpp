@@ -153,7 +153,7 @@ struct Daemon {
     coop::SingleEvent*                               frag_wake = nullptr;
     std::map<std::string, int>                       sent_subs;                             // what the HU was last asked for
     bool                                             subs_busy = false, subs_again = false; // apply_subs
-    Clock::time_point                                last_rcn, last_resub;
+    Clock::time_point                                last_rcn, last_resub, up_at;
     std::deque<Clock::time_point>                    rcn_times;
     uint64_t                                         rx_frames = 0, tx_frames = 0;
     bool                                             phone_started = false;

@@ -62,20 +62,22 @@ ftavn/
   NACK と UNK は送り直さない。PSN の状態 1/3 は待たない（DAService）
 - 分割（IMG/SND/SLR）: 断片ごとに ID を振り ACK を待つ。ACK 以外が来たら残りを送らない。2 つの分割送信は混ぜない（HU は dseq の順を厳しく見る）。
   256 断片を超えるもの（dseq が足りない）は送らない
-- phone モード: hello の応答から 1 s 後に PDI → PSN(0) → CDR、3 s 以内に IMR が来なければ PSN(2)（hu_start.sh / drive_logger.sh と同じ）。
+- phone モード: hello の応答のすぐ後に PDI → PSN(0) → CDR（hu_start.sh / drive_logger.sh は 1 s 待っていた。実車では未確認）、3 s 以内に IMR が来なければ PSN(2)（hu_start.sh / drive_logger.sh と同じ）。
   vehicle モードでは PDI / PSN / CDR を送らない（送ると HU がスマホモードに入り、画像が来ないと RCN を止める）
 
 ### 3.3 購読
 - 種別: `RCN` `VNN` `VSN` `ODN`（CNR の type 5/1/2/4、間隔 ms）と `CSI`（CSR、間隔は 100 ms 単位に丸める）
 - 起動オプション `--subscribe TYPE[:MS]` と、全クライアントの `subscribe` を合わせ、種別ごとに最短の間隔。変わったときだけ HU に出す。
   最後のクライアントが外れて誰も要らなくなった種別は止める（mode 0）
-- link up（hello の応答）の 1 s 後に、全部をまとめて出し直す（RCN → VNN → VSN → ODN → CSI の順。spec §6.1 の二重スケジュールの癖のため）
+- link up（hello の応答）のすぐ後に、全部をまとめて出し直す（RCN → VNN → VSN → ODN → CSI の順。spec §6.1 の二重スケジュールの癖のため）
 
 ### 3.4 見張り（drive_logger.sh の仕事）
 | 状況 | 動作 |
 |---|---|
 | RCN を購読しているのに 3 s 来ない | CON を送る。応答があれば購読を出し直す（5 s に 1 回まで）。なければ下と同じ |
+| link up から 10 s の間に、何も受信しないまま 1 s（購読の要求中は除く） | CON を 1 回だけ送り、応答がなければすぐ再列挙（HU が自分でリセットした後の最初の link は、しばらくして止まる。spec §1.2） |
 | 何も受信しないまま 5 s | CON を送る（キープアライブではなく生存確認。CON は ✅ ACK0） |
+| 見張りの CON に応答があり、購読がある | 購読を出し直す（CON は HU の購読を消す。spec §3） |
 | CON に 4 回応答がない / 書き込みが 2 s 終わらない / bulk の読み込みが 5 s 失敗し続ける | HU が消えた（電源断）とみなし、down に戻して再列挙。HU が起動すれば AOA から始まる |
 | 再列挙後 10 s 構成されない | もう一度 down から |
 | DISABLE（ホストからのリセット等） | bulk を閉じる。ENABLE が来れば bulk を開き直して hello から |
@@ -186,7 +188,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 | 実機のバイト列で確認（単体試験で、実車ログのフレームと一致・解読） | TX: PDI, PSN, CNR, CSR, CTN, ACK, hello / RX: CDI, CSI, VNN, ODN, CSN, IMR, CTR, ADR, RCN, UNK, NACK |
 | ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、アプリまでの RCN |
 | 未試験（APK のレイアウトどおりに型を作り、単体で往復のみ） | SND, SCK, PLY, SER, BEP, SSR, SSN, SEN, ASR, SLR, LMN, LEN, LNN, HW1, PNT, AKR / GTN, ODR, VNN, VSN, ODN（実車では session.py で確認済み。ftavnd では未通し） |
-| ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が CNR を読まないときの再列挙、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。残りは §9 と todo.md |
+| ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が自分でリセットした後の止まる link の検出と再列挙（約 2.5〜3 s、4 回）、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。残りは §9 と todo.md |
 
 名前に「(仮称)」とあるもの（SND など）は、spec に名前がなく、ここで付けた仮の名前。
 

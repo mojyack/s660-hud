@@ -270,8 +270,7 @@ auto Daemon::on_link_up() -> coop::Async<void> {
     sent_subs.clear();
     last_rcn   = Clock::now();
     last_resub = Clock::now();
-    co_await coop::sleep(1s); // a CNR sent right after the link-up can go
-                              // unanswered (drive_logger.sh)
+    up_at      = Clock::now();
     if(mode == Mode::Phone) {
         co_await phone_handshake();
     }
@@ -380,16 +379,35 @@ auto Daemon::rcn_hz() const -> double {
 }
 
 namespace {
-auto probe_task(Daemon* const d, bool* const busy, const bool resubscribe)
+// how long a new link is watched closely: on the first link after the HU
+// restarted its USB side (it reset the bus, or it booted), the HU often stops
+// answering 0-6 s after the link-up (it reads one more frame, never ACKs it,
+// and stops reading). a link we re-enumerate ourselves is fine (spec §1.2)
+constexpr auto link_check_time = 10s;
+
+enum class Probe {
+    Rcn,   // RCN stopped: re-subscribe if the HU answers
+    Early, // a new link went silent for 1 s
+    Idle,  // nothing received for 5 s
+};
+
+auto probe_task(Daemon* const d, bool* const busy, const Probe why)
     -> coop::Async<void> {
-    // CON: a harmless request the HU always ACKs (spec §3)
-    const auto r = co_await d->request("CON", {});
+    // CON: a request the HU always ACKs (spec §3). it also cancels the CNR
+    // subscriptions, so subscribe again after it. only sent while the HU is
+    // silent: a request crossing a frame of the HU loses its ACK
+    const auto r = co_await d->request("CON", {}, ftavn::dseq_single,
+                                       why == Probe::Early ? 0 : 3);
     if(d->link == LinkState::Up) {
         if(r.kind == Result::Kind::Timeout) {
-            d->request_reset("the HU does not answer CON");
-        } else if(resubscribe) {
-            LOG_WARN(logger, "no RCN for 3 s, the HU answers: subscribing again");
-            d->rec_event("RCN stalled: re-subscribing");
+            d->request_reset(why == Probe::Early
+                                 ? "the HU stopped answering after the link-up"
+                                 : "the HU does not answer CON");
+        } else if(!d->sent_subs.empty()) {
+            if(why == Probe::Rcn) {
+                LOG_WARN(logger, "no RCN for 3 s, the HU answers: subscribing again");
+                d->rec_event("RCN stalled: re-subscribing");
+            }
             co_await d->apply_subs(true);
         }
     }
@@ -425,10 +443,14 @@ auto Daemon::watchdog_task() -> coop::Async<void> {
             if(want_rcn && now - last_rcn > 3s && now - last_resub > 5s) {
                 probing    = true;
                 last_resub = now;
-                runner->push_task(probe_task(this, &probing, true));
+                runner->push_task(probe_task(this, &probing, Probe::Rcn));
+            } else if(now - up_at < link_check_time && now - last_rx > 1s &&
+                      !subs_busy) {
+                probing = true;
+                runner->push_task(probe_task(this, &probing, Probe::Early));
             } else if(now - last_rx > 5s) {
                 probing = true;
-                runner->push_task(probe_task(this, &probing, false));
+                runner->push_task(probe_task(this, &probing, Probe::Idle));
             }
         } break;
         }
