@@ -32,7 +32,7 @@ enum class Se {
 auto se_name(Se kind) -> const char*;
 
 struct Sound {
-    static constexpr auto rate   = 44100; // most of the library (no resampling for those)
+    static constexpr auto rate   = 48000; // the HU plays 48 kHz only (silent at 44.1 kHz, though its EDID lists it)
     static constexpr auto period = 1024;  // frames per write (23 ms)
 
     std::array<std::vector<float>, size_t(Se::count)> pcm; // mono

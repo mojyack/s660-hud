@@ -313,14 +313,19 @@ auto Daemon::wanted_subs() const -> std::map<std::string, int> {
 }
 
 auto Daemon::apply_subs(const bool force) -> coop::Async<void> {
-    static auto busy = false, again = false;
-    if(busy) {
-        again = true;
+    if(subs_busy) {
+        subs_again = true;
         co_return;
     }
-    busy = true;
+    // also when this task is cancelled mid-request (a link reset cancels
+    // on_link_up): a flag left set would block every later subscription
+    struct Guard {
+        Daemon* d;
+        ~Guard() { d->subs_busy = false; }
+    } guard{this};
+    subs_busy = true;
     do {
-        again           = false;
+        subs_again      = false;
         const auto want = wanted_subs();
         for(const auto t : sub_types) {
             const auto w  = want.find(t);
@@ -356,8 +361,7 @@ auto Daemon::apply_subs(const bool force) -> coop::Async<void> {
                 sent_subs.erase(t);
             }
         }
-    } while(again && link == LinkState::Up);
-    busy = false;
+    } while(subs_again && link == LinkState::Up);
 }
 
 auto Daemon::subs_changed() -> void {

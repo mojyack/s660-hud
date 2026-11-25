@@ -151,7 +151,8 @@ struct Daemon {
     std::unordered_map<uint8_t, Waiter*>             waiters;
     bool                                             frag_busy = false; // one fragmented sequence at a time
     coop::SingleEvent*                               frag_wake = nullptr;
-    std::map<std::string, int>                       sent_subs; // what the HU was last asked for
+    std::map<std::string, int>                       sent_subs;                             // what the HU was last asked for
+    bool                                             subs_busy = false, subs_again = false; // apply_subs
     Clock::time_point                                last_rcn, last_resub;
     std::deque<Clock::time_point>                    rcn_times;
     uint64_t                                         rx_frames = 0, tx_frames = 0;
