@@ -1,4 +1,8 @@
 #pragma once
+#include <memory>
+#include <mutex>
+#include <string>
+
 #include "nav-types.hpp"
 
 // Route search. The app uses ValhallaRouter (valhalla-router.hpp, libvalhalla);
@@ -10,6 +14,24 @@
 struct Router {
     virtual auto solve(const RouteRequest& req) -> Route = 0;
     virtual ~Router()                                    = default;
+};
+
+// ValhallaRouter (valhalla-router.hpp) lives in libsidecar-valhalla.so next to
+// the executable: libvalhalla and its ~90 shared libraries took ~2 s to load
+// on a cold Zero 2W before main(), which delayed the first frame. This loads
+// the module on first use (or earlier, from preload() after the first frame).
+struct ModuleRouter final : Router {
+    std::string             config;
+    std::unique_ptr<Router> real;
+    std::string             error;
+    std::once_flag          loaded;
+
+    // dlopen the module on a background thread, so the first search does not wait for it
+    static auto preload() -> void;
+
+    explicit ModuleRouter(std::string config)
+        : config(std::move(config)) {}
+    auto solve(const RouteRequest& req) -> Route override;
 };
 
 // A straight-line stand-in: two to a handful of shape points from `from` to `to`,

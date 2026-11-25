@@ -8,7 +8,9 @@
 # Idempotent / resumable: re-running skips steps already done. To force a clean
 # rebuild, remove sidecar/third_party/valhalla and sidecar/third_party/prefix first.
 #
-# Env overrides: JOBS (default 2), BUILD_TYPE (default Release).
+# Env overrides: JOBS (default 2), BUILD_TYPE (default Release),
+# CROSS=1: cross build on the x86 host for the Pi (cross-toolchain.cmake; the
+# Zero 2W cannot compile it). The protoc of the sysroot runs under qemu-user.
 set -euo pipefail
 
 # --- paths -----------------------------------------------------------------
@@ -60,7 +62,14 @@ done
 
 # --- 3. configure ----------------------------------------------------------
 echo "--- configuring (cmake) ---"
-cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
+CROSS_ARGS=()
+if [ "${CROSS:-0}" = 1 ]; then
+    CROSS_ARGS=(--toolchain "$SCRIPT_DIR/cross-toolchain.cmake")
+    export QEMU_LD_PREFIX=/tmp/mnt/sd
+fi
+# PIC: the app loads ValhallaRouter as a shared module (libsidecar-valhalla.so)
+cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja "${CROSS_ARGS[@]}" \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DCMAKE_INSTALL_PREFIX="$PREFIX_DIR" \
     -DENABLE_DATA_TOOLS=ON \

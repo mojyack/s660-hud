@@ -37,7 +37,8 @@ sidecar/
       nav-screen.*             ナビ画面: 経路探索（Valhalla を専用スレッドで）、走行・案内・SE、地図と拡大パネルの描画、キー H 1 2 3 D
       nav-ui.*                 情報帯、拡大パネル、矢印アイコン、路線番号の盾、通知
       map/                     地図タイル（format.hpp, FORMAT.md, tile-reader.hpp, renderer.*, projection.hpp）
-      valhalla-router.*        Router の Valhalla 実装（libvalhalla を静的リンク）
+      valhalla-router.*        Router の Valhalla 実装（libvalhalla を静的リンク）。実行ファイルとは別の libsidecar-valhalla.so に入れ、
+                               最初のフレームの後に読み込む（ModuleRouter、router.hpp: 起動時に依存ライブラリ約 90 個を読まないため）
       router.*                 Router インターフェース、StubRouter（探索は App::router_task が coop::Thread で回す）
       dummy-gnss.*             PositionSource のダミー実装、D キーの迂回路の計画
       route-tracker.*          スナップ、残り距離、経路外判定、案内イベント
@@ -79,6 +80,14 @@ cd nav
 - upstream の commit を `valhalla/upstream-commit` に固定し、`valhalla/patches/*.patch`（4 本）を当てて `third_party/valhalla` でビルド、`third_party/prefix` にインストールする（静的ライブラリ `libvalhalla.a`、`valhalla_build_tiles` など）。
   - 0001: spatialite の CLI が無くても cmake を通す / 0002: AutoCost に `winding_factor`・`wide_factor` を追加 / 0003: .pc に libgeotiff / 0004: maxspeed タグの速度を既定速度表で上書きしない
 - 何度実行しても同じ結果（適用済みのパッチ・ビルド済みならスキップ）。`JOBS`・`BUILD_TYPE` を環境変数で変えられる。メモリ不足に注意（`-j3` まで）。
+- `-fPIC` でビルドする（アプリは ValhallaRouter を共有モジュール `libsidecar-valhalla.so` として最初のフレームの後に読み込む）。Zero 2W ではビルドできないので、x86 のホストで `CROSS=1 JOBS=14 ./valhalla/build.sh`（`valhalla/cross-toolchain.cmake`、sysroot の protoc は qemu-user で動かす）。
+
+### 3b. 最小 Mesa（任意、起動を速くする）
+```sh
+scripts/build-mesa.sh              # ホストで約 1 分。Pi の /usr/local/lib に入れる
+```
+- vc4（Zero 2W）+ v3d（Pi 5）だけ、LLVM なしの Mesa。システムの Mesa は libLLVM（171 MB）を読み込むため、コールドブートでの最初のフレームが 3.6 s → 1.6 s になる。
+- `/usr/local/lib` は ld.so.conf に無いので、使うのは RUNPATH に入れた sidecar だけ。同じディスクで起動する Pi 5 のデスクトップなどはシステムの Mesa のまま。入れていなければ sidecar もシステムの Mesa を使う。
 
 ### 4. アプリ
 ```sh

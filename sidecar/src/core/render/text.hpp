@@ -52,12 +52,17 @@ struct TextCache {
 
     const Renderer*                           renderer = nullptr;
     FT_Library                                ft       = nullptr;
+    std::array<std::string, 2>                paths; // regular, bold
     std::array<Font, size_t(FontSize::count)> fonts;
     std::unordered_map<uint64_t, Glyph>       glyphs; // (size << 32 | codepoint)
     GLuint                                    atlas = 0;
     int                                       pen_x = 0, pen_y = 0, row_h = 0; // shelf packer
 
-    auto init(const Renderer& r, const char* regular, const char* bold) -> bool;
+    auto init(const Renderer& r, const char* regular, const char* bold) -> bool; // open() + init_gl()
+    auto open(const char* regular, const char* bold) -> bool;                    // FreeType only: any thread
+    auto init_gl(const Renderer& r) -> bool;                                     // the atlas: the GL thread
+    // reads the font files into the page cache in the background
+    auto prefetch() const -> void;
     auto deinit() -> void;
 
     // nullptr when the atlas is full

@@ -411,3 +411,8 @@ auto ValhallaRouter::solve(const RouteRequest& req) -> Route {
              req.heading ? std::format(", heading {:.0f}", *req.heading) : std::string(), route.toll_m / 1000.0, route.maneuvers.size(), n);
     return route;
 }
+
+// the entry point of libsidecar-valhalla.so (ModuleRouter, router.hpp)
+extern "C" auto sidecar_valhalla_router(const char* const config) -> Router* {
+    return new ValhallaRouter(config);
+}

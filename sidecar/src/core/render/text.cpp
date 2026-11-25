@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include "../idle-io.hpp"
 #include "../log.hpp"
 #include "text.hpp"
 
@@ -35,25 +36,12 @@ auto key(const FontSize size, const char32_t cp) -> uint64_t {
 } // namespace
 
 auto TextCache::init(const Renderer& r, const char* const regular, const char* const bold) -> bool {
-    renderer = &r;
+    return open(regular, bold) && init_gl(r);
+}
+
+auto TextCache::open(const char* const regular, const char* const bold) -> bool {
     ensure(FT_Init_FreeType(&ft) == 0);
-    // a glyph whose outline is not in the page cache yet costs ~3 ms on the
-    // Zero 2W (SD reads scattered over a 20 MB .ttc) instead of 0.1 ms, so a
-    // new song title dropped frames. Read both files into the page cache in
-    // the background (1.7 s; POSIX_FADV_WILLNEED alone reads only 512 KB per call).
-    // ponytail: the page cache may drop them under memory pressure;
-    // FT_New_Memory_Face (+40 MB RSS) if that shows up as jank.
-    std::thread([paths = std::array<std::string, 2>{regular, bold}] {
-        for(const auto& path : paths) {
-            if(const auto fd = open(path.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
-                const auto size = lseek(fd, 0, SEEK_END);
-                for(auto off = off_t(0); off < size; off += 1 << 19) {
-                    posix_fadvise(fd, off, 1 << 19, POSIX_FADV_WILLNEED);
-                }
-                close(fd);
-            }
-        }
-    }).detach();
+    paths = {regular, bold};
     struct Spec {
         const char* path;
         int         px;
@@ -67,7 +55,11 @@ auto TextCache::init(const Renderer& r, const char* const regular, const char* c
         f.ascent      = int((m.ascender + 63) >> 6);
         f.height      = f.ascent + int((-m.descender + 63) >> 6);
     }
+    return true;
+}
 
+auto TextCache::init_gl(const Renderer& r) -> bool {
+    renderer = &r;
     glGenTextures(1, &atlas);
     glBindTexture(GL_TEXTURE_2D, atlas);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -78,6 +70,29 @@ auto TextCache::init(const Renderer& r, const char* const regular, const char* c
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     clear_atlas();
     return true;
+}
+
+// a glyph whose outline is not in the page cache yet costs ~3 ms on the
+// Zero 2W (SD reads scattered over a 20 MB .ttc) instead of 0.1 ms, so a
+// new song title dropped frames. Read both files into the page cache in
+// the background (1.7 s; POSIX_FADV_WILLNEED alone reads only 512 KB per call).
+// Called after the first frame: on a cold boot these 40 MB of reads compete
+// with loading the GL driver and delayed the first frame by ~1.6 s.
+// ponytail: the page cache may drop them under memory pressure;
+// FT_New_Memory_Face (+40 MB RSS) if that shows up as jank.
+auto TextCache::prefetch() const -> void {
+    std::thread([paths = paths] {
+        idle_io();
+        for(const auto& path : paths) {
+            if(const auto fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
+                const auto size = lseek(fd, 0, SEEK_END);
+                for(auto off = off_t(0); off < size; off += 1 << 19) {
+                    posix_fadvise(fd, off, 1 << 19, POSIX_FADV_WILLNEED);
+                }
+                close(fd);
+            }
+        }
+    }).detach();
 }
 
 auto TextCache::deinit() -> void {

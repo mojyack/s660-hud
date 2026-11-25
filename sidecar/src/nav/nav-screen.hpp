@@ -184,6 +184,8 @@ struct NavScreen {
     auto handle_key(const std::string& key) -> bool;
     // route searches; finishes after stop()
     auto router_task() -> coop::Async<void>;
+    // loads the router module in the background (after the first frame)
+    auto preload_router() const -> void;
     auto stop() -> void;
     // headless holds the sim clock while a search runs (max 30 s)
     auto waiting_for_route() const -> bool;

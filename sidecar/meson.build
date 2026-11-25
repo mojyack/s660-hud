@@ -47,7 +47,8 @@ if not valhalla_dep.found()
         ),
     )
 endif
-deps += [
+# ValhallaRouter is a module loaded after the first frame (ModuleRouter, src/nav/router.hpp)
+valhalla_deps = [
     valhalla_dep,
     dependency('protobuf'),
     dependency('zlib'),
@@ -87,7 +88,6 @@ executable(
         'src/nav/router.cpp',
         'src/nav/dummy-gnss.cpp',
         'src/nav/route-tracker.cpp',
-        'src/nav/valhalla-router.cpp',
         'src/nav/map/renderer.cpp',
         'src/phone/http-server.cpp',
         'src/phone/phone-api.cpp',
@@ -99,7 +99,22 @@ executable(
         '../ftavn/src/client/client.cpp',
     ) + towl_files,
     dependencies: deps,
+    # the module (below) shares the executable's logger (one clock in the log)
+    link_args: ['-Wl,--export-dynamic-symbol=logger*', '-Wl,--export-dynamic-symbol=_ZGV*logger*'],
+    # $ORIGIN: libsidecar-valhalla.so. /usr/local/lib: the minimal Mesa (vc4 + v3d,
+    # no LLVM: scripts/build-mesa.sh) when installed, else the system one; it is not in
+    # ld.so.conf, so the rest of the system (also the Pi 5's desktop) keeps the system Mesa
+    build_rpath: '$ORIGIN:/usr/local/lib',
+    install_rpath: '$ORIGIN:/usr/local/lib',
     install: true,
+)
+
+shared_module(
+    'sidecar-valhalla',
+    files('src/nav/valhalla-router.cpp'),
+    dependencies: valhalla_deps,
+    install: true,
+    install_dir: get_option('bindir'),
 )
 
 test('share-url', executable('share-url-test', files('src/phone/share-url-test.cpp', 'src/phone/share-url.cpp')))

@@ -70,9 +70,11 @@ struct App {
     bool running = true;
 
     // recording / script
-    long                                        frame_no      = 0;
-    long                                        record_no     = 0;
-    long                                        last_recorded = -1;
+    long                                        frame_no           = 0;
+    double                                      up_time            = 0; // real seconds of frames, until start_background()
+    bool                                        background_started = false;
+    long                                        record_no          = 0;
+    long                                        last_recorded      = -1;
     std::vector<std::pair<double, std::string>> script; // (sim time, key or API call)
     size_t                                      script_idx = 0;
 
@@ -88,6 +90,7 @@ struct App {
     auto init(const Options& opts) -> bool;
     // run the main loop; returns process exit code.
     auto run() -> int;
+    auto start_background() -> void;
     auto deinit() -> void;
 
     auto create_display() -> bool;

@@ -13,10 +13,10 @@
 #include <coop/thread.hpp>
 
 #include "../core/colors.hpp"
+#include "../core/idle-io.hpp"
 #include "../core/log.hpp"
 #include "../core/time.hpp"
 #include "map/renderer.hpp"
-#include "valhalla-router.hpp"
 
 namespace {
 // ground meters-per-pixel from speed: detailed in town, wide on the expressway
@@ -73,8 +73,8 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
         const auto cfg = (std::filesystem::path(opts->data_dir) / "valhalla" / "valhalla.json").string();
         if(std::filesystem::exists(cfg)) {
             LOG_INFO(logger, "router: valhalla ({})", cfg);
-            router        = std::make_unique<ValhallaRouter>(cfg);
-            detour_router = std::make_unique<ValhallaRouter>(cfg);
+            router        = std::make_unique<ModuleRouter>(cfg);
+            detour_router = std::make_unique<ModuleRouter>(cfg);
         } else {
             LOG_WARN(logger, "router: {} not found, using the stub router (build tiles with valhalla/build-tiles.sh)", cfg);
             router        = std::make_unique<StubRouter>();
@@ -86,6 +86,7 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
     place({34.0, 133.5});
     if(!opts->enforcement.empty()) {
         enf_loader = std::thread([this, path = opts->enforcement] {
+            idle_io();
             const auto t0  = ticks_ns();
             auto       db  = std::make_unique<EnfDb>();
             auto       err = std::string();
@@ -146,6 +147,12 @@ auto NavScreen::request_route(const LatLon from, const std::optional<double> hea
     route_req_ns = ticks_ns();
     LOG_INFO(logger, "route request #{}: toll={} wind={} wide={}{}", req_id, options.use_tolls, options.winding, options.wide,
              heading ? std::format(" heading={:.0f}", *heading) : std::string());
+}
+
+auto NavScreen::preload_router() const -> void {
+    if(dynamic_cast<const ModuleRouter*>(router.get()) != nullptr) {
+        ModuleRouter::preload();
+    }
 }
 
 // one search at a time on router_thread; only the newest request is solved,
@@ -744,7 +751,7 @@ auto NavScreen::render() -> void {
     // the screen (more road ahead); north-up: car in the middle of the map
     // area. Switching between them rotates and moves the car over 0.3 s.
     // While the panel is open the car moves to the right half's centre.
-    const auto nk   = north_anim.value();
+    const auto nk    = north_anim.value();
     auto       view  = MapView{last_fix.pos, view_heading.deg + geo::angle_diff_deg(view_heading.deg, 0.0) * nk, zoom.current(), false};
     const auto map_h = canvas_h - Ui::band_h;
     view.anchor_x    = float(canvas_w * (0.5 + 0.25 * shift));

@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "core/colors.hpp"
+#include "core/idle-io.hpp"
 #include "core/log.hpp"
 #include "core/time.hpp"
 
@@ -131,16 +132,21 @@ auto App::init(const Options& o) -> bool {
         std::filesystem::create_directories(opts.record_dir, ec); // --record DIR may not exist yet
     }
 
+    // on a cold boot the GL driver (create_display) waits ~2.5 s on the SD
+    // card: open the fonts and the audio device meanwhile
+    const auto reg   = opts.font.empty() ? default_font : opts.font.c_str();
+    const auto bold  = opts.font.empty() ? default_bold : opts.font.c_str();
+    auto       early = std::async(std::launch::async, [&] {
+        sound.init(!opts.headless);
+        return text.open(reg, bold);
+    });
     if(!create_display()) {
         return false;
     }
     renderer = std::make_unique<Renderer>();
     ensure(renderer->init(canvas_w, canvas_h));
-    const auto reg  = opts.font.empty() ? default_font : opts.font.c_str();
-    const auto bold = opts.font.empty() ? default_bold : opts.font.c_str();
-    ensure(text.init(*renderer, reg, bold), "font init failed (regular={}, bold={})", reg, bold);
+    ensure(early.get() && text.init_gl(*renderer), "font init failed (regular={}, bold={})", reg, bold);
 
-    sound.init(!opts.headless);
     sound.music = [this](float* const out, const int frames, const uint64_t at) { stream.fill(out, frames, at); };
     sound.start();
     if(!opts.headless) {
@@ -166,7 +172,6 @@ auto App::init(const Options& o) -> bool {
         vehicle_live.open(opts.vehicle_socket);
     }
     if(!opts.music_dir.empty()) {
-        library_scan    = std::async(std::launch::async, scan_library, opts.music_dir, opts.data_dir + "/music-cache.json");
         music.empty_msg = "曲を読み込んでいます…";
     } else {
         music.empty_msg  = "音楽のフォルダがありません";
@@ -189,6 +194,9 @@ auto App::init(const Options& o) -> bool {
         }
     }
 
+    if(opts.headless) {
+        start_background(); // reproducible runs: everything from the first frame
+    }
     if(opts.headless && library_scan.valid()) {
         update_music(0); // reproducible runs: playing from the first frame
     }
@@ -515,8 +523,29 @@ auto App::record_frame() -> void {
     last_recorded = frame_no;
 }
 
+// Reads that the first screen does not need: the font files into the page
+// cache, the router module, the music library. On a cold boot the SD card is the
+// bottleneck, and these delayed the page faults and glyph reads of the first
+// screen's opening animation by seconds, so they start once it has settled.
+// ponytail: a fixed 2.5 s (the HUD opening is 1.7 s); wait for the screen's
+// animations instead if a first screen ever animates longer.
+auto App::start_background() -> void {
+    background_started = true;
+    text.prefetch();
+    nav.preload_router();
+    if(!opts.music_dir.empty()) {
+        library_scan = std::async(std::launch::async, [dir = opts.music_dir, cache = opts.data_dir + "/music-cache.json"] {
+            idle_io();
+            return scan_library(dir, cache);
+        });
+    }
+}
+
 // one frame: script keys, the screen's update and drawing, then recording
 auto App::frame(const double real_dt) -> void {
+    if(!background_started && (up_time += real_dt) > 2.5) {
+        start_background();
+    }
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     nav.update(real_dt);
     update_music(real_dt);
@@ -685,6 +714,9 @@ auto App::main_loop() -> coop::Async<void> {
                 co_await coop::sleep(std::chrono::milliseconds(16));
             } else {
                 co_await display->presented;
+                if(frame_no == 1) {
+                    LOG_INFO(logger, "first frame on screen"); // the log clock starts with the process
+                }
             }
         }
     }

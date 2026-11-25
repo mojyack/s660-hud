@@ -1,8 +1,48 @@
 #include "router.hpp"
 
 #include <cmath>
+#include <format>
+#include <thread>
 
+#include <dlfcn.h>
+
+#include "../core/log.hpp"
+#include "../core/time.hpp"
 #include "geo.hpp"
+
+namespace {
+// found through the executable's $ORIGIN runpath
+constexpr auto valhalla_module = "libsidecar-valhalla.so";
+} // namespace
+
+auto ModuleRouter::preload() -> void {
+    std::thread([] {
+        const auto t0 = ticks_ns();
+        if(dlopen(valhalla_module, RTLD_NOW | RTLD_LOCAL) != nullptr) { // never closed: load() opens it again for free
+            LOG_INFO(logger, "router: {} loaded in {} ms", valhalla_module, (ticks_ns() - t0) / 1'000'000);
+        }
+    }).detach();
+}
+
+auto ModuleRouter::solve(const RouteRequest& req) -> Route {
+    std::call_once(loaded, [this] {
+        const auto handle = dlopen(valhalla_module, RTLD_NOW | RTLD_LOCAL);
+        const auto make   = handle != nullptr ? reinterpret_cast<Router* (*)(const char*)>(dlsym(handle, "sidecar_valhalla_router")) : nullptr;
+        if(make == nullptr) {
+            error = std::format("router: cannot load {}: {}", valhalla_module, dlerror());
+            LOG_ERROR(logger, "{}", error);
+            return;
+        }
+        real.reset(make(config.c_str()));
+    });
+    if(real == nullptr) {
+        auto route  = Route{};
+        route.id    = req.id;
+        route.error = error;
+        return route;
+    }
+    return real->solve(req);
+}
 
 auto StubRouter::solve(const RouteRequest& req) -> Route {
     auto route    = Route{};
