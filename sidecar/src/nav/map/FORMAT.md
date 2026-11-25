@@ -12,8 +12,8 @@ The C++ definition is `src/map/format.hpp`; this document explains it.
   `src/map/projection.hpp`), simplified per level (Douglas-Peucker), clipped to
   tiles, areas are triangulated (earcut) and clipped to the tile. A renderer
   visits only the tiles in view and transforms points with one affine per tile.
-- One file per region (`data/map/shikoku.nmap`). Any extract works (all of Japan
-  too); there is no region-specific constant in the format.
+- One file per region (`data/map/japan.nmap`). Any extract works (a single
+  region too); there is no region-specific constant in the format.
 
 ## Layout
 ```

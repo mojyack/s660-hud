@@ -53,8 +53,8 @@ sidecar/
                        valhalla.json.in、default-speeds-japan.json、test/
   scripts/             データ生成（README.md に手順）: build-osmium.sh, extract-region.sh,
                        build-maptiles.sh, find-pois.sh, regions/
-  data/                生成物（git に入れない）: src/japan-latest.osm.pbf, shikoku.osm.pbf,
-                       valhalla/, map/shikoku.nmap, water/
+  data/                生成物（git に入れない）: src/japan-latest.osm.pbf, japan.osm.pbf,
+                       valhalla/, map/japan.nmap, water/
   third_party/         osmium-tool、valhalla のソースとビルド、prefix/（git に入れない）
 ```
 
@@ -129,7 +129,6 @@ git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs c
 ### 日本全域（2026-11-24、x86_64 / 32 GB）
 - 入力: Geofabrik の `japan-latest.osm.pbf`（切り出しなし）。手順と数字は `scripts/README.md` の「日本全域」。
 - Valhalla タイル: 13 分 32 秒、最大 20.6 GB、`tiles.tar` 3.4 GiB。地図タイル: 3 分 7 秒、最大 6.5 GB、`japan.nmap` 1.85 GiB。
-- 四国の経路探索タイルは `data/valhalla-shikoku/` に残してある。
 - **リポジトリのディスク（USB の SD アダプタ）はランダムリードが不安定**で、ここで生成すると PBF の読み込みが壊れる。生成は SSD 上の作業ディレクトリで行い、結果だけを `cp` で戻す。
 
 ## 実行

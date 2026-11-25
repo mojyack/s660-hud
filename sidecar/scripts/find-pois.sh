@@ -8,7 +8,7 @@
 #
 # Usage:
 #   find-pois.sh [region.pbf]
-# Default input: sidecar/data/shikoku.osm.pbf
+# Default input: sidecar/data/japan.osm.pbf
 #
 # Output:
 #   sidecar/data/pois.geojson   (all candidate points)
@@ -17,7 +17,7 @@ set -eu
 
 NAV_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OSMIUM="$NAV_ROOT/third_party/osmium-tool/build/osmium"
-INPUT=${1:-"$NAV_ROOT/data/shikoku.osm.pbf"}
+INPUT=${1:-"$NAV_ROOT/data/japan.osm.pbf"}
 WORK="$NAV_ROOT/data"
 POIS_PBF="$WORK/pois.osm.pbf"
 POIS_GEOJSON="$WORK/pois.geojson"

@@ -62,7 +62,7 @@ sh sidecar/scripts/extract-region.sh \
 ### デモ用の地点を探す
 
 ```sh
-sh sidecar/scripts/find-pois.sh            # 既定の入力: sidecar/data/shikoku.osm.pbf
+sh sidecar/scripts/find-pois.sh            # 既定の入力: sidecar/data/japan.osm.pbf
 ```
 
 駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `sidecar/data/pois.geojson` に書き出し、
@@ -86,7 +86,7 @@ CONCURRENCY=2 sh sidecar/valhalla/build-tiles.sh sidecar/data/shikoku.osm.pbf si
 ## [4] 地図描画タイル（自前の変換ツール `tools/maptile`）
 
 ```sh
-sh sidecar/scripts/build-maptiles.sh                                  # data/shikoku.osm.pbf -> data/map/shikoku.nmap
+sh sidecar/scripts/build-maptiles.sh                                  # data/japan.osm.pbf -> data/map/japan.nmap
 sh sidecar/scripts/build-maptiles.sh sidecar/data/foo.osm.pbf foo         # 別の範囲 -> data/map/foo.nmap
 FORCE=1 sh sidecar/scripts/build-maptiles.sh                          # 強制的に作り直す
 ```
@@ -99,7 +99,7 @@ FORCE=1 sh sidecar/scripts/build-maptiles.sh                          # 強制�
 - 四国: **約 20 秒、最大 RSS 414 MiB、`shikoku.nmap` 73 MiB**（ラベル 9,059 個。ログは `var/logs/maptile-<name>.log`）。
 - 形式は `src/nav/map/FORMAT.md`。ズーム 6 レベル（0–4 / 4–6.5 / 6.5–10 / 10–30 / 30–120 / 120– m/px）、座標は Web メルカトルで事前に投影・簡略化・量子化。
 - 日本全域: 変換ツールは全地物をメモリに持つので数 GB になる見込み。ノード位置は `INDEX=sparse_file_array,data/map/nodes.idx` でディスクに逃がせる。8 GB に収まるかは未確認。
-- 確認: `tools/mapview/build/mapview --map data/map/shikoku.nmap --center 33.836,132.763 --mpp 3 --out out.png`
+- 確認: `tools/mapview/build/mapview --map data/map/japan.nmap --center 33.836,132.763 --mpp 3 --out out.png`
 
 ## [5] 取締り地点（オービスガイド）
 

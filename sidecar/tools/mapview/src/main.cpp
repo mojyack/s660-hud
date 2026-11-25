@@ -11,7 +11,7 @@
 // renderer (offscreen EGL; LIBGL_ALWAYS_SOFTWARE=1 for llvmpipe), optionally
 // timing N frames.
 //
-//   mapview --map data/map/shikoku.nmap --center 33.836,132.763 --mpp 3
+//   mapview --map data/map/japan.nmap --center 33.836,132.763 --mpp 3
 //           [--heading DEG] (heading-up; default north-up) [--anchor X,Y]
 //           [--bench N] [--no-labels] --out out.png
 

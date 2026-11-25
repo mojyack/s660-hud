@@ -2,7 +2,7 @@
 # Build the map tile file (data/map/<name>.nmap) from an OSM extract.
 #
 #   sh scripts/build-maptiles.sh [input.osm.pbf] [name]
-#     defaults: data/shikoku.osm.pbf, name = input basename without .osm.pbf
+#     defaults: data/japan.osm.pbf, name = input basename without .osm.pbf
 #
 # Steps:
 #   1. build tools/maptile (meson, tools/maptile/build)
@@ -18,7 +18,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-input=${1:-data/shikoku.osm.pbf}
+input=${1:-data/japan.osm.pbf}
 name=${2:-$(basename "$input" | sed 's/\.osm\.pbf$//; s/\.pbf$//')}
 out=data/map/$name.nmap
 water_dir=data/water
