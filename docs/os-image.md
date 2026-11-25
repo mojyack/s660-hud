@@ -16,6 +16,7 @@
 - **モードの切り替え**: Pi のファームウェアの `[gpio26=1]` 条件（`os/boot/config.txt`）。ファームウェアが選ぶので、init にバグがあっても通常モードには入れる
   - GPIO26（ピン 37）を開放 → **車載モード**: `cmdline.txt`（`init=/usr/lib/s660/barebone-init ro quiet`、initramfs なし）、dwc2 は peripheral（HU）
   - GPIO26 を 3V3（ピン 17）につないで電源を入れる → **通常モード**: `cmdline-normal.txt`（systemd、rw、initramfs あり）、dwc2 は host。メンテナンス・`pacman -Syu`・地図の更新用。root はパスワードなし（ネットワークのサービスは有効にしていない）
+  - GPIO26 を読むのは Zero 2W（`[pi02]`）だけ。Pi 5（`[pi5]`、開発用）はジャンパなしで常に通常モード（Pi 5 はジャンパをつけるとブートローダが赤 LED で止まる）。Pi 5 で車載モードを試すときは tryboot（下の「デバッグ」）
 - **車載モードの init**: barebone-init が `/etc/init/1` → `2` → `3` を順に実行する（前の stage が終わったら次）
   1. `/etc/init/1`: `/etc/s660/fstab`（proc・sys・run・tmp・devpts と `PARTUUID=5660c0de-03` の `/data`）を `mount -a`。
      最初のフレームに要るモジュールを `modprobe -d /usr/lib/s660/modroot` で入れる（Pi は `i2c_bcm2835` と `vc4`。

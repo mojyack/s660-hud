@@ -2,6 +2,9 @@
 # mode: GPIO26 (pin 37) open = car mode (custom init, ro root).
 #       GPIO26 tied to 3V3 (pin 37 - pin 17) at power-on = normal mode (systemd, rw, initramfs).
 #       GPIO26 has a pull-down at reset, so an open pin reads 0.
+#       only the Zero 2W reads GPIO26; the Pi 5 (dev board) always boots normal mode, no jumper
+#       (its bootloader hangs at the red LED with the jumper on). car mode on the Pi 5: tryboot.txt.
+#       filters of different types AND; each gpio section restarts from [all] so [pi02] surely applies.
 arm_64bit=1
 kernel=kernel8.img
 disable_splash=1
@@ -17,12 +20,21 @@ enable_uart=1
 #start_file=start_cd.elf
 #fixup_file=fixup_cd.dat
 
+[pi5]
+cmdline=cmdline-normal.txt
+initramfs initramfs-linux.img followkernel
+dtoverlay=dwc2,dr_mode=host
+
+[all]
+[pi02]
 [gpio26=1]
 cmdline=cmdline-normal.txt
 initramfs initramfs-linux.img followkernel
 # USB port as host for maintenance
 dtoverlay=dwc2,dr_mode=host
 
+[all]
+[pi02]
 [gpio26=0]
 # the HU (AOA gadget)
 dtoverlay=dwc2,dr_mode=peripheral
