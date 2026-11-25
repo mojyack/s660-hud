@@ -1,0 +1,30 @@
+# s660 SD image (os/, docs/os-image.md). firmware options: https://www.raspberrypi.com/documentation/computers/config_txt.html
+# mode: GPIO26 (pin 37) open = car mode (custom init, ro root).
+#       GPIO26 tied to 3V3 (pin 37 - pin 17) at power-on = normal mode (systemd, rw, initramfs).
+#       GPIO26 has a pull-down at reset, so an open pin reads 0.
+arm_64bit=1
+kernel=kernel8.img
+disable_splash=1
+boot_delay=0
+camera_auto_detect=0
+display_auto_detect=0
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+disable_fw_kms_setup=1
+disable_overscan=1
+enable_uart=1
+# speed knob, measure on the Pi: cut-down GPU firmware (smaller, loads faster; no camera/codecs)
+#start_file=start_cd.elf
+#fixup_file=fixup_cd.dat
+
+[gpio26=1]
+cmdline=cmdline-normal.txt
+initramfs initramfs-linux.img followkernel
+# USB port as host for maintenance
+dtoverlay=dwc2,dr_mode=host
+
+[gpio26=0]
+# the HU (AOA gadget)
+dtoverlay=dwc2,dr_mode=peripheral
+
+[all]

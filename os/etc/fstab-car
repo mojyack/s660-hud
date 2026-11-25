@@ -1,0 +1,8 @@
+# car mode (/etc/s660/fstab, mounted by /etc/init/1). the root stays ro: power is cut at ACC OFF.
+# PARTUUID is found by libblkid without udev
+proc                  /proc     proc    nosuid,nodev,noexec                 0 0
+sysfs                 /sys      sysfs   nosuid,nodev,noexec                 0 0
+tmpfs                 /run      tmpfs   nosuid,nodev,mode=0755              0 0
+tmpfs                 /tmp      tmpfs   nosuid,nodev,mode=1777              0 0
+devpts                /dev/pts  devpts  nosuid,noexec,gid=5,mode=620,ptmxmode=666,X-mount.mkdir  0 0
+PARTUUID=5660c0de-03  /data     ext4    noatime                             0 0

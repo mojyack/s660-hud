@@ -1,0 +1,1 @@
+root=PARTUUID=5660c0de-02 rootfstype=ext4 ro rootwait init=/usr/lib/s660/barebone-init quiet loglevel=3 printk.devkmsg=on drm_kms_helper.fbdev_emulation=0 console=serial0,115200 s660.shell

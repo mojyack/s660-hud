@@ -1,0 +1,9 @@
+#!/bin/sh
+# car mode, stage 1 of barebone-init (os/submodules/daemonfs, docs/os-image.md): file systems and the modules
+# for the first frame. modroot has them uncompressed (the kernel cannot decompress modules)
+mount -a -T /etc/s660/fstab
+# debugging: a root shell on the console (the UART) when the cmdline has s660.shell
+grep -qw s660.shell /proc/cmdline && setsid -c sh -i </dev/console >/dev/console 2>&1 &
+# i2c_bcm2835: the HDMI DDC (EDID); without it vc4 never binds HDMI. virtio_gpu: QEMU
+modprobe -qa -d /usr/lib/s660/modroot i2c_bcm2835 vc4 virtio_gpu
+echo "s660: stage 1 done" >/dev/kmsg

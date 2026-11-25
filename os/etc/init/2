@@ -1,0 +1,12 @@
+#!/bin/sh
+# car mode, stage 2: the app (restarted when it exits), then everything else in the background.
+# shutdown: `kill -USR2 1` for reboot (else poweroff), then kill this script ($(cat /run/s660-stage2.pid))
+echo $$ >/run/s660-stage2.pid
+exec >/dev/kmsg 2>&1
+while :; do
+    /etc/s660/app
+    echo "s660: app exited ($?), restarting"
+    sleep 1
+done &
+/etc/s660/late
+wait

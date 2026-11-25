@@ -1,0 +1,9 @@
+#!/bin/sh
+# car mode, started by /etc/init/2 after the app: everything the first frame does not need
+exec >/dev/kmsg 2>&1
+modprobe -a libcomposite usb_f_fs brcmfmac
+mount -t configfs configfs /sys/kernel/config
+if [ -x /opt/s660/ftavnd ]; then
+    FTAVN_LOGLEVEL=info /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 &
+fi
+echo "s660-late: done"

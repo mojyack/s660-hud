@@ -1,0 +1,94 @@
+# SD イメージ（高速起動）
+
+作成 2026-11-25。Pi Zero 2W 用の Arch Linux ARM イメージ。カーネルの起動から UI の 1 フレーム目までを 5 秒以内にする（`nav-roadmap.md` Phase 0-1 / Phase 8）。
+ファイルは `os/`。現状は QEMU での試作で、実機では未確認。
+
+## 構成
+- **rootfs**: Arch Linux ARM の公式パッケージだけ（`pacstrap`、`linux-rpi`、mesa など）。init は daemonfs の barebone-init（`os/submodules/daemonfs`、submod で取得、静的リンク）と、その stage のシェルスクリプト（`os/etc/init/`）
+- **パーティション**（MBR、ディスク ID `5660c0de`）:
+
+  | # | 用途 | FS | 車載モード | 通常モード |
+  |---|---|---|---|---|
+  | 1 | `/boot`（ファームウェア・カーネル・`config.txt`） | vfat | マウントしない | rw |
+  | 2 | `/` | ext4 | **ro**（ACC OFF で電源が切れても壊れない） | rw |
+  | 3 | `/data`（設定・登録地点・ログ・地図。アプリの `--data` は `/data/sidecar`） | ext4 | rw | rw |
+
+- **モードの切り替え**: Pi のファームウェアの `[gpio26=1]` 条件（`os/boot/config.txt`）。ファームウェアが選ぶので、init にバグがあっても通常モードには入れる
+  - GPIO26（ピン 37）を開放 → **車載モード**: `cmdline.txt`（`init=/usr/lib/s660/barebone-init ro quiet`、initramfs なし）、dwc2 は peripheral（HU）
+  - GPIO26 を 3V3（ピン 17）につないで電源を入れる → **通常モード**: `cmdline-normal.txt`（systemd、rw、initramfs あり）、dwc2 は host。メンテナンス・`pacman -Syu`・地図の更新用。root はパスワードなし（ネットワークのサービスは有効にしていない）
+- **車載モードの init**: barebone-init が `/etc/init/1` → `2` → `3` を順に実行する（前の stage が終わったら次）
+  1. `/etc/init/1`: `/etc/s660/fstab`（proc・sys・run・tmp・devpts と `PARTUUID=5660c0de-03` の `/data`）を `mount -a`。
+     最初のフレームに要るモジュールを `modprobe -d /usr/lib/s660/modroot` で入れる（Pi は `i2c_bcm2835` と `vc4`。
+     i2c は HDMI の DDC で、これがないと vc4 は HDMI をつながず、画面も音も出ない。udev がないので自動では入らない）。modroot はビルド時に展開したモジュールだけの木
+     （カーネルに `MODULE_DECOMPRESS` がない）。Pi は vc4 と依存の 17 個、QEMU は virtio-gpu
+  2. `/etc/init/2`: `/etc/s660/app`（環境変数と引数を書いたシェルスクリプト。ボードごとの環境変数は `/data/sidecar/env` に書く。
+     例: 開発用の PC モニタでは `NAV_DRM_MODE=1280x720`（720×480 だとちらつく）。HU で使うときは消す）を、終了したら 1 秒後に起動し直すループで動かし、
+     `/etc/s660/late`（Wi-Fi・ガジェットのモジュール、configfs、ftavnd）を実行する。出力は `/dev/kmsg`（`dmesg` でカーネルと同じ時刻軸）
+  3. `/etc/init/3`: 終了処理（`/data` のアンマウント）。barebone-init はそのあと電源オフ（`kill -USR2 1` していれば再起動）。
+     stage 2 を終わらせるには `kill $(cat /run/s660-stage2.pid)`
+- udev・systemd・initramfs は、1 フレーム目までの経路に入らない。シェルは入る（stage 1・2、`mount`・`modprobe` 各 1 回）
+- udev・systemd・initramfs・シェルは、1 フレーム目までの経路に入らない
+- **車載モードでは SD にログを書かない**（寿命のため）: init・アプリ・late・ftavnd の出力はすべて `/dev/kmsg`（RAM のリングバッファ、`dmesg` で見る。電源断で消える）。`/run` `/tmp` は tmpfs、root は ro。
+  `/data` に書くのはアプリの状態だけ: `settings.json`（変わったとき。音楽の再生位置で、再生中は 10 秒ごと）、`places.json`（登録地点の編集時）、`music-cache.json`（ライブラリが変わったとき）
+
+## 使い方
+```sh
+# 0. barebone-init のソース: (cd os && submod clone)
+# 1. アプリをクロスビルド（sidecar/README.md）。ftavn/build-cross/ftavnd があれば一緒に入る
+# 2. イメージ（作業ディレクトリは既定 ~/build/s660-work/os。SD 上のリポジトリには置かない）
+sh os/build-image.sh                    # → ~/build/s660-work/os/s660.img（5 GB: boot 256M / root 4G / data 512M）
+DATA=DIR sh os/build-image.sh          # DIR を /data/sidecar に入れる（地図など。既定は空 = スタブで動く）
+# 3. SD に書く: doas dd if=~/build/s660-work/os/s660.img of=/dev/sdX bs=4M conv=fsync
+#    data パーティションは SD に合わせて広げる（sfdisk で p3 を最後まで → resize2fs）
+```
+- 初回は `pacstrap` で rootfs を作る（約 1.9 GB）。2 回目からは `~/build/s660-work/os/root` を使い回し、init・設定・アプリ・イメージだけ作り直す
+- 鍵は開発用 Pi の `/tmp/mnt/sd/usr/share/pacman/keyrings`、barebone-init のビルドの sysroot も `/tmp/mnt/sd`（`SYSROOT=` で変えられる）
+- `linux-rpi` 6.18.65 には vc4 の不具合がある（BO の確保がすべて ENOMEM）。開発用 Pi にある修正版 `drm_dma_helper.ko`（`updates/`）を同じカーネル版のときだけコピーする。次のカーネルでは不要
+
+## 開発用 Pi のクローン（2026-11-25 に作った SD）
+新しい SD（115 GB）に、開発用 Zero 2W の rootfs のクローンと車載モードを入れた。通常モードは今の開発環境そのもの。
+1. Pi に USB でつないだ SD を `sfdisk`（ディスク ID `5660c0de`、boot 256M / root 80G / data 35G）→ mkfs（data は lazy init なし）
+2. Pi で `rsync -aHAXx --numeric-ids / /mnt/s660/root/`、続けて `/boot/`（約 45 分、USB の SD への書き込みで 10 MB/s）
+3. ホストから NFS（crossmnt）越しに `sh os/install-car.sh /tmp/mnt/sd/mnt/s660/root`
+4. アプリはリポジトリへのリンク: `/opt/s660/{sidecar,ui,ftavnd}` → `sidecar/build-cross/sidecar`・`ui`・`ftavn/build-cross/ftavnd`。
+   `/data/sidecar` の `map` `valhalla` は root の `sidecar/data/` へのリンク、`places.json` `settings.json` `music-cache.json` はコピー
+5. アンマウントの前に、ホストの NFS が submount を握るので Pi の `nfs-server` を再起動した
+
+アプリを更新するときは通常モードでビルドの成果物を置き換えるだけ（車載モードの root は ro）。
+
+## QEMU での確認
+Pi のカーネルは QEMU の virt では動かず、QEMU の raspi3b には vc4 がない。そこで 2 通り:
+
+| 確認すること | 方法 | 結果 |
+|---|---|---|
+| init・ro root・`/data`・アプリの画面 | `sh os/qemu.sh car`（virt + virtio-gpu、カーネルは `linux-aarch64` 7.3.6。イメージは `QEMU_KERNEL=~/build/s660-work/os/qemu-kernel` 付きで作る） | HUD が表示された（llvmpipe） |
+| 通常モード | `sh os/qemu.sh normal` | systemd でログインまで。`/boot` `/data` は fstab でマウント |
+| Pi のカーネルで initramfs なしに起動できるか | raspi3b + `kernel8.img` + `bcm2710-rpi-3-b.dtb`（イメージを 8 GB の qcow2 で包む: SD は 2 の累乗の大きさが要る） | mmcblk0p2 を ro でマウント → init → vc4 などの 17 個をロード → アプリを起動。vc4 のハードがないので表示は出ず、アプリが落ちて起動し直す（自作 init の版で確認） |
+
+- `QEMU_APPEND=loglevel=7` で起動ログがシリアル（stdio）に出る。画面は QMP の screendump（`os/qemu.sh` の先頭のコメント）
+- QEMU（TCG）の時間は実機の参考にならない。virt での記録: カーネル 2.85 s → init 開始 2.90 s → モジュール完了 3.00 s → アプリの最初のフレームを表示 5.65 s（llvmpipe の EGL 初期化 1.4 s を含む）
+- init の比較（virt、2 回目以降の起動、init 開始から最初のフレームに要るモジュールまで）: 自作 C の init 0.10〜0.15 s、barebone-init + シェル 0.49 s。
+  差は sh・mount・modprobe の起動で、TCG はユーザ空間が特に遅いので実機の差はこれより小さいはず。実機で測って、大きければ stage 1 を詰める
+- 作ったばかりの data パーティションの最初のマウントが QEMU で 22 s かかった（2 回目からは 40 ms）。mkfs の lazy init をやめて 1.3 s。書き込み後の最初の 1 回だけ
+
+## 実機（新 SD、2026-11-25）
+- 最初は画面が出なかった: `i2c_bcm2835` を入れていなかったので vc4 が HDMI をつながなかった（`/sys/kernel/debug/devices_deferred` に `soc:gpu`）。上記のとおり修正
+- 起動時間（車載の cmdline、PC モニタ 1080p、カーネルの起動から。ファームウェアの時間は含まない）:
+
+  | 区間 | 時刻 | 所要 |
+  |---|---|---|
+  | カーネル → init | 2.42 s | 2.42 s（SD の認識が 2.39 s） |
+  | stage 1（`/data` のマウント 3.07 s、vc4 3.57 s） | 3.59 s | 1.17 s |
+  | stage 2 → アプリの main | 4.23 s | 0.63 s（コールドでの読み込み。late の brcmfmac と重なる） |
+  | アプリ → 最初のフレーム | 5.31 s | 1.09 s |
+
+- **デバッグ**: 通常モードから `doas reboot '0 tryboot'` で、1 回だけ `tryboot.txt` → `cmdline-debug.txt`（車載 + `s660.shell`）で起動する。
+  UART（ホストの `/dev/ttyUSB0`、115200）に root のシェルが出る。アプリのログは `dmesg`。次の起動は `config.txt` に戻る
+
+## 未確認（実機で）
+- 電源投入からカーネルまでの時間（ファームウェア）。HU での確認
+- 短縮の候補: stage 1 の `/data` のマウントまで 0.65 s（sh・mount の起動、blkid）、late をアプリの最初のフレームの後にする、カーネルの SD 認識まで 2.4 s
+- `[gpio26=1]` がプルダウンの初期状態で正しく読めるか
+- `start_cd.elf`（`config.txt` でコメントアウトしてある）の効果と、vc4 KMS・HDMI 音声が動くか
+- `/etc/s660/late` がアプリの初期化と CPU・SD を取り合う。アプリが 1 フレーム目を出したことを知らせる手段（例: `/run` にファイル）を作り、late はそれを待つ
+- `drm_kms_helper.fbdev_emulation=0` で vc4 の初期化が速くなるか（fbcon も出なくなる）

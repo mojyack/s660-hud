@@ -1,0 +1,5 @@
+#!/bin/sh
+# car mode, stage 3: shutdown. barebone-init then kills the rest, syncs and powers off / reboots
+kill -TERM -1
+sleep 1
+umount /data

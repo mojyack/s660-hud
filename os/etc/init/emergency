@@ -1,0 +1,3 @@
+#!/bin/sh
+# barebone-init failed
+exec /bin/sh

@@ -17,6 +17,7 @@
 # ftavn
 /ftavn/build*/
 /ftavn/submodules/
+/os/submodules/
 /ftavn/.cache/
 
 # proto

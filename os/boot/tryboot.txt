@@ -1,0 +1,15 @@
+# one-shot car-mode boot with a root shell on the UART, whatever GPIO26 says: `doas reboot '0 tryboot'`
+# from the normal mode. the next boot uses config.txt again. keep the options in sync with config.txt
+arm_64bit=1
+kernel=kernel8.img
+disable_splash=1
+boot_delay=0
+camera_auto_detect=0
+display_auto_detect=0
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+disable_fw_kms_setup=1
+disable_overscan=1
+enable_uart=1
+cmdline=cmdline-debug.txt
+dtoverlay=dwc2,dr_mode=peripheral
