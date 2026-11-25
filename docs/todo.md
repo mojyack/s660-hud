@@ -27,7 +27,7 @@
 - 実車: 止め方。HU が点いたまま SIGTERM → 約 3 s 後に起動し直したら、HU は AOA からやり直して RCN も戻った（1 回）。
   HU の固まり（HU の送信中に USB が消えたとき）は hello の連打で戻せるようになった（spec §1.2、2026-11-25）。止めたまま長く置いた場合を確かめる
 - Pi 5 の通常モードでは dwc2 が host（`config.txt` の `[gpio26=1]`）で UDC が無い。HU と試すときは実行中に peripheral に切り替えた
-  （`/axi/usb@480000` の `dr_mode = "peripheral"` の overlay を configfs の device-tree/overlays に入れ、dwc2 を unbind → bind）。
+  （configfs の device-tree overlay。手順は `ftavn-daemon.md` §9「Pi 5 の通常モードで UDC を出す」）。
   スクリプトにするか、通常モードも peripheral（または otg）にするか決める
 - 実車: phone モード（PDI/PSN/CDR、IMR が来ないときの PSN(2)、画像）
 - systemd のユニット（`ftavn/ftavnd.service`）を入れるか決める。ログの置き場所（今は /var/lib/ftavn/drives）
