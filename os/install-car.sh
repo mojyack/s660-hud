@@ -37,7 +37,7 @@ M=/usr/lib/s660/modroot
 doas rm -rf "$R$M"
 for v in $(ls "$R/usr/lib/modules"); do
     case $v in
-    *-rpi) mods="i2c_bcm2835 vc4" ;; # i2c: the HDMI DDC, vc4 waits for it
+    *-rpi) mods="i2c_bcm2835 i2c_brcmstb vc4 v3d" ;; # i2c: the HDMI DDC (bcm2835: Zero 2W, brcmstb: Pi 5), vc4 waits for it. v3d: the Pi 5 GPU
     *-ARCH) mods=virtio_gpu ;; # QEMU virt
     *) continue ;;
     esac
@@ -45,7 +45,7 @@ for v in $(ls "$R/usr/lib/modules"); do
     dst=$R$M/lib/modules/$v
     doas mkdir -p "$dst"
     # shellcheck disable=SC2086
-    modprobe -d "$R" -S "$v" --show-depends $mods | awk '$1 == "insmod" && !seen[$2]++ { print $2 }' | while read -r ko; do
+    modprobe -d "$R" -S "$v" --show-depends -a $mods | awk '$1 == "insmod" && !seen[$2]++ { print $2 }' | while read -r ko; do
         name=$(basename "$ko" | sed 's/\.xz$//')
         case $ko in
         *.xz) xz -dc "$ko" | doas tee "$dst/$name" >/dev/null ;;

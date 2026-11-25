@@ -19,9 +19,11 @@
   - GPIO26 を読むのは Zero 2W（`[pi02]`）だけ。Pi 5（`[pi5]`、開発用）はジャンパなしで常に通常モード（Pi 5 はジャンパをつけるとブートローダが赤 LED で止まる）。Pi 5 で車載モードを試すときは tryboot（下の「デバッグ」）
 - **車載モードの init**: barebone-init が `/etc/init/1` → `2` → `3` を順に実行する（前の stage が終わったら次）
   1. `/etc/init/1`: `/etc/s660/fstab`（proc・sys・run・tmp・devpts と `PARTUUID=5660c0de-03` の `/data`）を `mount -a`。
-     最初のフレームに要るモジュールを `modprobe -d /usr/lib/s660/modroot` で入れる（Pi は `i2c_bcm2835` と `vc4`。
+     最初のフレームに要るモジュールを `modprobe -d /usr/lib/s660/modroot` で入れる（Zero 2W は `i2c_bcm2835` と `vc4`、
+     Pi 5 は `i2c_brcmstb`・`v3d`・`vc4`（Pi 5 の vc4 は表示だけで、GL は v3d。`/proc/device-tree/compatible` の `bcm2712` で見分ける）。
      i2c は HDMI の DDC で、これがないと vc4 は HDMI をつながず、画面も音も出ない。udev がないので自動では入らない）。modroot はビルド時に展開したモジュールだけの木
-     （カーネルに `MODULE_DECOMPRESS` がない）。Pi は vc4 と依存の 17 個、QEMU は virtio-gpu
+     （カーネルに `MODULE_DECOMPRESS` がない）。両方の分の 22 個、QEMU は virtio-gpu。
+     HDMI の音は `/etc/s660/app` が選ぶ（Zero 2W は `vc4hdmi`、Pi 5 は HDMI0 の `vc4hdmi0`）。Pi 5 の dwc2（USB-C）は overlay なしで OTG なので、HU のガジェットもそのまま
   2. `/etc/init/2`: `/etc/s660/app`（環境変数と引数を書いたシェルスクリプト。ボードごとの環境変数は `/data/sidecar/env` に書く。
      例: 開発用の PC モニタでは `NAV_DRM_MODE=1280x720`（720×480 だとちらつく）。HU で使うときは消す）を、終了したら 1 秒後に起動し直すループで動かし、
      `/etc/s660/late`（Wi-Fi・ガジェットのモジュール、configfs、ftavnd）を実行する。出力は `/dev/kmsg`（`dmesg` でカーネルと同じ時刻軸）

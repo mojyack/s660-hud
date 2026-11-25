@@ -1,6 +1,9 @@
 #!/bin/sh
 # the car-mode app (run by /etc/init/2, restarted when it exits)
-export NAV_ALSA_DEVICE='plug:"hdmi:CARD=vc4hdmi,DEV=0"'
+# HDMI audio: one port on the Zero 2W (vc4hdmi), two on the Pi 5 (vc4hdmi0 is HDMI0, next to USB-C)
+card=vc4hdmi
+grep -q bcm2712 /proc/device-tree/compatible 2>/dev/null && card=vc4hdmi0
+export NAV_ALSA_DEVICE="plug:\"hdmi:CARD=$card,DEV=0\""
 # per-board settings, editable in normal mode (the root is ro in car mode): e.g. NAV_DRM_MODE=1280x720
 # for a PC monitor (the HU's 720x480 flickers on the dev monitor). delete the file for the HU
 [ -f /data/sidecar/env ] && set -a && . /data/sidecar/env && set +a
