@@ -15,8 +15,15 @@
 - 目的地の確認の地図プレビュー: 今はダミーの絵。Pi が描いた画像にするか決める（`phone-ui.md`）
 
 ## FTAvn デーモン（`ftavn-daemon.md` §9）
-- 実車での確認: vehicle モード（HDMI）で RCN 10 Hz → HUD、HU の電源の入り切りへの追従、full-speed で 10 分以上
-- 実車: 止め方。SIGTERM で HU が固まるか、PSN(停止) を先に送れば固まらないか（それまでは IG OFF の後に止める）
+- 実車（2026-11-25、Pi 5、full-speed、ACC・エンジン停止）: AOA → hello → up（bind から 1.0 s）→ RCN 10 Hz、値も妥当（12.0 V、水温 62 °C、ブレーキ圧が動く）。
+  残り: RCN → HUD（HDMI）、エンジンをかけた状態、HU の電源の入り切りへの追従、10 分以上
+- 実車: 起動直後の最初の link で、HU が最初の CNR を読まず（書き込みが 3 s で時間切れ）→ 再列挙 → 2 回目の link は正常（2 回の起動のうち 1 回）。
+  そのリセットで購読が二度と出なくなる不具合（`apply_subs` の static な busy が残る）は直した。再列挙のあと RCN が戻ることを実車で確かめる
+- 実車: 止め方。HU が点いたまま SIGTERM → 約 3 s 後に起動し直したら、HU は AOA からやり直して RCN も戻った（1 回）。
+  止めたまま長く置いた場合・何度か繰り返した場合と、PSN(停止) が要るかを確かめる
+- Pi 5 の通常モードでは dwc2 が host（`config.txt` の `[gpio26=1]`）で UDC が無い。HU と試すときは実行中に peripheral に切り替えた
+  （`/axi/usb@480000` の `dr_mode = "peripheral"` の overlay を configfs の device-tree/overlays に入れ、dwc2 を unbind → bind）。
+  スクリプトにするか、通常モードも peripheral（または otg）にするか決める
 - 実車: phone モード（PDI/PSN/CDR、IMR が来ないときの PSN(2)、画像）
 - systemd のユニット（`ftavn/ftavnd.service`）を入れるか決める。ログの置き場所（今は /var/lib/ftavn/drives）
 - 未試験メッセージ（音声 SND/SCK/PLY/SER/BEP/SSR/SSN/SEN/ASR、リスト LMN/LTN/LEN/LNN、目的地 SLR、HW1、AKR）を実機で試し、spec §8 に書く
