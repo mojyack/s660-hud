@@ -24,7 +24,6 @@
   そのリセットで購読が二度と出なくなる不具合（`apply_subs` の static な busy が残る）は直した。再列挙のあと RCN が戻ることを実車で確かめる
 - 実車: 止め方。HU が点いたまま SIGTERM → 約 3 s 後に起動し直したら、HU は AOA からやり直して RCN も戻った（1 回）。
   止めたまま長く置いた場合・何度か繰り返した場合と、PSN(停止) が要るかを確かめる
-- この SD の `sidecar/build` は x86 のホスト（pattern A）のビルドのままで Pi 5 では動かない（今は `build-cross` を使った）。Pi 5 でビルドし直す
 - Pi 5 の通常モードでは dwc2 が host（`config.txt` の `[gpio26=1]`）で UDC が無い。HU と試すときは実行中に peripheral に切り替えた
   （`/axi/usb@480000` の `dr_mode = "peripheral"` の overlay を configfs の device-tree/overlays に入れ、dwc2 を unbind → bind）。
   スクリプトにするか、通常モードも peripheral（または otg）にするか決める
