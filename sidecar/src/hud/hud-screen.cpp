@@ -524,6 +524,12 @@ auto HudScreen::render() -> void {
     if(bg_k > 0) {
         r->vgrad(0, 0, canvas_w, canvas_h, with_a(sport_bg0, bg_k), with_a(sport_bg1, bg_k));
     }
+    // theme glow: the accent rises from the bottom, fading out at 40 % of the height
+    {
+        constexpr auto glow_h = canvas_h * .6f;
+        const auto     ac     = mix(colors::cyan, colors::red, bg_k);
+        r->vgrad(0, canvas_h - glow_h, canvas_w, glow_h, with_a(ac, 0), with_a(ac, .25f));
+    }
 
     // ---- rpm LED strip: the sweep lights it up and back; over 7700 rpm it pulses (shift light) ----
     {
