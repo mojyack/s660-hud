@@ -1,9 +1,27 @@
-ref/
-var/
-prompts/
-proto/kmsshow
-proto/hud/hud
-proto/dummy_hcd/*
-!proto/dummy_hcd/dummy_hcd.c
-!proto/dummy_hcd/Makefile
-__pycache__/
+# local data, not in git
+/ref/
+/var/
+
+# AI prompts
+/prompts/
+
+# app
+/app/build*/
+/app/data/
+/app/submodules/
+/app/third_party/
+/app/.cache/
+/app/tools/*/build/
+/app/valhalla/test/build/
+
+# ftavn
+/ftavn/build*/
+/ftavn/submodules/
+/ftavn/.cache/
+
+# proto
+/proto/kmsshow
+/proto/hud/hud
+/proto/dummy_hcd/*
+!/proto/dummy_hcd/dummy_hcd.c
+!/proto/dummy_hcd/Makefile

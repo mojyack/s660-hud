@@ -98,7 +98,7 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
         std::println(stderr, "usage: {} {}", argv[0], parser.get_help());
         std::println(stderr, "keys (also usable in --script):\n"
                              "  H heading/north-up   1/2/3 toll/winding/wide   F fast-forward   P pause\n"
-                             "  D deviate (reroute)  S screenshot              Q/Esc quit\n"
+                             "  D deviate (reroute)  Q/Esc quit\n"
                              "  M music screen on/off  N/B next/previous track  K play/pause\n"
                              "  G range  U shuffle  R repeat (the phone has the same controls)\n"
                              "  V invert the Select switch (HUD)  O replay the HUD opening\n"

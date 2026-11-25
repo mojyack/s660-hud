@@ -52,14 +52,13 @@ s660-hud/                 git root
     tools/                maptile (OSM -> .nmap), mapview, routecmp, verify
     valhalla/             valhalla fork: pinned commit, patches, build scripts
     scripts/              map data generation (see scripts/README.md)
-    tasks/, reports/      worker task specs and their reports
-    data/, third_party/, submodules/, build*/, logs/   generated, not in git
+    data/, third_party/, submodules/, build*/   generated, not in git
   ftavn/                  FTAvn session daemon (meson, C++23, docs/ftavn-daemon.md): ftavnd, ftavnctl,
                           tools/hu-sim; src/protocol and src/client are also compiled into the app
   proto/                  python/C prototypes (FTAvn session, HU simulator, kmsshow, hud.c).
                           reference until ported to app/, then delete
-  prompts/                master prompts given to workers
-  ref/, var/              vendor binaries, captures, drive logs, misc artifacts (not in git)
+  prompts/                master prompts given to workers (not in git)
+  ref/, var/              vendor binaries, captures, drive logs, mocks, build logs, misc artifacts (not in git)
 ```
 - put a module in core/ only when more than one screen uses it; otherwise keep it in its feature dir.
 - create a feature dir when its implementation starts, not before.

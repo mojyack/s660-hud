@@ -55,8 +55,6 @@ app/
   data/                生成物（git に入れない）: src/japan-latest.osm.pbf, shikoku.osm.pbf,
                        valhalla/, map/shikoku.nmap, water/
   third_party/         osmium-tool、valhalla のソースとビルド、prefix/（git に入れない）
-  reports/             各タスクの報告と検証の成果物（PNG、ログ）
-  tasks/               ワーカーへの指示書
 ```
 
 ## ビルド
@@ -183,7 +181,6 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `F` | 早送り ×1 → ×4 → ×16 |
 | `P` | 一時停止 / 再開 |
 | `D` | 経路外へ逸脱（次の右左折を曲がり損ねて直進する。リルートの確認用） |
-| `S` | スクリーンショット（カレントディレクトリに `screenshot-<日時>.png`。画面なしでは `shot-t<秒>.png`、`--record` 中はその中） |
 | `Q` / `Esc` | 終了 |
 | `V` | HUD: Select スイッチを反転する（車が無くてもスポーツ画面を確認できる） |
 | `O` | HUD: オープニングをもう一度流す |
@@ -236,7 +233,7 @@ NAV_FPS_CAP=30 ./build/s660-hud --display headless --script scripts/demo/city.tx
   `POST /debug/position {lat, lon}` はダミー GNSS の車をそこに置く（停止状態、案内中の経路は取り消す）。実 GNSS が入るまでの検証用。
 - ログ（INFO は stdout、WARN/ERROR は stderr。色を消すには `sed 's/\x1b\[[0-9;]*m//g'`）:
   `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`ENF <first|over> kind=… limit=… dist=…m speed=… mode=<route|free> t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
-- `python3 -I tools/verify/check-log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`reports/06-drive/guide-table.py LOG` は maneuver ごとの表を出す。
+- `python3 -I tools/verify/check-log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`python3 -I tools/verify/guide-table.py LOG` は maneuver ごとの表を出す。
 - PNG を 2×2 に並べる: `ffmpeg -i a.png -i b.png -i c.png -i d.png -filter_complex "[0][1][2][3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0" out.png`
 
 ## 既知の問題

@@ -1,9 +1,0 @@
-data/
-submodules/
-build*/
-logs/
-*.o
-third_party/
-
-screenshot-*.png
-reports/08-final/rec-*/

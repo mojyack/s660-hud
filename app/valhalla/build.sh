@@ -17,7 +17,7 @@ NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # app
 SRC_DIR="$NAV_DIR/third_party/valhalla"
 BUILD_DIR="$SRC_DIR/build"
 PREFIX_DIR="$NAV_DIR/third_party/prefix"
-LOG="$NAV_DIR/logs/valhalla-build.log"
+LOG="$NAV_DIR/../var/logs/valhalla-build.log"
 PATCH_DIR="$SCRIPT_DIR/patches"
 UPSTREAM_COMMIT=$(cat "$SCRIPT_DIR/upstream-commit")
 UPSTREAM_URL="https://github.com/valhalla/valhalla"
@@ -25,7 +25,7 @@ UPSTREAM_URL="https://github.com/valhalla/valhalla"
 JOBS="${JOBS:-2}"
 BUILD_TYPE="${BUILD_TYPE:-Release}"
 
-mkdir -p "$NAV_DIR/logs"
+mkdir -p "$NAV_DIR/../var/logs"
 
 echo "=== valhalla build.sh: commit $UPSTREAM_COMMIT, -j$JOBS, $BUILD_TYPE ==="
 
@@ -80,7 +80,7 @@ echo "BUILD START: $(date)" >> "$LOG"
 # single compiler process ("Maximum resident set size").
 TIME=""
 if [ -x /usr/bin/time ]; then
-    TIME="/usr/bin/time -v -o $NAV_DIR/logs/valhalla-build-time.log"
+    TIME="/usr/bin/time -v -o $NAV_DIR/../var/logs/valhalla-build-time.log"
 fi
 $TIME nice -n 10 cmake --build "$BUILD_DIR" -j"$JOBS" >> "$LOG" 2>&1
 echo "BUILD OK: $(date)" >> "$LOG"

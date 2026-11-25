@@ -77,11 +77,11 @@ if [ "${FORCE:-0}" != 1 ] && [ -f "$out" ] && [ "$out" -nt "$input" ] && [ "$out
 fi
 set -- --water "$water" --index "${INDEX:-flex_mem}"
 [ -n "$bbox" ] && set -- "$@" --bbox "$bbox"
-mkdir -p logs
-rc_file=logs/maptile-$name.rc
+mkdir -p ../var/logs
+rc_file=../var/logs/maptile-$name.rc
 { /usr/bin/time -v tools/maptile/build/maptile "$@" "$input" "$out" 2>&1; echo $? > "$rc_file"; } |
-    tee "logs/maptile-$name.log" | grep -E '^\[maptile\]|Maximum resident|Elapsed'
+    tee "../var/logs/maptile-$name.log" | grep -E '^\[maptile\]|Maximum resident|Elapsed'
 rc=$(cat "$rc_file")
 rm -f "$rc_file"
-[ "$rc" = 0 ] || { echo "maptile failed (rc=$rc), see logs/maptile-$name.log" >&2; exit 1; }
+[ "$rc" = 0 ] || { echo "maptile failed (rc=$rc), see ../var/logs/maptile-$name.log" >&2; exit 1; }
 ls -la "$out"

@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -330,9 +329,6 @@ auto App::handle_key(const std::string& key) -> void {
         LOG_INFO(logger, "key F: fast-forward x{}", clock.cycle_speed());
     } else if(key == "P") {
         LOG_INFO(logger, "key P: {}", clock.toggle_pause() ? "paused" : "resumed");
-    } else if(key == "S") {
-        pending_shot = true;
-        LOG_INFO(logger, "key S: screenshot queued");
     } else if(key == "Q" || key == "Esc") {
         running = false;
         LOG_INFO(logger, "key {}: quit", key);
@@ -511,26 +507,6 @@ auto App::restore_music(const nlohmann::json& j) -> void {
     }
 }
 
-auto App::screenshot(const std::string& dir) -> void {
-    const auto now = std::time(nullptr);
-    auto       tmv = std::tm{};
-    localtime_r(&now, &tmv);
-    auto name = std::array<char, 64>();
-    std::strftime(name.data(), name.size(), "screenshot-%Y%m%d-%H%M%S.png", &tmv);
-    if(opts.headless) {
-        // reproducible runs: name the shot by the simulation time instead
-        std::snprintf(name.data(), name.size(), "shot-t%05d.png", int(clock.sim_time));
-    }
-    // several shots within the same second get a -N suffix instead of overwriting
-    const auto base = (dir.empty() ? std::string(".") : dir) + "/" + std::string(name.data(), std::strlen(name.data()) - 4);
-    auto       path = base + ".png";
-    for(auto n = 1; std::filesystem::exists(path); n += 1) {
-        path = base + "-" + std::to_string(n) + ".png";
-    }
-    renderer->save_png(path);
-    LOG_INFO(logger, "screenshot: {}", path);
-}
-
 auto App::record_frame() -> void {
     auto name = std::array<char, 64>();
     std::snprintf(name.data(), name.size(), "/frame-%06ld.png", record_no);
@@ -578,10 +554,6 @@ auto App::frame(const double real_dt) -> void {
 
     if(!opts.record_dir.empty() && opts.record_every > 0 && (frame_no % opts.record_every) == 0) {
         record_frame();
-    }
-    if(pending_shot) {
-        screenshot(opts.record_dir);
-        pending_shot = false;
     }
     frame_no += 1;
 }

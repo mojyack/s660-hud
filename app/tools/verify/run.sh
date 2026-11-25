@@ -1,11 +1,11 @@
 #!/bin/sh
 # usage: tools/verify/run.sh NAME [s660-hud args...]
 # Runs build/s660-hud (or $NAV_BIN) under /usr/bin/time -v, writes
-# reports/08-final/NAME.log (ANSI colours stripped) and NAME.time.
+# ../var/verify/NAME.log (ANSI colours stripped) and NAME.time.
 set -u
 name=$1; shift
 bin=${NAV_BIN:-./build/s660-hud}
-out=reports/08-final
+out=../var/verify
 mkdir -p "$out"
 start=$(date +%s.%N)
 /usr/bin/time -v -o "$out/$name.time" "$bin" "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' > "$out/$name.log"

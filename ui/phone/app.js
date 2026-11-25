@@ -1,4 +1,4 @@
-// Phone UI. Built from the mock (ui/phone/mock/app.js): same markup and
+// Phone UI. Built from the mock (var/phone-mock/app.js): same markup and
 // rendering; the car's state comes from GET /state (every second) and the
 // actions call the app's API. The music library comes from GET /music/library
 // (once), covers from /music/cover/<album>.

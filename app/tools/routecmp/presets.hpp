@@ -6,10 +6,9 @@
 #include "../../src/nav/nav-types.hpp"
 
 // Demo routes (§5 of the master prompt). Endpoints are OSM features picked
-// from the Shikoku PBF by task 01 (scripts/find-pois.sh, reports/01-data.md);
+// from the Shikoku PBF by task 01 (scripts/find-pois.sh);
 // no online geocoder, no personal places. Chosen in task 05 with
-// tools/routecmp so that each search condition visibly changes the route
-// (comparison tables: reports/05-router.md).
+// tools/routecmp so that each search condition visibly changes the route.
 struct Preset {
     std::string_view name;
     std::string_view desc;

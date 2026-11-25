@@ -28,7 +28,7 @@
 // The application: owns the output (display, renderer, text, sound), the
 // simulation clock, and the screens, and runs the main loop in either
 // on-screen (real-time, paced by the display) or headless (fixed-step,
-// offscreen) mode. Also --script, recording / screenshots and --stats.
+// offscreen) mode. Also --script, recording and --stats.
 struct App {
     Options opts;
 
@@ -67,8 +67,7 @@ struct App {
     std::string shown_screen;
     Anim        screen_dip = {0, 0.15f};
 
-    bool running      = true;
-    bool pending_shot = false;
+    bool running = true;
 
     // recording / script
     long                                        frame_no      = 0;
@@ -110,7 +109,6 @@ struct App {
     auto load_script(const std::string& path) -> void;
     auto run_script_entry(const std::string& cmd) -> void;
     auto dispatch_script(double sim_time) -> void;
-    auto screenshot(const std::string& dir) -> void;
     auto record_frame() -> void;
     auto update_stats(uint64_t frame_ns) -> void;
 };
