@@ -5,14 +5,14 @@
 # AI prompts
 /prompts/
 
-# app
-/app/build*/
-/app/data/
-/app/submodules/
-/app/third_party/
-/app/.cache/
-/app/tools/*/build/
-/app/valhalla/test/build/
+# sidecar
+/sidecar/build*/
+/sidecar/data/
+/sidecar/submodules/
+/sidecar/third_party/
+/sidecar/.cache/
+/sidecar/tools/*/build/
+/sidecar/valhalla/test/build/
 
 # ftavn
 /ftavn/build*/

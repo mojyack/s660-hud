@@ -41,7 +41,7 @@ auto exe_dir() -> std::string {
 }
 
 // --data: absolute, or relative to the cwd if it exists there, else relative
-// to the executable's parent (so build-*/s660-hud finds app/data from anywhere)
+// to the executable's parent (so build-*/sidecar finds sidecar/data from anywhere)
 auto resolve_data_dir(const std::string& dir) -> std::string {
     namespace fs = std::filesystem;
     if(dir.empty() || dir.front() == '/' || fs::is_directory(dir)) {
@@ -117,7 +117,7 @@ static auto explain_display_failure(const std::string& kind) -> void {
         }
     }
     LOG_ERROR(logger, "no usable display ({}); connected DRM outputs: {}", kind, connected.empty() ? "none (is HDMI plugged in?)" : connected);
-    LOG_ERROR(logger, "hint: without a compositor run 's660-hud --display hu' with HDMI connected (needs /dev/dri and /dev/input "
+    LOG_ERROR(logger, "hint: without a compositor run 'sidecar --display hu' with HDMI connected (needs /dev/dri and /dev/input "
                       "access: 'video' / 'input' groups, and no other DRM master); inside sway it opens a window; "
                       "NAV_DISPLAY=kms|wayland|headless overrides; with no display at all use --display headless");
 }

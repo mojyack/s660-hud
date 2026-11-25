@@ -1,7 +1,7 @@
 #!/bin/sh
 # build-osmium.sh: fetch and build osmium-tool from source.
 # osmium-tool is not in pacman. libosmium / protozero / boost are (pacman).
-# Result binary: app/third_party/osmium-tool/build/osmium
+# Result binary: sidecar/third_party/osmium-tool/build/osmium
 # Idempotent: if the binary already exists it does nothing.
 set -eu
 

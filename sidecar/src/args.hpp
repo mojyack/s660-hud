@@ -8,7 +8,7 @@
 #include "../../ftavn/src/client/client.hpp"
 #include "util/argument-parser.hpp"
 
-// Command-line options for s660-hud (task 03-skeleton §2), parsed with cutil's
+// Command-line options for sidecar (task 03-skeleton §2), parsed with cutil's
 // args::Parser. parse_args() returns std::nullopt on error or --help (after printing).
 struct Options {
     // display mode: --display window|hu|headless

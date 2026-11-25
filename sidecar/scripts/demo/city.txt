@@ -1,4 +1,4 @@
 # 松山市駅 -> 道後温泉本館: 3.9 km of city turns (was --preset city)
-#   s660-hud --display headless --script scripts/demo/city.txt
+#   sidecar --display headless --script scripts/demo/city.txt
 0 POST /debug/position {"lat":33.835633,"lon":132.761567}
 0 POST /dest {"lat":33.852064,"lon":132.786433,"name":"道後温泉本館"}

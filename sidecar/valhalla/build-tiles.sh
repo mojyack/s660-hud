@@ -35,7 +35,7 @@ fi
 INPUT=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 OUTDIR="$2"
 
-SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # app/valhalla
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # sidecar/valhalla
 NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # app
 PREFIX_DIR="$NAV_DIR/third_party/prefix"
 export PATH="$PREFIX_DIR/bin:$PATH"

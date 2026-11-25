@@ -5,7 +5,7 @@ project(
 )
 
 # libvalhalla from the fork install prefix. Point PKG_CONFIG_PATH at
-# app/third_party/prefix/lib/pkgconfig when configuring, e.g.:
+# sidecar/third_party/prefix/lib/pkgconfig when configuring, e.g.:
 #
 #   PKG_CONFIG_PATH=$PWD/../../third_party/prefix/lib/pkgconfig \
 #     meson setup build && meson compile -C build

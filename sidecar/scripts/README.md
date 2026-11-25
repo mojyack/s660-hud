@@ -1,7 +1,7 @@
 # nav データパイプライン
 
 地図データを OSM の生 PBF から、ナビが使う成果物（経路探索タイル・地図描画タイル）まで
-変換する手順。すべての生成物は `app/data/` 以下に置き、git には入れない。
+変換する手順。すべての生成物は `sidecar/data/` 以下に置き、git には入れない。
 
 入力の PBF を差し替え、対応する領域ファイル（`scripts/regions/<name>.geojson`）を足すだけで
 別の地域・日本全域に広げられるように作ってある。
@@ -20,11 +20,11 @@
 
 ## [1] ダウンロード
 
-Geofabrik の日本全域 PBF を `app/data/src/japan-latest.osm.pbf` に置く。
+Geofabrik の日本全域 PBF を `sidecar/data/src/japan-latest.osm.pbf` に置く。
 
 ```sh
-mkdir -p app/data/src
-curl -C - -L -o app/data/src/japan-latest.osm.pbf \
+mkdir -p sidecar/data/src
+curl -C - -L -o sidecar/data/src/japan-latest.osm.pbf \
     https://download.geofabrik.de/asia/japan/japan-latest.osm.pbf
 ```
 
@@ -36,15 +36,15 @@ curl -C - -L -o app/data/src/japan-latest.osm.pbf \
 
 ```sh
 # osmium-tool をビルド（済みなら何もしない）
-sh app/scripts/build-osmium.sh
-# バイナリ: app/third_party/osmium-tool/build/osmium
+sh sidecar/scripts/build-osmium.sh
+# バイナリ: sidecar/third_party/osmium-tool/build/osmium
 
 # 四国を切り出す
-sh app/scripts/extract-region.sh \
-    app/data/src/japan-latest.osm.pbf shikoku app/data/shikoku.osm.pbf
+sh sidecar/scripts/extract-region.sh \
+    sidecar/data/src/japan-latest.osm.pbf shikoku sidecar/data/shikoku.osm.pbf
 ```
 
-- 領域の定義: `app/scripts/regions/shikoku.geojson`（四国4県を囲むポリゴン。海峡の中を通して
+- 領域の定義: `sidecar/scripts/regions/shikoku.geojson`（四国4県を囲むポリゴン。海峡の中を通して
   本州・九州の本土を含まない。瀬戸内の島、しまなみ海道の島（向島まで）、瀬戸大橋の島、小豆島、
   淡路島は大鳴門橋のたもとだけ含む）。
 - strategy は `smart`（既定）。ウェイは境界をまたいでも全ノードを含める。multipolygon の補完は
@@ -57,23 +57,23 @@ sh app/scripts/extract-region.sh \
   （日本全域で後続の生成を試すとき用）。
 - 再実行すると、出力が入力・領域ファイルより新しければスキップする。`FORCE=1` で強制再生成。
 
-出力: `app/data/shikoku.osm.pbf`。
+出力: `sidecar/data/shikoku.osm.pbf`。
 
 ### デモ用の地点を探す
 
 ```sh
-sh app/scripts/find-pois.sh            # 既定の入力: app/data/shikoku.osm.pbf
+sh sidecar/scripts/find-pois.sh            # 既定の入力: sidecar/data/shikoku.osm.pbf
 ```
 
-駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `app/data/pois.geojson` に書き出し、
+駅・役場・温泉・道の駅・IC・名前付きの信号交差点を `sidecar/data/pois.geojson` に書き出し、
 デモルートの候補（名前と座標）を表示する（`pick-pois.py`）。オフラインで動く。
 
 ## [3] 経路探索タイル（Valhalla）
 
-前提: `app/valhalla/build.sh` で Valhalla のフォークをビルド済み（約 32 分。`third_party/prefix/bin/valhalla_build_tiles` ができる）。
+前提: `sidecar/valhalla/build.sh` で Valhalla のフォークをビルド済み（約 32 分。`third_party/prefix/bin/valhalla_build_tiles` ができる）。
 
 ```sh
-CONCURRENCY=2 sh app/valhalla/build-tiles.sh app/data/shikoku.osm.pbf app/data/valhalla
+CONCURRENCY=2 sh sidecar/valhalla/build-tiles.sh sidecar/data/shikoku.osm.pbf sidecar/data/valhalla
 ```
 
 - 出力: `data/valhalla/valhalla.json`（`valhalla/valhalla.json.in` から生成）、`tiles/`、`tiles.tar`（アプリはこちらを mmap する）、`build-tiles-time.log`。
@@ -86,9 +86,9 @@ CONCURRENCY=2 sh app/valhalla/build-tiles.sh app/data/shikoku.osm.pbf app/data/v
 ## [4] 地図描画タイル（自前の変換ツール `tools/maptile`）
 
 ```sh
-sh app/scripts/build-maptiles.sh                                  # data/shikoku.osm.pbf -> data/map/shikoku.nmap
-sh app/scripts/build-maptiles.sh app/data/foo.osm.pbf foo         # 別の範囲 -> data/map/foo.nmap
-FORCE=1 sh app/scripts/build-maptiles.sh                          # 強制的に作り直す
+sh sidecar/scripts/build-maptiles.sh                                  # data/shikoku.osm.pbf -> data/map/shikoku.nmap
+sh sidecar/scripts/build-maptiles.sh sidecar/data/foo.osm.pbf foo         # 別の範囲 -> data/map/foo.nmap
+FORCE=1 sh sidecar/scripts/build-maptiles.sh                          # 強制的に作り直す
 ```
 
 1. `tools/maptile` をビルド（meson、libosmium + GDAL）
@@ -109,8 +109,8 @@ APK に同梱されたデータから作る。**運営者の許可は「再配�
 
 ```sh
 D=~/build/s660-mapdata/orbis-guide
-sh app/scripts/fetch-orbis-apk.sh $D/orbis-guide.apk          # APKPure から最新版を取得
-python3 app/scripts/orbis-tsv.py $D/orbis-guide.apk $D/orbis.tsv
+sh sidecar/scripts/fetch-orbis-apk.sh $D/orbis-guide.apk          # APKPure から最新版を取得
+python3 sidecar/scripts/orbis-tsv.py $D/orbis-guide.apk $D/orbis.tsv
 ```
 
 - 出力の列と値の意味は `orbis-tsv.py` の先頭のコメント。1 行 = 1 地点（2.6.9 で 15,071 地点。うちオービス 334・移動式 2,589）。
@@ -129,7 +129,7 @@ python3 app/scripts/orbis-tsv.py $D/orbis-guide.apk $D/orbis.tsv
 
 **このホストでは、リポジトリのディスク（USB の SD アダプタ）の上で生成しないこと。** ランダムリードが不安定で、
 PBF の解凍エラーや Valhalla の `NodeInfo index out of bounds` で落ちる。入力・バイナリを SSD 上の作業ディレクトリ
-（例: `~/build/s660-mapdata`）へ `cp` し、そこで生成して、成果物を `cp` で `app/data/` へ戻す（`cp` の順次読み書きは問題ない）。
+（例: `~/build/s660-mapdata`）へ `cp` し、そこで生成して、成果物を `cp` で `sidecar/data/` へ戻す（`cp` の順次読み書きは問題ない）。
 
 ```sh
 W=~/build/s660-mapdata

@@ -1,5 +1,5 @@
 project(
-    's660-hud',
+    'sidecar',
     ['c', 'cpp'],
     version: '0.1.0',
     default_options: ['warning_level=3', 'werror=false', 'cpp_std=c++23', 'buildtype=debugoptimized'],
@@ -66,7 +66,7 @@ subdir('submodules/towl/src') # towl_files, towl_deps
 deps += towl_deps
 
 executable(
-    's660-hud',
+    'sidecar',
     files(
         'src/main.cpp',
         'src/app.cpp',

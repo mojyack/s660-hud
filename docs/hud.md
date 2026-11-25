@@ -47,8 +47,8 @@
   新しい画面の要素は 0.25 s から順に入り、0.45 s から上と同じスイープが入る。
 
 ## 実装（2026-11-24）
-- `app/src/hud/hud-screen.*`（画面と動き）、`gear-estimator.hpp`（上のルール。`gear-estimator-test.cpp`）、
-  `app/src/vehicle/ftavn-feed.*`（ftavnd のソケットから RCN を受ける）、`session-log.*`（JSONL ログの再生）。
+- `sidecar/src/hud/hud-screen.*`（画面と動き）、`gear-estimator.hpp`（上のルール。`gear-estimator-test.cpp`）、
+  `sidecar/src/vehicle/ftavn-feed.*`（ftavnd のソケットから RCN を受ける）、`session-log.*`（JSONL ログの再生）。
   RCN の解読は `ftavn/src/protocol/rcn.*`（デーモンと共有）。
 - 車両データ: FTAvn のセッションは `ftavnd`（`docs/ftavn-daemon.md`）。アプリは `--vehicle-socket`（`/run/ftavn.sock`）で受ける。
   記録の再生は `--vehicle-log FILE`（シミュレーション時刻で再生するので、早送り・画面なしの録画もできる）。

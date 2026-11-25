@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# orbis-tsv.py: make the enforcement-point TSV that s660-hud reads, from the Orbis Guide APK.
+# orbis-tsv.py: make the enforcement-point TSV that sidecar reads, from the Orbis Guide APK.
 #
 # Usage:
 #   orbis-tsv.py <orbis-guide.apk> <output.tsv>

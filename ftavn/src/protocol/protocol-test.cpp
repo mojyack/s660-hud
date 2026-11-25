@@ -151,7 +151,7 @@ auto test_rx_messages() -> void {
 }
 
 auto test_rcn() -> void {
-    // 2026-11-22, 31 km/h in 3rd (also app/src/vehicle/rcn-test.cpp)
+    // 2026-11-22, 31 km/h in 3rd (also sidecar/src/vehicle/rcn-test.cpp)
     const auto p =
         hex("3030303030303030303239393639391800030000fc1d413e0830005700b81200421e"
             "1e1e1e60c21f00ef432ae78491caf801004191c20b43"

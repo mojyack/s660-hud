@@ -1,10 +1,10 @@
 #!/bin/sh
-# usage: tools/verify/run.sh NAME [s660-hud args...]
-# Runs build/s660-hud (or $NAV_BIN) under /usr/bin/time -v, writes
+# usage: tools/verify/run.sh NAME [sidecar args...]
+# Runs build/sidecar (or $NAV_BIN) under /usr/bin/time -v, writes
 # ../var/verify/NAME.log (ANSI colours stripped) and NAME.time.
 set -u
 name=$1; shift
-bin=${NAV_BIN:-./build/s660-hud}
+bin=${NAV_BIN:-./build/sidecar}
 out=../var/verify
 mkdir -p "$out"
 start=$(date +%s.%N)

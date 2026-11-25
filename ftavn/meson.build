@@ -12,7 +12,7 @@ add_project_arguments('-Wno-missing-field-initializers', language: 'cpp')
 json_dep = dependency('nlohmann_json')
 coop_dep = dependency('coop', version: ['>=1.3.1', '<1.4.0'])
 
-# the protocol codec and the socket client: also compiled into the app (app/meson.build)
+# the protocol codec and the socket client: also compiled into the app (sidecar/meson.build)
 protocol_files = files(
     'src/protocol/frame.cpp',
     'src/protocol/messages.cpp',

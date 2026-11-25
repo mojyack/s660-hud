@@ -120,8 +120,8 @@ auto open_wayland_display(const int width, const int height, const bool fullscre
     ensure(d->xsurface.init(d.get()));
     d->toplevel = d->xsurface.create_xdg_toplevel();
     ensure(d->toplevel.init(d.get()));
-    d->toplevel.set_title("s660-hud");
-    d->toplevel.set_app_id("s660-hud");
+    d->toplevel.set_title("sidecar");
+    d->toplevel.set_app_id("sidecar");
     if(fullscreen) {
         d->toplevel.set_fullscreen();
     }

@@ -12,7 +12,7 @@ HUD の表示・ギア推定・単位の換算など、使う側の都合は入�
 | 項目 | 決定 |
 |---|---|
 | 置き場所と名前 | リポジトリ直下 `ftavn/`（独立した meson プロジェクト）。デーモン `ftavnd`、CLI `ftavnctl`、HU 役 `hu-sim` |
-| アプリとの共有 | アプリの meson.build が `../ftavn/src/protocol/rcn.cpp` と `../ftavn/src/client/client.cpp` を直接ソースに入れ、相対 include で使う。`app/src/vehicle/rcn.*` は `ftavn/src/protocol/rcn.*` に移した |
+| アプリとの共有 | アプリの meson.build が `../ftavn/src/protocol/rcn.cpp` と `../ftavn/src/client/client.cpp` を直接ソースに入れ、相対 include で使う。`sidecar/src/vehicle/rcn.*` は `ftavn/src/protocol/rcn.*` に移した |
 | ソケットの形式 | 1 行 1 JSON（`/run/ftavn.sock`、SOCK_STREAM）。バイナリは hex（ログと同じ） |
 | 車両データの購読 | 起動オプションの購読（常に有効。クライアントがいなくても記録する）＋ クライアントの要求。種別ごとに最短の間隔で HU に出す |
 | 動作モード | 起動オプション `--mode vehicle\|phone`（既定 vehicle = HDMI 用）と、実行中の `{"op":"mode"}` |
@@ -23,7 +23,7 @@ HUD の表示・ギア推定・単位の換算など、使う側の都合は入�
 ## 2. ソース
 ```
 ftavn/
-  meson.build, ftavnd.service, submodules.txt（cutil, cutil-macros）, .clang-format → ../app/.clang-format
+  meson.build, ftavnd.service, submodules.txt（cutil, cutil-macros）, .clang-format → ../sidecar/.clang-format
   src/protocol/   アプリと共有する部品（ログも依存も持たない）
     bytes.hpp       LE の読み書き、hex、u32 加算
     frame.*         フレームの encode / decode（ストリームの組み立て、チェックサム）、hello、ACK
@@ -157,7 +157,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 ```
 
 ## 6. アプリ
-- `--vehicle-socket [PATH]`（省くと `/run/ftavn.sock`）: ソケットから RCN を受ける（`app/src/vehicle/ftavn-feed.*`）。
+- `--vehicle-socket [PATH]`（省くと `/run/ftavn.sock`）: ソケットから RCN を受ける（`sidecar/src/vehicle/ftavn-feed.*`）。
   RCN を 100 ms で購読し、payload を自分で解読する（`decode:false`）。毎フレーム、ブロックしない読み込み。デーモンがいない・再起動したときは 1 秒ごとにつなぎ直す
 - `--vehicle-log FILE`（記録の再生）は残した。`--vehicle-follow DIR`（JSONL の追いかけ）は消した
 
@@ -172,7 +172,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
   doas ftavn/build/ftavnd --udc dummy_udc.0 --sock /tmp/f.sock --log-dir /tmp/logs [--mode phone --image a.jpg]
   doas ftavn/build/hu-sim --rcn-log var/captures/drive3/drive-150631-1.jsonl [--rcn-from 2950] [--duration 30]
        [--off-at 15 --off-for 8] [--drop-rcn-at 7] [--quiet]
-  app/build/s660-hud --vehicle-socket /tmp/f.sock          # アプリまで通す
+  sidecar/build/sidecar --vehicle-socket /tmp/f.sock          # アプリまで通す
   ```
   hu-sim: AOA → hello に UNK(201,"ZZZ") → 要求に ACK（PSN は 1）→ CNR/CSR/ODR で RCN（記録から）・VNN・VSN・ODN・CSI を流す。
   PSN(0) の後は ADR・CSN、CDR の後は CDI・IMR・CTR（スマホモード）。IMG を組み立てて検査。デーモンが CSN に 1 で ACK したか数える。
@@ -200,6 +200,6 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 # session.py / drive_logger.sh が動いていないこと。HU は電源を切っておくか、切ってから始める
 doas env FTAVN_LOGLEVEL=info ftavn/build/ftavnd --speed full-speed --subscribe RCN:100 --log-dir var/drives/ftavnd-$(date +%m%d)
 # IG ON → AOA → link up → RCN 10 Hz（ftavn/build/ftavnctl status の rcn_hz）
-app/build/s660-hud --display hu --vehicle-socket
+sidecar/build/sidecar --display hu --vehicle-socket
 # IG OFF 10 s → ON: down → AOA → up に戻ること。止めるのは IG OFF の後
 ```

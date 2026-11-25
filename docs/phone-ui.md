@@ -9,7 +9,7 @@
 | 操作する人 | 同乗者、または停車中だけ（運転中は操作しない）。そのため、一般的なスマホアプリと同じ情報量でよい |
 | 端末 | iPhone Xs（375×812pt、セーフエリア: 上 44 / 下 34） |
 | 言語 | 日本語のみ |
-| 見た目 | HU と揃えたダーク（`app/src/core/colors.hpp` の配色） |
+| 見た目 | HU と揃えたダーク（`sidecar/src/core/colors.hpp` の配色） |
 | 名前 | **車種名（"S660"）を UI に出さない**。別の車両でも使う可能性がある。接続切れの文言は「車両」 |
 | 音源 | Pi の SD カード。`<db>/<artist>/<album>/{NN-title.ogg, cover.jpg}`。1 ディレクトリ = 1 アルバム。プレイリストは今は不要 |
 | 地図の縮尺 | 速度に応じた自動縮尺を残し、その段階を手動でずらす（固定や一時的な上書きではない） |
@@ -118,7 +118,7 @@
   - 未実装: 地図プレビュー（「未実装」と書いたダミー）
   - 音楽: ライブラリは `GET /music/library` を 1 回読む。ジャケットは `/music/cover/<id>`（cover.jpg そのまま）、無いアルバムはモックと同じ名前の色のグラデーション + 頭文字。音量はスライダーを離したときに送る。曲が無い（読み込み中・ライブラリなし）間は操作の部品を無効にする
   - 登録地点の並べ替えは、編集モードのハンドルをドラッグする
-- アプリ: `app/src/phone/`。HTTP サーバーは coop の上で動く自前の小さいもの（メインループのスレッドで、状態を直接読み書きする。1 接続 1 リクエスト）。`--http-port`（既定 8660、0 で無効）、`--www`（既定 `<repo>/ui/phone`）
+- アプリ: `sidecar/src/phone/`。HTTP サーバーは coop の上で動く自前の小さいもの（メインループのスレッドで、状態を直接読み書きする。1 接続 1 リクエスト）。`--http-port`（既定 8660、0 で無効）、`--www`（既定 `<repo>/ui/phone`）
 - 保存（一時ファイルに書いて fsync・rename）:
   - 登録地点: `<--data>/places.json`
   - 探索条件・向き・縮尺・HU の画面・目的地: `<--data>/settings.json`。1 秒ごとに変化を見て、変わったときだけ書く（スマホ・キー・到着後の案内の終了のどれでも）。終了時にも書く。目的地は起動時に探索し直す
@@ -136,7 +136,7 @@
 | `DELETE /share` | 共有を破棄 |
 | `POST /dest {lat, lon, name, addr}` | 今の探索条件で探索して案内 |
 | `DELETE /route` / `POST /route/reroute` | 案内中止 / 再探索 |
-| `POST /debug/position {lat, lon}` | ダミー GNSS の車をそこに置く（停止、案内中なら取り消す）。実 GNSS までの検証・デモ用（`app/scripts/demo/*.txt`） |
+| `POST /debug/position {lat, lon}` | ダミー GNSS の車をそこに置く（停止、案内中なら取り消す）。実 GNSS までの検証・デモ用（`sidecar/scripts/demo/*.txt`） |
 | `PUT /settings {toll, winding, wide, orient, zoom, hu}` | 一部だけでよい。探索条件は次の探索から |
 | `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | 登録地点 |
 | `GET /state` の `music` | `loaded`、`tracks`（曲数）、`playing`、`range`（album / artist / all）、`shuffle`（off / album / artist / all）、`repeat`（none / one / all）、`volume`（0〜100）、`track`（id, title, artist, album（id）, album_name, album_artist, no, len, pos）、`next`（「次」の曲名） |
@@ -148,7 +148,7 @@
 | | `/music*` はライブラリを読み終えて曲があるまで 503 |
 
 ### Wi-Fi のアクセスポイント
-`sh app/scripts/ap.sh start|stop`（hostapd + dnsmasq、root が要る）。設定は `<data>/ap.conf`（初回にランダムなパスワードで作る。git に入れない）: SSID `HU`、WPA2、`192.168.66.1/24`。AP は最初の phy に足す仮想インターフェース（`huap0`）で、同じ phy のクライアント接続（iwd の wlan0）は止めない。チップは 1 チャンネルしか使えないので、wlan0 が接続中ならそのチャンネル、未接続なら `CHANNEL`（既定 6）を使う。wlan0 が別のチャンネルに移ったら stop → start し直す。
+`sh sidecar/scripts/ap.sh start|stop`（hostapd + dnsmasq、root が要る）。設定は `<data>/ap.conf`（初回にランダムなパスワードで作る。git に入れない）: SSID `HU`、WPA2、`192.168.66.1/24`。AP は最初の phy に足す仮想インターフェース（`huap0`）で、同じ phy のクライアント接続（iwd の wlan0）は止めない。チップは 1 チャンネルしか使えないので、wlan0 が接続中ならそのチャンネル、未接続なら `CHANNEL`（既定 6）を使う。wlan0 が別のチャンネルに移ったら stop → start し直す。
 DHCP でゲートウェイと DNS を配らないので、iPhone はインターネットにはモバイル通信を使い続ける（ショートカットの「URL を展開」が動く）。
 開発ホストでは、iwd を止め（インターフェースを作り直す）、systemd-networkd には `/run` に固定アドレスの設定を置く。`stop` で元に戻す。
 

@@ -17,7 +17,7 @@ host (x86)
 Pi Zero 2W (ssh 192.168.130.116)
   /                              NFS export to the host
 ```
-- never compile on the Pi (413 MB RAM: OOM). cross-build on the host: `cd app && meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross`
+- never compile on the Pi (413 MB RAM: OOM). cross-build on the host: `cd sidecar && meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross`
 
 # HU UI: animate every change
 everything drawn on the head unit (nav, HUD, music, notices) must change smoothly, never in a single frame:
@@ -39,7 +39,7 @@ s660-hud/                 git root
   docs/                   specs and plans: protocol-spec.md (HU/FTAvn protocol), ftavn-daemon.md, nav-roadmap.md,
                           nav-beta1-report.md, nav-decisions.md, phone-ui.md, music-hu.md, hud.md;
                           todo.md: the project-wide TODO list (add open items there)
-  app/                    the app (meson, C++23). executable: app/build/s660-hud. details: app/README.md
+  sidecar/                the app (meson, C++23). executable: sidecar/build/sidecar. details: sidecar/README.md
     src/
       main.cpp, args.hpp, app.*   entry, options, main loop / screen switching
       core/               shared by all screens: display/ (kms, wayland, headless; non-blocking frame
@@ -56,7 +56,7 @@ s660-hud/                 git root
   ftavn/                  FTAvn session daemon (meson, C++23, docs/ftavn-daemon.md): ftavnd, ftavnctl,
                           tools/hu-sim; src/protocol and src/client are also compiled into the app
   proto/                  python/C prototypes (FTAvn session, HU simulator, kmsshow, hud.c).
-                          reference until ported to app/, then delete
+                          reference until ported to sidecar/, then delete
   prompts/                master prompts given to workers (not in git)
   ref/, var/              vendor binaries, captures, drive logs, mocks, build logs, misc artifacts (not in git)
 ```

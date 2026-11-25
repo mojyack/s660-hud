@@ -1,7 +1,7 @@
 # 取締り地点（オービス・ネズミ捕りなど）の表示と警告
 
 2026-11-24 にユーザーと決めた内容。モック: `var/orbis-mock/`（静止画 `gen.py` → `sheet.png`・`icons-onmap.png`、
-動き `anim.py` → `motion.mp4`）。データの作り方と再配布しない条件は `app/scripts/README.md` の [5]、列の意味は `app/scripts/orbis-tsv.py` の先頭。
+動き `anim.py` → `motion.mp4`）。データの作り方と再配布しない条件は `sidecar/scripts/README.md` の [5]、列の意味は `sidecar/scripts/orbis-tsv.py` の先頭。
 
 ## 決まったこと
 - オプション: `--enforcement PATH`（TSV）。無ければ機能ごと無効。実機では `--data` の下（例: `data/enforcement/orbis.tsv`、git の外）
@@ -34,7 +34,7 @@
 - 地点を通り過ぎたらタイルを消す
 
 ## 実装（2026-11-24）
-- `app/src/nav/enforcement.*`: TSV の読み込み（`EnfDb`、起動時に別スレッドで。全国 15,071 地点で Pi 5 9 ms、Zero 2W 60〜150 ms）、緯度経度 0.05° の格子の索引、
+- `sidecar/src/nav/enforcement.*`: TSV の読み込み（`EnfDb`、起動時に別スレッドで。全国 15,071 地点で Pi 5 9 ms、Zero 2W 60〜150 ms）、緯度経度 0.05° の格子の索引、
   経路への吸着（`enf_route_hits`）、警告の判定（`EnfWarner`）。テスト: `enforcement-test`（架空の地点、`meson test -C build enforcement`）
 - 経路があり、経路から 30 m 以内にいるとき（route モード）:
   - 経路が出るたびに 1 回、経路から 30 m 以内にあり、経路の向き（地点から見た車の方位 = 区間の向き + 180°）が地点の向きの範囲に入る地点を拾う。

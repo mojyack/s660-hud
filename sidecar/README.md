@@ -1,4 +1,4 @@
-# s660-hud — S660 センターディスプレイ用カーナビ（β1）
+# sidecar — ホンダ車のセンターディスプレイ用カーナビ（β1）
 
 HONDA S660 の HU（センターディスプレイ）に HDMI で映すためのカーナビ。β1 は Raspberry Pi 5 上で、
 **四国の OSM データ・オフライン・ダミー GNSS** で一通り動くところまで。
@@ -17,9 +17,9 @@ HONDA S660 の HU（センターディスプレイ）に HDMI で映すための
 
 ## ディレクトリ構成
 ```
-app/
+sidecar/
   README.md            このファイル
-  meson.build          アプリ（s660-hud）。C++23、既定 buildtype=debugoptimized
+  meson.build          アプリ（sidecar）。C++23、既定 buildtype=debugoptimized
   submodules.txt       submod で取り込む依存（cutil, cutil-macros, towl）
   src/                 アプリのソース
     main.cpp, args.hpp       入口・起動オプション
@@ -82,13 +82,13 @@ cd nav
 
 ### 4. アプリ
 ```sh
-meson setup build && ninja -C build -j3       # 約 1 分。実行ファイル build/s660-hud（約 22MB）
+meson setup build && ninja -C build -j3       # 約 1 分。実行ファイル build/sidecar（約 22MB）
 # ASan / UBSan
 meson setup build-asan -Db_sanitize=address,undefined -Db_lundef=false && ninja -C build-asan -j2
 ```
 **Zero 2W 向け（クロスビルド）**: Zero 2W（RAM 413 MB）の上ではメモリが足りず、コンパイラが OOM で落ちる。x86 のホストで、NFS でマウントした Pi の rootfs（`/tmp/mnt/sd`）を sysroot にしてビルドする（clang + lld、`cross/pi.ini`）:
 ```sh
-meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross   # Pi で ./build-cross/s660-hud
+meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross   # Pi で ./build-cross/sidecar
 ```
 libvalhalla は `third_party/prefix` から自動で見つける。既定の buildtype は `debugoptimized`（debug の -O0 は地図描画が 20 ms かかり、性能を表さない）。
 
@@ -140,8 +140,8 @@ git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs c
 **sway なし（KMS）で起動する**:
 ```sh
 cat /sys/class/drm/card*-HDMI-A-*/status        # connected になっている出力があるか（HU は HDMI-A-2 で確認済み）
-./build/s660-hud --display hu   # HU
-./build/s660-hud                # PC モニタ
+./build/sidecar --display hu   # HU
+./build/sidecar                # PC モニタ
 ```
 - HU の 720×480 より大きいモード（PC モニタ）では、`--display` によらず HU と同じ 720×480 に描き、表示コントローラ（VC4 の HVS）がプライマリプレーンを縦横比 480:272 で画面いっぱいに拡大する（GPU を使わない）。
   モードの大きさで描くと Zero 2W では 1280×720 でも 30 fps に落ちた（GPU の描画）。これで 1280×720 で 60 fps、HU と同じ描画の負荷になる。プレーンの拡大ができないときはモードの大きさで描く（WARN）
@@ -159,11 +159,11 @@ doas sh -c 'V=/sys/kernel/config/vkms/s660-vkms; mkdir $V $V/planes/plane0 $V/cr
   echo 1 > $V/planes/plane0/type
   ln -s $V/crtcs/crtc0 $V/planes/plane0/possible_crtcs/; ln -s $V/crtcs/crtc0 $V/encoders/encoder0/possible_crtcs/
   ln -s $V/encoders/encoder0 $V/connectors/connector0/possible_encoders/; echo 1 > $V/enabled'
-NAV_DISPLAY=kms NAV_DRM_CARD=/dev/dri/card2 ./build/s660-hud --script scripts/demo/city.txt --stats   # カード番号は ls /dev/dri で確認
+NAV_DISPLAY=kms NAV_DRM_CARD=/dev/dri/card2 ./build/sidecar --script scripts/demo/city.txt --stats   # カード番号は ls /dev/dri で確認
 ```
 vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の密な所では 60 fps を割る。ページフリップによる進み方の確認用。
 
-**sway の中で起動する**: `./build/s660-hud --script scripts/demo/city.txt`（全画面なら `--display hu`、または sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
+**sway の中で起動する**: `./build/sidecar --script scripts/demo/city.txt`（全画面なら `--display hu`、または sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
 
 **オーディオ（HDMI 音声）**: 音楽と SE を 1 本のステレオ 44.1 kHz のストリームにして ALSA のデバイス（`NAV_ALSA_DEVICE`、既定 `default`）に出す。専用の音声スレッドが書く（ブロックする書き込み。バッファ約 100 ms）。何も鳴らないときも無音を流し続ける。HU は HDMI 音声を鳴らすことを確認済み。
 画面なしで音を確かめるときは `NAV_DISPLAY=headless`（`--display headless` は付けない）: 実時間で動き、音も出る。
@@ -217,9 +217,9 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 
 ## 画面なしの検証モード
 ```sh
-./build/s660-hud --display headless --script scripts/demo/city.txt --speed 16 --max-sim-time 9000             # 到着の 2 秒後に終了
-./build/s660-hud --display headless --script scripts/demo/toll.txt --speed 4 --record /tmp/rec --record-every 75
-NAV_FPS_CAP=30 ./build/s660-hud --display headless --script scripts/demo/city.txt --max-sim-time 9000 --stats # 実時間（×1）の性能
+./build/sidecar --display headless --script scripts/demo/city.txt --speed 16 --max-sim-time 9000             # 到着の 2 秒後に終了
+./build/sidecar --display headless --script scripts/demo/toll.txt --speed 4 --record /tmp/rec --record-every 75
+NAV_FPS_CAP=30 ./build/sidecar --display headless --script scripts/demo/city.txt --max-sim-time 9000 --stats # 実時間（×1）の性能
 ```
 - 画面なしの 1 フレームは `早送り倍率 / fps` 秒のシミュレーション時刻。探索中はシミュレーション時刻を止める（最大 30 秒）ので、同じ入力なら通常ビルドでも ASan でも同じ時刻に同じイベントが出る。ETA の時計は 12:00 起点に固定。
 - `--script` の形式: 1 行に `<シミュレーション秒> <キー>` か `<シミュレーション秒> <METHOD> <path> [JSON]`、`#` 以降はコメント。キーは上の表のもの。METHOD（`GET` / `POST` / `PUT` / `DELETE`）の行はスマホの API（`docs/phone-ui.md`）をその時刻に呼ぶ（HTTP は通さないので、画面なしの早送りでも同じ時刻に効く）。同じ時刻の行はファイルの順。
