@@ -104,5 +104,6 @@ executable(
 
 test('share-url', executable('share-url-test', files('src/phone/share-url-test.cpp', 'src/phone/share-url.cpp')))
 test('music-player', executable('music-player-test', files('src/music/player-test.cpp')))
+test('music-library', executable('music-library-test', files('src/music/library-test.cpp', 'src/music/library.cpp'), dependencies: [dependency('nlohmann_json'), dependency('vorbisfile'), dependency('vorbis'), dependency('libturbojpeg')]))
 test('enforcement', executable('enforcement-test', files('src/nav/enforcement-test.cpp', 'src/nav/enforcement.cpp')))
 test('gear-estimator', executable('gear-estimator-test', files('src/hud/gear-estimator-test.cpp')))

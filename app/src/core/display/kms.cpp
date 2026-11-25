@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstdlib>
@@ -44,15 +45,21 @@ auto has_key(const int fd, const int code) -> bool {
 }
 
 struct KmsDisplay : Display {
-    int                         fd           = -1;
-    gbm_device*                 gbm          = nullptr;
-    gbm_surface*                surface      = nullptr;
-    uint32_t                    connector_id = 0;
-    uint32_t                    crtc_id      = 0;
-    drmModeModeInfo             mode         = {};
-    drmModeCrtc*                saved_crtc   = nullptr; // restored on exit
-    gbm_bo*                     shown        = nullptr; // on screen
-    gbm_bo*                     pending      = nullptr; // flip queued
+    int             fd           = -1;
+    gbm_device*     gbm          = nullptr;
+    gbm_surface*    surface      = nullptr;
+    uint32_t        connector_id = 0;
+    uint32_t        crtc_id      = 0;
+    drmModeModeInfo mode         = {};
+    drmModeCrtc*    saved_crtc   = nullptr; // restored on exit
+    gbm_bo*         shown        = nullptr; // on screen
+    gbm_bo*         pending      = nullptr; // flip queued
+    // a mode bigger than the HU's 720x480 (a PC monitor): render 720x480 like
+    // on the HU and let the display controller scale the primary plane to the
+    // screen (no GPU cost; at 1280x720 rendering at the mode's size was 30 fps)
+    uint32_t                    plane_id    = 0;              // the CRTC's primary plane, 0: no scaling
+    uint32_t                    dumb_handle = 0, dumb_fb = 0; // black, mode-sized: drmModeSetCrtc needs one
+    int                         dst_x = 0, dst_y = 0, dst_w = 0, dst_h = 0;
     std::vector<FileDescriptor> keyboards;
     coop::SingleEvent           never;
 
@@ -97,8 +104,11 @@ struct KmsDisplay : Display {
         const auto fb = fb_for(bo);
         if(shown == nullptr) {
             // first frame: set the mode
-            const auto r = drmModeSetCrtc(fd, crtc_id, fb, 0, 0, &connector_id, 1, &mode);
-            shown        = bo;
+            auto r = drmModeSetCrtc(fd, crtc_id, plane_id != 0 ? dumb_fb : fb, 0, 0, &connector_id, 1, &mode);
+            if(r == 0 && plane_id != 0) {
+                r = drmModeSetPlane(fd, plane_id, crtc_id, fb, 0, dst_x, dst_y, uint32_t(dst_w), uint32_t(dst_h), 0, 0, uint32_t(width) << 16, uint32_t(height) << 16);
+            }
+            shown = bo;
             presented.notify();
             ensure(r == 0, "drmModeSetCrtc: {}", strerror(errno));
             return true;
@@ -156,6 +166,11 @@ struct KmsDisplay : Display {
         if(saved_crtc != nullptr) {
             drmModeSetCrtc(fd, saved_crtc->crtc_id, saved_crtc->buffer_id, saved_crtc->x, saved_crtc->y, &connector_id, 1, &saved_crtc->mode);
             drmModeFreeCrtc(saved_crtc);
+        }
+        if(dumb_fb != 0) {
+            drmModeRmFB(fd, dumb_fb);
+            auto req = drm_mode_destroy_dumb{.handle = dumb_handle};
+            drmIoctl(fd, DRM_IOCTL_MODE_DESTROY_DUMB, &req);
         }
         if(shown != nullptr) {
             gbm_surface_release_buffer(surface, shown);
@@ -220,6 +235,15 @@ auto pick_output(KmsDisplay& d) -> bool {
                     drmModeFreeEncoder(enc);
                 }
             }
+            // $NAV_DRM_MODE=WxH: the HU's 720x480 on a PC monitor (its first mode of that name)
+            if(const auto want = std::getenv("NAV_DRM_MODE"); want != nullptr && want[0] != '\0') {
+                for(auto m = 0; m < conn->count_modes; m += 1) {
+                    if(std::strcmp(conn->modes[m].name, want) == 0) {
+                        d.mode = conn->modes[m];
+                        break;
+                    }
+                }
+            }
             found = d.crtc_id != 0;
         }
         drmModeFreeConnector(conn);
@@ -228,6 +252,67 @@ auto pick_output(KmsDisplay& d) -> bool {
     return found;
 }
 } // namespace
+
+// the HU's mode: what the app renders on a bigger screen
+constexpr auto hu_w = 720, hu_h = 480;
+
+// a 720x480 framebuffer on the primary plane, scaled to the canvas' aspect
+// (480x272) centred on the screen; on failure the framebuffer stays mode-sized
+static auto setup_scaling(KmsDisplay& d) -> void {
+    drmSetClientCap(d.fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1);
+    auto crtc_index = -1;
+    if(const auto res = drmModeGetResources(d.fd)) {
+        for(auto i = 0; i < res->count_crtcs; i += 1) {
+            if(res->crtcs[i] == d.crtc_id) {
+                crtc_index = i;
+            }
+        }
+        drmModeFreeResources(res);
+    }
+    if(const auto planes = crtc_index >= 0 ? drmModeGetPlaneResources(d.fd) : nullptr) {
+        for(auto i = 0u; i < planes->count_planes && d.plane_id == 0; i += 1) {
+            const auto plane = drmModeGetPlane(d.fd, planes->planes[i]);
+            if(plane == nullptr) {
+                continue;
+            }
+            if(plane->possible_crtcs & (1u << crtc_index)) {
+                if(const auto props = drmModeObjectGetProperties(d.fd, plane->plane_id, DRM_MODE_OBJECT_PLANE)) {
+                    for(auto p = 0u; p < props->count_props; p += 1) {
+                        const auto prop = drmModeGetProperty(d.fd, props->props[p]);
+                        if(prop != nullptr && std::strcmp(prop->name, "type") == 0 && props->prop_values[p] == DRM_PLANE_TYPE_PRIMARY) {
+                            d.plane_id = plane->plane_id;
+                        }
+                        drmModeFreeProperty(prop);
+                    }
+                    drmModeFreeObjectProperties(props);
+                }
+            }
+            drmModeFreePlane(plane);
+        }
+        drmModeFreePlaneResources(planes);
+    }
+    auto req = drm_mode_create_dumb{.height = d.mode.vdisplay, .width = d.mode.hdisplay, .bpp = 32};
+    if(d.plane_id == 0 || drmIoctl(d.fd, DRM_IOCTL_MODE_CREATE_DUMB, &req) != 0) {
+        LOG_WARN(logger, "kms: no plane scaling, rendering at {}x{}", d.width, d.height);
+        d.plane_id = 0;
+        return;
+    }
+    d.dumb_handle = req.handle;
+    if(drmModeAddFB(d.fd, req.width, req.height, 24, 32, req.pitch, req.handle, &d.dumb_fb) != 0) {
+        LOG_WARN(logger, "kms: drmModeAddFB: {}, rendering at {}x{}", strerror(errno), d.width, d.height);
+        d.plane_id = 0;
+        return;
+    }
+    // the canvas' aspect, centred
+    d.dst_w  = std::min(d.width, d.height * 480 / 272);
+    d.dst_h  = std::min(d.height, d.width * 272 / 480);
+    d.dst_x  = (d.width - d.dst_w) / 2;
+    d.dst_y  = (d.height - d.dst_h) / 2;
+    d.width  = hu_w;
+    d.height = hu_h;
+    d.scaled = true;
+    LOG_INFO(logger, "kms: rendering {}x{}, scaled by plane {} to {}x{}+{}+{}", d.width, d.height, d.plane_id, d.dst_w, d.dst_h, d.dst_x, d.dst_y);
+}
 
 auto open_kms_display() -> std::unique_ptr<Display> {
     auto d = std::make_unique<KmsDisplay>();
@@ -262,7 +347,10 @@ auto open_kms_display() -> std::unique_ptr<Display> {
     d->saved_crtc = drmModeGetCrtc(d->fd, d->crtc_id);
     d->width      = d->mode.hdisplay;
     d->height     = d->mode.vdisplay;
-    LOG_INFO(logger, "kms: {} connector {} crtc {} mode {}x{}@{}", card, d->connector_id, d->crtc_id, d->width, d->height, d->mode.vrefresh);
+    if(d->width > hu_w || d->height > hu_h) {
+        setup_scaling(*d);
+    }
+    LOG_INFO(logger, "kms: {} connector {} crtc {} mode {}x{}@{}", card, d->connector_id, d->crtc_id, d->mode.hdisplay, d->mode.vdisplay, d->mode.vrefresh);
 
     d->gbm = gbm_create_device(d->fd);
     ensure(d->gbm != nullptr, "gbm_create_device");

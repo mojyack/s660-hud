@@ -1,6 +1,7 @@
 #include "sound.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -162,6 +163,9 @@ auto Sound::loop() -> void {
             const auto n = snd_pcm_writei(device, out.data() + done * 2, period - done);
             if(n < 0) {
                 // underrun (or suspend): restart, else give up on this period
+                if(n == -EPIPE) {
+                    LOG_WARN(logger, "sound: underrun (audio dropout)");
+                }
                 if(snd_pcm_recover(device, int(n), 1) < 0) {
                     LOG_WARN(logger, "sound: write failed: {}", snd_strerror(int(n)));
                     break;

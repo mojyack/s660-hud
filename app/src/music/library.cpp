@@ -2,13 +2,18 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
-#include <cstdio>
+
+#include <nlohmann/json.hpp>
+#include <sys/stat.h>
 
 #include <turbojpeg.h>
 #include <vorbis/vorbisfile.h>
@@ -23,7 +28,7 @@ struct Scanned {
     Track       track;
     std::string album, album_artist;
     int         year = 0;
-    int         no = 0; // track number (tag, else the file name's leading number), 0 = unknown
+    int         no   = 0; // track number (tag, else the file name's leading number), 0 = unknown
 };
 
 } // namespace music_scan
@@ -48,8 +53,8 @@ static auto replay_gain(vorbis_comment* const vc, const char* const gain_key, co
 static auto read_track(const std::filesystem::path& path) -> std::optional<Scanned> {
     auto vf = OggVorbis_File();
     ensure(ov_fopen(path.c_str(), &vf) == 0, "not an ogg vorbis file: {}", path.string());
-    auto  s  = Scanned();
-    auto* vc = ov_comment(&vf, -1);
+    auto  s          = Scanned();
+    auto* vc         = ov_comment(&vf, -1);
     s.track.path     = path.string();
     s.track.title    = tag(vc, "TITLE");
     s.track.artist   = tag(vc, "ARTIST");
@@ -113,7 +118,7 @@ static auto decode_jpeg(const std::string& path, const int min_side) -> Image {
     if(!buf.empty() && tj3DecompressHeader(tj, buf.data(), buf.size()) == 0) {
         const auto w = tj3Get(tj, TJPARAM_JPEGWIDTH), h = tj3Get(tj, TJPARAM_JPEGHEIGHT);
         // the smallest DCT scaling that keeps the short side >= min_side (fast for big covers)
-        auto n       = 0;
+        auto  n      = 0;
         auto* sf     = tj3GetScalingFactors(&n);
         auto  best   = tjscalingfactor{1, 1};
         auto  best_s = 1.0;
@@ -162,16 +167,97 @@ static auto box_blur(Image& img, const int r) -> void {
     }
 }
 
-auto scan_library(const std::string& root) -> Library {
-    namespace fs = std::filesystem;
-    auto by_dir  = std::map<std::string, std::vector<Scanned>>();
-    auto ec      = std::error_code();
+// the cache: one [path, mtime_ns, size, title, artist, duration, album,
+// album_artist, no, year, rg_track, rg_album] per file. Opening every .ogg
+// takes ~9 ms on the Zero 2W (ov_open seeks around to find the length), so
+// 2000 files would take ~18 s at every start; a stat per file is enough when
+// nothing changed.
+static auto file_key(const std::string& path) -> std::pair<int64_t, int64_t> {
+    struct stat st;
+    if(stat(path.c_str(), &st) != 0) {
+        return {-1, -1};
+    }
+    return {int64_t(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec, int64_t(st.st_size)};
+}
+
+static auto load_cache(const std::string& cache) -> std::map<std::string, std::pair<std::pair<int64_t, int64_t>, Scanned>> {
+    auto ret = std::map<std::string, std::pair<std::pair<int64_t, int64_t>, Scanned>>();
+    auto f   = std::ifstream(cache);
+    if(!f) {
+        return ret;
+    }
+    try {
+        for(const auto& e : nlohmann::json::parse(f)) {
+            auto s = Scanned{
+                .track = {
+                    .path     = e[0].get<std::string>(),
+                    .title    = e[3].get<std::string>(),
+                    .artist   = e[4].get<std::string>(),
+                    .duration = e[5].get<double>(),
+                    .rg_track = e[10].get<float>(),
+                    .rg_album = e[11].get<float>(),
+                },
+                .album        = e[6].get<std::string>(),
+                .album_artist = e[7].get<std::string>(),
+                .year         = e[9].get<int>(),
+                .no           = e[8].get<int>(),
+            };
+            auto path = s.track.path; // not s.track.path itself: the pair below moves s first
+            ret.emplace(std::move(path), std::pair(std::pair(e[1].get<int64_t>(), e[2].get<int64_t>()), std::move(s)));
+        }
+    } catch(const std::exception& ex) {
+        LOG_WARN(logger, "music cache {}: {}, rescanning", cache, ex.what());
+        ret.clear();
+    }
+    return ret;
+}
+
+static auto save_cache(const std::string& cache, const std::vector<std::pair<std::pair<int64_t, int64_t>, const Scanned*>>& all) -> void {
+    auto j = nlohmann::json::array();
+    for(const auto& [k, s] : all) {
+        j.push_back({s->track.path, k.first, k.second, s->track.title, s->track.artist, s->track.duration, s->album, s->album_artist, s->no, s->year, s->track.rg_track, s->track.rg_album});
+    }
+    const auto tmp = cache + ".tmp";
+    auto       ec  = std::error_code();
+    if(auto f = std::ofstream(tmp); !(f << j.dump() && f.flush()) || (f.close(), std::filesystem::rename(tmp, cache, ec), ec)) {
+        LOG_WARN(logger, "music cache {}: cannot write", cache);
+    }
+}
+
+auto scan_library(const std::string& root, const std::string& cache) -> Library {
+    namespace fs      = std::filesystem;
+    const auto t0     = std::chrono::steady_clock::now();
+    auto       cached = cache.empty() ? decltype(load_cache("")){} : load_cache(cache);
+    auto       by_dir = std::map<std::string, std::vector<Scanned>>();
+    auto       keys   = std::map<std::string, std::pair<int64_t, int64_t>>();
+    auto       ec     = std::error_code();
+    auto       misses = 0;
     for(auto it = fs::recursive_directory_iterator(root, fs::directory_options::follow_directory_symlink, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if(it->path().extension() == ".ogg") {
-            if(auto s = read_track(it->path())) {
-                by_dir[it->path().parent_path().string()].push_back(std::move(*s));
+        if(it->path().extension() != ".ogg") {
+            continue;
+        }
+        const auto path = it->path().string();
+        const auto key  = file_key(path);
+        auto       s    = std::optional<Scanned>();
+        if(const auto c = cached.find(path); c != cached.end() && c->second.first == key) {
+            s = std::move(c->second.second);
+        } else {
+            misses += 1;
+            s = read_track(it->path());
+        }
+        if(s) {
+            keys[path] = key;
+            by_dir[it->path().parent_path().string()].push_back(std::move(*s));
+        }
+    }
+    if(!cache.empty() && (misses > 0 || keys.size() != cached.size())) {
+        auto all = std::vector<std::pair<std::pair<int64_t, int64_t>, const Scanned*>>();
+        for(const auto& [dir, ts] : by_dir) {
+            for(const auto& t : ts) {
+                all.emplace_back(keys[t.track.path], &t);
             }
         }
+        save_cache(cache, all);
     }
     if(ec) {
         LOG_WARN(logger, "music {}: {}", root, ec.message());
@@ -192,12 +278,14 @@ auto scan_library(const std::string& root) -> Library {
             lib.tracks.push_back(std::move(s.track));
         }
     }
-    LOG_INFO(logger, "music {}: {} albums, {} tracks", root, lib.albums.size(), lib.tracks.size());
+    LOG_INFO(logger, "music {}: {} albums, {} tracks, {} read ({} ms)", root, lib.albums.size(), lib.tracks.size(), misses,
+             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
     return lib;
 }
 
 auto load_cover(const std::string& album_dir) -> Cover {
     constexpr auto size = Cover::art_size;
+    const auto     t0   = std::chrono::steady_clock::now();
     auto           src  = decode_jpeg(album_dir + "/cover.jpg", size);
     if(src.px.empty()) {
         return {};
@@ -206,7 +294,7 @@ auto load_cover(const std::string& album_dir) -> Cover {
     // center crop to a square (music-hu.md), resampled to art_size
     const auto side = std::min(src.w, src.h);
     const auto ox = (src.w - side) / 2.f, oy = (src.h - side) / 2.f;
-    const auto k  = float(side) / size;
+    const auto k = float(side) / size;
     cover.art.resize(size_t(size) * size * 3);
     for(auto y = 0; y < size; y += 1) {
         for(auto x = 0; x < size; x += 1) {
@@ -221,8 +309,8 @@ auto load_cover(const std::string& album_dir) -> Cover {
     // Blurred small: 64 px art (+8 px transparent margin) with alpha, so the
     // blur fades out past the art's edges as in the mock.
     constexpr auto art_px = 64, pad = 8, bw = art_px + 2 * pad;
-    auto           blur   = Image{.w = bw, .h = bw, .ch = 4, .px = std::vector<uint8_t>(size_t(bw) * bw * 4)};
-    const auto     step   = size / art_px;
+    auto           blur = Image{.w = bw, .h = bw, .ch = 4, .px = std::vector<uint8_t>(size_t(bw) * bw * 4)};
+    const auto     step = size / art_px;
     for(auto y = 0; y < art_px; y += 1) {
         for(auto x = 0; x < art_px; x += 1) {
             for(auto c = 0; c < 3; c += 1) {
@@ -252,12 +340,15 @@ auto load_cover(const std::string& album_dir) -> Cover {
             const auto u = (sx + 20) / 520 * art_px + pad - .5f, v = (sy + 150) / 520 * art_px + pad - .5f;
             const auto a = blur.bilinear(u, v, 3) / 255 * .75f;
             for(auto c = 0; c < 3; c += 1) {
-                const auto g   = float(c == 0 ? grad.r : c == 1 ? grad.g : grad.b);
-                const auto d   = float(c == 0 ? bg1.r : c == 1 ? bg1.g : bg1.b);
-                const auto img = blur.bilinear(u, v, c) * .75f; // premultiplied (transparent margin is 0)
+                const auto g                                    = float(c == 0 ? grad.r : c == 1 ? grad.g
+                                                                                                 : grad.b);
+                const auto d                                    = float(c == 0 ? bg1.r : c == 1 ? bg1.g
+                                                                                                : bg1.b);
+                const auto img                                  = blur.bilinear(u, v, c) * .75f; // premultiplied (transparent margin is 0)
                 cover.bg[(size_t(y) * Cover::bg_w + x) * 3 + c] = uint8_t(std::clamp((g * (1 - a) + img) * .45f + d * .55f, 0.f, 255.f));
             }
         }
     }
+    LOG_INFO(logger, "cover {}: {} ms", album_dir, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
     return cover;
 }

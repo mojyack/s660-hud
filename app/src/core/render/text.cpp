@@ -1,6 +1,10 @@
 #include <algorithm>
 #include <climits>
+#include <thread>
 #include <vector>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "../log.hpp"
 #include "text.hpp"
@@ -33,6 +37,23 @@ auto key(const FontSize size, const char32_t cp) -> uint64_t {
 auto TextCache::init(const Renderer& r, const char* const regular, const char* const bold) -> bool {
     renderer = &r;
     ensure(FT_Init_FreeType(&ft) == 0);
+    // a glyph whose outline is not in the page cache yet costs ~3 ms on the
+    // Zero 2W (SD reads scattered over a 20 MB .ttc) instead of 0.1 ms, so a
+    // new song title dropped frames. Read both files into the page cache in
+    // the background (1.7 s; POSIX_FADV_WILLNEED alone reads only 512 KB per call).
+    // ponytail: the page cache may drop them under memory pressure;
+    // FT_New_Memory_Face (+40 MB RSS) if that shows up as jank.
+    std::thread([paths = std::array<std::string, 2>{regular, bold}] {
+        for(const auto& path : paths) {
+            if(const auto fd = open(path.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
+                const auto size = lseek(fd, 0, SEEK_END);
+                for(auto off = off_t(0); off < size; off += 1 << 19) {
+                    posix_fadvise(fd, off, 1 << 19, POSIX_FADV_WILLNEED);
+                }
+                close(fd);
+            }
+        }
+    }).detach();
     struct Spec {
         const char* path;
         int         px;

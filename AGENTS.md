@@ -8,6 +8,17 @@ utilize HONDA S660's center display in three ways:
 - this host is for AI agents. you can install packages with "doas pacman ..." freely.
 - do avoid redoing work, ask user for any uncertains.
 
+# dev setup
+## pattern A: Pi Zero 2W over NFS
+```
+host (x86)
+  /tmp/mnt/sd                    Pi rootfs (NFS mount of the Pi's /)
+  /home/mojyack/build/s660-hud   bind mount of the Pi's s660-hud
+Pi Zero 2W (ssh 192.168.130.116)
+  /                              NFS export to the host
+```
+- never compile on the Pi (413 MB RAM: OOM). cross-build on the host: `cd app && meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross`
+
 # HU UI: animate every change
 everything drawn on the head unit (nav, HUD, music, notices) must change smoothly, never in a single frame:
 - anything that appears, disappears, moves, resizes, rotates or switches content animates (slide / fade / ease / crossfade).

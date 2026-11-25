@@ -167,7 +167,7 @@ auto App::init(const Options& o) -> bool {
         vehicle_live.open(opts.vehicle_socket);
     }
     if(!opts.music_dir.empty()) {
-        library_scan    = std::async(std::launch::async, scan_library, opts.music_dir);
+        library_scan    = std::async(std::launch::async, scan_library, opts.music_dir, opts.data_dir + "/music-cache.json");
         music.empty_msg = "曲を読み込んでいます…";
     } else {
         music.empty_msg  = "音楽のフォルダがありません";
@@ -546,7 +546,7 @@ auto App::frame(const double real_dt) -> void {
     update_music(real_dt);
     vehicle.poll(clock.sim_time, [this](const Rcn& r, const double t) { hud.push(r, t); });
     vehicle_live.poll([this](const Rcn& r) { hud.push(r, clock.sim_time); });
-    renderer->begin_frame(display->width, display->height, stretch);
+    renderer->begin_frame(display->width, display->height, stretch || display->scaled);
     if(const auto* const want = hu_screen(); shown_screen.empty()) {
         shown_screen = want;
     } else if(shown_screen != want) {

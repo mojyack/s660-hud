@@ -88,6 +88,10 @@ meson setup build && ninja -C build -j3       # 約 1 分。実行ファイル b
 # ASan / UBSan
 meson setup build-asan -Db_sanitize=address,undefined -Db_lundef=false && ninja -C build-asan -j2
 ```
+**Zero 2W 向け（クロスビルド）**: Zero 2W（RAM 413 MB）の上ではメモリが足りず、コンパイラが OOM で落ちる。x86 のホストで、NFS でマウントした Pi の rootfs（`/tmp/mnt/sd`）を sysroot にしてビルドする（clang + lld、`cross/pi.ini`）:
+```sh
+meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross   # Pi で ./build-cross/s660-hud
+```
 libvalhalla は `third_party/prefix` から自動で見つける。既定の buildtype は `debugoptimized`（debug の -O0 は地図描画が 20 ms かかり、性能を表さない）。
 
 確認用ツール:
@@ -113,7 +117,7 @@ git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs c
 | 3. 経路探索タイル | `CONCURRENCY=2 sh valhalla/build-tiles.sh data/shikoku.osm.pbf data/valhalla` | 1 分 38 秒 | 673 MB | `data/valhalla/tiles.tar` 152 MiB（+ 同じ内容の `tiles/`） |
 | 4. 地図タイル | `sh scripts/build-maptiles.sh` | 20 秒（初回は海のポリゴン約 900MB のダウンロード） | 414 MiB | `data/map/shikoku.nmap` 73 MiB |
 
-アプリは `--data DIR`（既定 `data`。無ければ実行ファイルの `../data`）から `valhalla/valhalla.json`（+ `tiles.tar`）と `map/japan.nmap`（無ければ `map/*.nmap` の最初の 1 つ。環境変数 `NAV_MAP` で差し替え）を読む。どちらも無ければ、スタブの経路・格子の地図で動く。
+アプリは `--data DIR`（既定 `data`。無ければ実行ファイルの `../data`）から `valhalla/valhalla.json`（+ `tiles.tar`）と `music-cache.json`（音楽ライブラリのキャッシュ、自動で作る）と `map/japan.nmap`（無ければ `map/*.nmap` の最初の 1 つ。環境変数 `NAV_MAP` で差し替え）を読む。どちらも無ければ、スタブの経路・格子の地図で動く。
 
 ### 日本全域（2026-11-24、x86_64 / 32 GB）
 - 入力: Geofabrik の `japan-latest.osm.pbf`（切り出しなし）。手順と数字は `scripts/README.md` の「日本全域」。
@@ -129,7 +133,7 @@ git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs c
 | 接続先 | 起動 | 表示 |
 |---|---|---|
 | S660 の HU（HDMI、720×480、HU 側を「ワイド」設定） | `--display hu` | 全画面で 720×480 に引き伸ばす（既存の `hud -f` と同じ）。HU がパネル 480×272 に縮小する |
-| ウィンドウ（sway など） | （指定なし = `--display window`） | 960×544 のウィンドウ、サイズ変更可、整数倍。KMS（PC モニタ）では全画面、縦横比を保って整数倍（1920×1080 なら 3 倍 = 1440×816、周りは黒） |
+| ウィンドウ（sway など） | （指定なし = `--display window`） | 960×544 のウィンドウ、サイズ変更可、整数倍。KMS（PC モニタ）は下の注を参照 |
 | 画面なし | `--display headless` | EGL surfaceless + FBO、音なし。固定ステップのシミュレーション（下記「画面なしの検証モード」） |
 
 出力は `--display headless` なら画面なし、`WAYLAND_DISPLAY` があれば Wayland のウィンドウ、それ以外は KMS（DRM に直接）。`NAV_DISPLAY=kms|wayland|headless` で指定できる。
@@ -141,6 +145,8 @@ cat /sys/class/drm/card*-HDMI-A-*/status        # connected になっている�
 ./build/s660-hud --display hu   # HU
 ./build/s660-hud                # PC モニタ
 ```
+- HU の 720×480 より大きいモード（PC モニタ）では、`--display` によらず HU と同じ 720×480 に描き、表示コントローラ（VC4 の HVS）がプライマリプレーンを縦横比 480:272 で画面いっぱいに拡大する（GPU を使わない）。
+  モードの大きさで描くと Zero 2W では 1280×720 でも 30 fps に落ちた（GPU の描画）。これで 1280×720 で 60 fps、HU と同じ描画の負荷になる。プレーンの拡大ができないときはモードの大きさで描く（WARN）
 - `/dev/dri/card*`（`video` グループ）と、キーボードを読むなら `/dev/input/event*`（`input` グループ）へのアクセス権が要る。
 - 他のプロセス（sway、`proto/hud/hud` など）が DRM master を持っていると開けない。先に止める。
 - 接続された出力に今設定されているモード（HU なら 720×480@60）をそのまま使う。無ければその出力の推奨モード。カードは `NAV_DRM_CARD=/dev/dri/cardN` で指定できる（既定: 出力がつながっている最初のカード）。
@@ -200,7 +206,7 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `--vehicle-socket [PATH]` | HUD の車両データ: ftavnd（`docs/ftavn-daemon.md`）から実時間で受ける（PATH を省くと `/run/ftavn.sock`）。RCN を 100 ms で購読する。ftavnd がいない・再起動したときは 1 秒ごとにつなぎ直す |
 | `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 でサーバを立てない。`--script` からの API は使える）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
 
-環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）。
+環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_DRM_MODE`（KMS のモードを `WxH` で指定。PC モニタで HU の 720x480 を試す）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）。
 
 ### デモルート（`scripts/demo/*.txt`）
 `--script` で読ませる。出発地（`POST /debug/position`）・探索条件（`PUT /settings`）・目的地（`POST /dest`）を 0 秒目に送る。座標はすべて四国の PBF の OSM 地物から取った（`scripts/find-pois.sh`、オンラインのジオコーダは使っていない）。

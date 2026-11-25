@@ -18,6 +18,9 @@
 struct Display {
     int width  = 0; // current output framebuffer size, px
     int height = 0;
+    // the output scales the framebuffer to the screen itself (KMS plane on a
+    // big monitor): draw the canvas stretched over the whole framebuffer
+    bool scaled = false;
 
     coop::SingleEvent                  presented;
     std::function<void(uint32_t code)> on_key;   // linux input key code (KEY_*), on press
