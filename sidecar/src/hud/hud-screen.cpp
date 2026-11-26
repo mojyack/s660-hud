@@ -59,10 +59,10 @@ auto bump(const float u) -> float {
     return u < .4f ? ease_out(u / .4f) : u < .5f ? 1.f
                                                  : 1 - ease_io((u - .5f) / .5f);
 }
-// white around 0, full red (+) / blue (-) from 60 % of the scale on
+// blue to red, half-way at 0; full blue (-) / red (+) from 60 % of the scale on
 auto boost_col(const float b) -> Color {
     const auto k = std::min(1.f, (b > 0 ? b / bmax : b / bmin) / .6f);
-    return mix(colors::txt, b > 0 ? colors::red : colors::blue, k);
+    return mix(colors::blue, colors::red, .5f + (b > 0 ? k : -k) / 2);
 }
 
 // ---- drawing helpers ----
@@ -718,27 +718,34 @@ auto HudScreen::render() -> void {
         if(const auto pa = am * ca; pa > .003f) {
             const auto     dx = 16 * (1 - ca) + (leaving ? 16 * (1 - am) : 0);
             constexpr auto y = 28.f, w = 154.f, h = 126.f;
-            const auto     x  = 318 + dx;
+            const auto     x = 318 + dx;
+            // plot y0..y1: 0-120 Nm = 0-60 kW
+            constexpr auto y0 = y + 30, y1 = y + h - 18;
             const auto     rx = [&](const float rpm) { return x + 6 + (w - 12) * (rpm - 1000) / 7000; };
-            const auto     ty = [&](const float nm) { return y + h - 18 - (h - 46) * nm / 120; };
-            const auto     py = [&](const float kw) { return y + h - 18 - (h - 46) * kw / 60; };
+            const auto     ty = [&](const float nm) { return y1 - (y1 - y0) * nm / 120; };
+            const auto     py = [&](const float kw) { return ty(kw * 2); };
             b.round_rect(x, y, w, h, 4, with_a(panel, pa));
             for(auto k = 2; k <= 8; k += 2) {
-                b.rect(rx(k * 1000.f) - .75f, y + 30, 1.5f, h - 48, with_a(colors::dim, pa));
+                b.rect(rx(k * 1000.f) - .75f, y0, 1.5f, y1 - y0, with_a(colors::dim, pa));
             }
+            for(auto k = 0; k <= 3; k += 1) {
+                b.rect(rx(1000), ty(k * 40.f) - .75f, rx(8000) - rx(1000), 1.5f, with_a(colors::dim, pa));
+            }
+            auto mtq = 0.f, mkw = 0.f;
             for(auto i = 0; i < int(bins.size()); i += 1) {
                 if(bins[i] < 0) {
                     continue;
                 }
                 const auto rpm = 1000.f + (i + .5f) * bin_rpm;
                 const auto kw  = bins[i] * rpm * 2 * pi_f / 60000;
+                mtq = std::max(mtq, bins[i]), mkw = std::max(mkw, kw);
                 b.rect(rx(rpm) - 1.5f, ty(bins[i]) - 1.5f, 3, 3, with_a(colors::sub, pa));
                 b.rect(rx(rpm) - 1.5f, py(kw) - 1.5f, 3, 3, with_a(colors::red, pa));
             }
             const auto tq = std::max(0.f, v.tq), kw = tq * v.rpm * 2 * pi_f / 60000;
             if(v.rpm >= 1000 && v.rpm <= 8000) {
                 const auto cx = rx(v.rpm);
-                b.rect(cx - 1, y + 30, 2, h - 48, with_a(colors::txt, pa * .5f));
+                b.rect(cx - 1, y0, 2, y1 - y0, with_a(colors::txt, pa * .5f));
                 b.disc({cx, ty(tq)}, 4.5f, with_a(colors::txt, pa), 12);
                 b.disc({cx, py(kw)}, 5.5f, with_a(colors::txt, pa), 12);
                 b.disc({cx, py(kw)}, 3.5f, with_a(colors::red, pa), 12);
@@ -747,16 +754,24 @@ auto HudScreen::render() -> void {
                 std::snprintf(buf.data(), buf.size(), "%d", k);
                 c.txt(FontSize::hud_xs, buf.data(), rx(k * 1000.f), y + h - 4, Align::center, with_a(colors::off, pa));
             }
-            std::snprintf(buf.data(), buf.size(), "%.1f", kw);
+            // the peaks on top
+            std::snprintf(buf.data(), buf.size(), "%.1f", mkw);
             auto tx = x + 8;
             c.txt(FontSize::hud_kw, buf.data(), tx, y + 20, Align::left, with_a(colors::red, pa));
             tx += c.width(FontSize::hud_kw, buf.data()) + 2;
             c.txt(FontSize::hud_xs, "kW", tx, y + 20, Align::left, with_a(colors::sub, pa));
             tx += c.width(FontSize::hud_xs, "kW") + 8;
-            std::snprintf(buf.data(), buf.size(), "%.0f", tq);
+            std::snprintf(buf.data(), buf.size(), "%.0f", mtq);
             c.txt(FontSize::hud_kw, buf.data(), tx, y + 20, Align::left, with_a(colors::txt, pa));
             tx += c.width(FontSize::hud_kw, buf.data()) + 2;
             c.txt(FontSize::hud_xs, "Nm", tx, y + 20, Align::left, with_a(colors::sub, pa));
+            // the current values in the plot's bottom right, where no full-load dot comes
+            std::snprintf(buf.data(), buf.size(), "%.0f", tq);
+            tx = rx(8000) - 2;
+            c.txt(FontSize::hud_xs, buf.data(), tx, y1 - 4, Align::right, with_a(colors::txt, pa));
+            tx -= c.width(FontSize::hud_xs, "000") + 8; // up to 3 digits: the power stays put
+            std::snprintf(buf.data(), buf.size(), "%.1f", kw);
+            c.txt(FontSize::hud_xs, buf.data(), tx, y1 - 4, Align::right, with_a(colors::red, pa));
         }
         // pedal trace: the last 10 s, accelerator (green) and brake (red)
         const auto ta = leaving ? 1.f : build(tb, .2f, .3f);
@@ -839,7 +854,7 @@ auto HudScreen::render() -> void {
                 continue;
             }
             buf[0] = char('0' + g), buf[1] = 0;
-            c.txt(FontSize::hud_gear, buf.data(), gx, ycen + fs * .36f, Align::center, with_a(colors::txt, alpha), fs / 104);
+            c.txt(FontSize::hud_gear, buf.data(), gx, ycen + fs * 40 / 104, Align::center, with_a(colors::txt, alpha), fs / 104);
         }
         const auto     cnt      = T ? ramp(*T, .5f, .6f) : 1.f;
         const TileSpec specs[3] = {{Ico::water, v.water, "°C", 40, 120, "%.0f", 60, 105},
