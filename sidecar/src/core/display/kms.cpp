@@ -58,7 +58,7 @@ struct KmsDisplay : Display {
     // on the HU and let the display controller scale the primary plane to the
     // screen (no GPU cost; at 1280x720 rendering at the mode's size was 30 fps)
     uint32_t                    plane_id    = 0;              // the CRTC's primary plane, 0: no scaling
-    uint32_t                    dumb_handle = 0, dumb_fb = 0; // black, mode-sized: drmModeSetCrtc needs one
+    uint32_t                    dumb_handle = 0, dumb_fb = 0; // black, mode-sized (show_black); the scaled plane's CRTC fb
     int                         dst_x = 0, dst_y = 0, dst_w = 0, dst_h = 0;
     std::vector<FileDescriptor> keyboards;
     coop::SingleEvent           never;
@@ -256,6 +256,27 @@ auto pick_output(KmsDisplay& d) -> bool {
 // the HU's mode: what the app renders on a bigger screen
 constexpr auto hu_w = 720, hu_h = 480;
 
+// a black, mode-sized framebuffer (dumb buffers come zeroed), shown at once:
+// the HDMI sink (HU, monitor) takes 1-3 s to lock onto a new signal, so start
+// that before the GL driver and the app's loading, not with the first frame
+// (the HUD opening played unseen). The first frame keeps the same mode, so the
+// sink does not resync. On failure the first frame sets the mode.
+static auto show_black(KmsDisplay& d) -> void {
+    auto req = drm_mode_create_dumb{.height = d.mode.vdisplay, .width = d.mode.hdisplay, .bpp = 32};
+    if(drmIoctl(d.fd, DRM_IOCTL_MODE_CREATE_DUMB, &req) != 0) {
+        LOG_WARN(logger, "kms: create dumb: {}", strerror(errno));
+        return;
+    }
+    d.dumb_handle = req.handle;
+    if(drmModeAddFB(d.fd, req.width, req.height, 24, 32, req.pitch, req.handle, &d.dumb_fb) != 0) {
+        LOG_WARN(logger, "kms: drmModeAddFB: {}", strerror(errno));
+        return;
+    }
+    if(drmModeSetCrtc(d.fd, d.crtc_id, d.dumb_fb, 0, 0, &d.connector_id, 1, &d.mode) != 0) {
+        LOG_WARN(logger, "kms: early drmModeSetCrtc: {}", strerror(errno));
+    }
+}
+
 // a 720x480 framebuffer on the primary plane, scaled to the canvas' aspect
 // (480x272) centred on the screen; on failure the framebuffer stays mode-sized
 static auto setup_scaling(KmsDisplay& d) -> void {
@@ -291,15 +312,8 @@ static auto setup_scaling(KmsDisplay& d) -> void {
         }
         drmModeFreePlaneResources(planes);
     }
-    auto req = drm_mode_create_dumb{.height = d.mode.vdisplay, .width = d.mode.hdisplay, .bpp = 32};
-    if(d.plane_id == 0 || drmIoctl(d.fd, DRM_IOCTL_MODE_CREATE_DUMB, &req) != 0) {
+    if(d.plane_id == 0 || d.dumb_fb == 0) {
         LOG_WARN(logger, "kms: no plane scaling, rendering at {}x{}", d.width, d.height);
-        d.plane_id = 0;
-        return;
-    }
-    d.dumb_handle = req.handle;
-    if(drmModeAddFB(d.fd, req.width, req.height, 24, 32, req.pitch, req.handle, &d.dumb_fb) != 0) {
-        LOG_WARN(logger, "kms: drmModeAddFB: {}, rendering at {}x{}", strerror(errno), d.width, d.height);
         d.plane_id = 0;
         return;
     }
@@ -347,6 +361,7 @@ auto open_kms_display() -> std::unique_ptr<Display> {
     d->saved_crtc = drmModeGetCrtc(d->fd, d->crtc_id);
     d->width      = d->mode.hdisplay;
     d->height     = d->mode.vdisplay;
+    show_black(*d);
     if(d->width > hu_w || d->height > hu_h) {
         setup_scaling(*d);
     }
