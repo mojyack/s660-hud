@@ -122,9 +122,10 @@ auto Renderer::begin_frame(const int w, const int h, const bool stretch) -> void
         vw = float(w);
         vh = float(h);
     } else {
-        const auto s = std::max(1, std::min(w / logical_w, h / logical_h));
-        vw           = float(logical_w * s);
-        vh           = float(logical_h * s);
+        // fit, keeping the aspect ratio (letterboxed)
+        const auto s = std::min(float(w) / logical_w, float(h) / logical_h);
+        vw           = std::round(logical_w * s);
+        vh           = std::round(logical_h * s);
         vx           = std::floor((w - vw) / 2);
         vy           = std::floor((h - vh) / 2);
     }

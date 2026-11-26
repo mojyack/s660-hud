@@ -7,4 +7,4 @@ export NAV_ALSA_DEVICE="plug:\"hdmi:CARD=$card,DEV=0\""
 # per-board settings, editable in normal mode (the root is ro in car mode): e.g. NAV_DRM_MODE=1280x720
 # for a PC monitor (the HU's 720x480 flickers on the dev monitor). delete the file for the HU
 [ -f /data/sidecar/env ] && set -a && . /data/sidecar/env && set +a
-exec /opt/s660/sidecar --display hu --data /data/sidecar --www /opt/s660/ui/phone --vehicle-socket --music /srv/music
+exec /opt/s660/sidecar --display kms --data /data/sidecar --www /opt/s660/ui/phone --vehicle-socket --music /srv/music

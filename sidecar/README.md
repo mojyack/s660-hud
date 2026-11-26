@@ -11,7 +11,7 @@ HONDA S660 の HU（センターディスプレイ）に HDMI で映すための
 - 情報帯（次の案内の矢印・距離、残り距離、到着予定、車速）と、案内地点への接近時に左半分に開く拡大パネル（拡大図、大きな矢印、カウントダウン、交差点名・路線番号・道路名・方面）
 - SE（予告 / 直前 / 通過 / リルート / 到着。合成音）
 - 経路外の検出（30 m × 3 秒）と自動リルート、到着の検出
-- 画面なしの検証モード（`--display headless`、`--record`、`--script`、`--stats`）
+- 画面なしの検証モード（`--display none`、`--record`、`--script`、`--stats`）
 
 β1 に**含まない**もの: Web UI・共有 URL・実 GNSS（UART）・HUD 画面との統合・Zero 2W での確認・日本全域（パイプラインは対応済み、未実行）。
 
@@ -23,7 +23,7 @@ sidecar/
   submodules.txt       submod で取り込む依存（cutil, cutil-macros, towl）
   src/                 アプリのソース
     main.cpp, args.hpp       入口・起動オプション
-    app.*                    出力・メインループ・シミュレーション時刻、共通キー（F P S Q）、スクリプト、録画、統計
+    app.*                    出力・メインループ・シミュレーション時刻、共通キー（F P S Q）・画面キー（F1〜F4）、スクリプト、録画、統計
     core/                    HUD・音楽と共有する部品
       display/                 出力: KMS（GBM + EGL、ページフリップ）、Wayland（xdg-shell、frame コールバック）、画面なし（EGL surfaceless）
       render/                  GLES2 の描画（太線・三角形・GeomBatch）、TextCache（FreeType + グリフアトラス）
@@ -138,20 +138,19 @@ git ls-files '*.cpp' '*.hpp' '*.cc' | grep -v '^tools/maptile/vendor/' | xargs c
 
 | 接続先 | 起動 | 表示 |
 |---|---|---|
-| S660 の HU（HDMI、720×480、HU 側を「ワイド」設定） | `--display hu` | 全画面で 720×480 に引き伸ばす（既存の `hud -f` と同じ）。HU がパネル 480×272 に縮小する |
-| ウィンドウ（sway など） | （指定なし = `--display window`） | 960×544 のウィンドウ、サイズ変更可、整数倍。KMS（PC モニタ）は下の注を参照 |
-| 画面なし | `--display headless` | EGL surfaceless + FBO、音なし。固定ステップのシミュレーション（下記「画面なしの検証モード」） |
+| KMS（DRM に直接。S660 の HU: HDMI、720×480、HU 側を「ワイド」設定） | `--display kms` | 出力全体に引き伸ばす（HU なら 720×480。HU がパネル 480×272 に縮小する）。PC モニタは下の注を参照 |
+| Wayland のウィンドウ（sway など） | `--display wayland` | 960×544 のウィンドウ、サイズ変更可、縦横比を保ってウィンドウに合わせる |
+| 画面なし | `--display none` | EGL surfaceless + FBO、音なし。固定ステップのシミュレーション（下記「画面なしの検証モード」） |
 
-出力は `--display headless` なら画面なし、`WAYLAND_DISPLAY` があれば Wayland のウィンドウ、それ以外は KMS（DRM に直接）。`NAV_DISPLAY=kms|wayland|headless` で指定できる。
+`--display` を省くと、`WAYLAND_DISPLAY` があれば `wayland`、無ければ `kms`。
 どの出力でも描画ループはブロックしない: `swap()` はすぐ戻り、そのフレームが画面に出たこと（KMS のページフリップ完了 / Wayland の frame コールバック）を coop のイベントで待つ。
 
 **sway なし（KMS）で起動する**:
 ```sh
 cat /sys/class/drm/card*-HDMI-A-*/status        # connected になっている出力があるか（HU は HDMI-A-2 で確認済み）
-./build/sidecar --display hu   # HU
-./build/sidecar                # PC モニタ
+./build/sidecar --display kms   # HU・PC モニタ（sway の外なら --display は省いてよい）
 ```
-- HU の 720×480 より大きいモード（PC モニタ）では、`--display` によらず HU と同じ 720×480 に描き、表示コントローラ（VC4 の HVS）がプライマリプレーンを縦横比 480:272 で画面いっぱいに拡大する（GPU を使わない）。
+- HU の 720×480 より大きいモード（PC モニタ）では、HU と同じ 720×480 に描き、表示コントローラ（VC4 の HVS）がプライマリプレーンを縦横比 480:272 で画面いっぱいに拡大する（GPU を使わない）。
   モードの大きさで描くと Zero 2W では 1280×720 でも 30 fps に落ちた（GPU の描画）。これで 1280×720 で 60 fps、HU と同じ描画の負荷になる。プレーンの拡大ができないときはモードの大きさで描く（WARN）
 - `/dev/dri/card*`（`video` グループ）と、キーボードを読むなら `/dev/input/event*`（`input` グループ）へのアクセス権が要る。
 - 他のプロセス（sway、`proto/hud/hud` など）が DRM master を持っていると開けない。先に止める。
@@ -167,14 +166,13 @@ doas sh -c 'V=/sys/kernel/config/vkms/s660-vkms; mkdir $V $V/planes/plane0 $V/cr
   echo 1 > $V/planes/plane0/type
   ln -s $V/crtcs/crtc0 $V/planes/plane0/possible_crtcs/; ln -s $V/crtcs/crtc0 $V/encoders/encoder0/possible_crtcs/
   ln -s $V/encoders/encoder0 $V/connectors/connector0/possible_encoders/; echo 1 > $V/enabled'
-NAV_DISPLAY=kms NAV_DRM_CARD=/dev/dri/card2 ./build/sidecar --script scripts/demo/city.txt --stats   # カード番号は ls /dev/dri で確認
+NAV_DRM_CARD=/dev/dri/card2 ./build/sidecar --script scripts/demo/city.txt --display kms --stats   # カード番号は ls /dev/dri で確認
 ```
 vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の密な所では 60 fps を割る。ページフリップによる進み方の確認用。
 
-**sway の中で起動する**: `./build/sidecar --script scripts/demo/city.txt`（全画面なら `--display hu`、または sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
+**sway の中で起動する**: `./build/sidecar --script scripts/demo/city.txt`（全画面なら sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
 
 **オーディオ（HDMI 音声）**: 音楽と SE を 1 本のステレオ 44.1 kHz のストリームにして ALSA のデバイス（`NAV_ALSA_DEVICE`、既定 `default`）に出す。専用の音声スレッドが書く（ブロックする書き込み。バッファ約 100 ms）。何も鳴らないときも無音を流し続ける。HU は HDMI 音声を鳴らすことを確認済み。
-画面なしで音を確かめるときは `NAV_DISPLAY=headless`（`--display headless` は付けない）: 実時間で動き、音も出る。
 - 起動時のログ `sound: audio device opened (48000 Hz)` / `sound: no audio device (...), continuing silent` で状態が分かる。デバイスが無くても落ちない。
 - HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認する。
 - 既定のデバイスが HDMI にならないときは `NAV_ALSA_DEVICE` で指定する（例: `aplay -L` に出る `hdmi:CARD=vc4hdmi0` など）か、`~/.asoundrc` の `defaults.pcm.card` を vc4hdmi のカード番号にする。音を出さずに試すなら `NAV_ALSA_DEVICE=null`。
@@ -190,6 +188,9 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `P` | 一時停止 / 再開 |
 | `D` | 経路外へ逸脱（次の右左折を曲がり損ねて直進する。リルートの確認用） |
 | `Q` / `Esc` | 終了 |
+| `F1` / `F2` / `F3` / `F4` | HU の画面: 自動（経路があればナビ、無ければ HUD）/ HUD / ナビ / 音楽（スマホの画面ボタンと同じ） |
+| `N` / `B` / `K` | 音楽: 次の曲 / 前の曲 / 再生・一時停止 |
+| `G` / `U` / `R` | 音楽: 再生範囲 / シャッフル / リピートを切り替える |
 | `V` | HUD: Select スイッチを反転する（車が無くてもスポーツ画面を確認できる） |
 | `O` | HUD: オープニングをもう一度流す |
 
@@ -198,7 +199,7 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 ### 起動オプション
 | オプション | 意味 |
 |---|---|
-| `--display MODE` | 表示モード（上記）: `window`（既定）/ `hu` / `headless` |
+| `--display MODE` | 表示モード（上記）: `wayland` / `kms` / `none`（既定: `WAYLAND_DISPLAY` があれば `wayland`、無ければ `kms`） |
 | `--speed N` | 最初の早送り（1 / 4 / 16） |
 | `--max-sim-time SEC` | シミュレーション時刻 SEC 秒で終了（省略時は画面ありなら無制限、画面なしは 60 秒。長いルートは 9000 程度に） |
 | `--fps N` | 画面なしのシミュレーションのフレームレート（既定 30） |
@@ -211,7 +212,7 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `--vehicle-socket [PATH]` | HUD の車両データ: ftavnd（`docs/ftavn-daemon.md`）から実時間で受ける（PATH を省くと `/run/ftavn.sock`）。RCN を 100 ms で購読する。ftavnd がいない・再起動したときは 1 秒ごとにつなぎ直す |
 | `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 でサーバを立てない。`--script` からの API は使える）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
 
-環境変数: `NAV_DISPLAY`（`kms` / `wayland` / `headless`）、`NAV_DRM_CARD`（KMS のカード）、`NAV_DRM_MODE`（KMS のモードを `WxH` で指定。PC モニタで HU の 720x480 を試す）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）。
+環境変数: `NAV_DRM_CARD`（KMS のカード）、`NAV_DRM_MODE`（KMS のモードを `WxH` で指定。PC モニタで HU の 720x480 を試す）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）。
 
 ### デモルート（`scripts/demo/*.txt`）
 `--script` で読ませる。出発地（`POST /debug/position`）・探索条件（`PUT /settings`）・目的地（`POST /dest`）を 0 秒目に送る。座標はすべて四国の PBF の OSM 地物から取った（`scripts/find-pois.sh`、オンラインのジオコーダは使っていない）。
@@ -225,9 +226,9 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 
 ## 画面なしの検証モード
 ```sh
-./build/sidecar --display headless --script scripts/demo/city.txt --speed 16 --max-sim-time 9000             # 到着の 2 秒後に終了
-./build/sidecar --display headless --script scripts/demo/toll.txt --speed 4 --record /tmp/rec --record-every 75
-NAV_FPS_CAP=30 ./build/sidecar --display headless --script scripts/demo/city.txt --max-sim-time 9000 --stats # 実時間（×1）の性能
+./build/sidecar --display none --script scripts/demo/city.txt --speed 16 --max-sim-time 9000             # 到着の 2 秒後に終了
+./build/sidecar --display none --script scripts/demo/toll.txt --speed 4 --record /tmp/rec --record-every 75
+NAV_FPS_CAP=30 ./build/sidecar --display none --script scripts/demo/city.txt --max-sim-time 9000 --stats # 実時間（×1）の性能
 ```
 - 画面なしの 1 フレームは `早送り倍率 / fps` 秒のシミュレーション時刻。探索中はシミュレーション時刻を止める（最大 30 秒）ので、同じ入力なら通常ビルドでも ASan でも同じ時刻に同じイベントが出る。ETA の時計は 12:00 起点に固定。
 - `--script` の形式: 1 行に `<シミュレーション秒> <キー>` か `<シミュレーション秒> <METHOD> <path> [JSON]`、`#` 以降はコメント。キーは上の表のもの。METHOD（`GET` / `POST` / `PUT` / `DELETE`）の行はスマホの API（`docs/phone-ui.md`）をその時刻に呼ぶ（HTTP は通さないので、画面なしの早送りでも同じ時刻に効く）。同じ時刻の行はファイルの順。

@@ -76,8 +76,14 @@ auto key_name(const uint32_t code) -> std::string {
         return "S";
     case KEY_Q:
         return "Q";
-    case KEY_M:
-        return "M";
+    case KEY_F1:
+        return "F1";
+    case KEY_F2:
+        return "F2";
+    case KEY_F3:
+        return "F3";
+    case KEY_F4:
+        return "F4";
     case KEY_N:
         return "N";
     case KEY_B:
@@ -118,9 +124,9 @@ static auto explain_display_failure(const std::string& kind) -> void {
         }
     }
     LOG_ERROR(logger, "no usable display ({}); connected DRM outputs: {}", kind, connected.empty() ? "none (is HDMI plugged in?)" : connected);
-    LOG_ERROR(logger, "hint: without a compositor run 'sidecar --display hu' with HDMI connected (needs /dev/dri and /dev/input "
-                      "access: 'video' / 'input' groups, and no other DRM master); inside sway it opens a window; "
-                      "NAV_DISPLAY=kms|wayland|headless overrides; with no display at all use --display headless");
+    LOG_ERROR(logger, "hint: without a compositor sidecar draws to the DRM output (--display kms) with HDMI connected (needs /dev/dri "
+                      "and /dev/input access: 'video' / 'input' groups, and no other DRM master); inside sway it opens a window "
+                      "(--display wayland); with no display at all use --display none");
 }
 
 auto App::init(const Options& o) -> bool {
@@ -158,7 +164,7 @@ auto App::init(const Options& o) -> bool {
     }
     if(opts.headless && opts.max_sim_time <= 0) {
         opts.max_sim_time = 60;
-        LOG_WARN(logger, "--display headless without --max-sim-time: capping at {}s", opts.max_sim_time);
+        LOG_WARN(logger, "--display none without --max-sim-time: capping at {}s", opts.max_sim_time);
     }
     if(!nav.init(opts, clock, *renderer, text, sound)) {
         return false;
@@ -201,33 +207,27 @@ auto App::init(const Options& o) -> bool {
         update_music(0); // reproducible runs: playing from the first frame
     }
 
-    LOG_INFO(logger, "init done: display={} {}x{}, canvas {}x{} ({})", display_kind, display->width, display->height,
-             canvas_w, canvas_h, stretch ? "stretched" : "integer scale");
+    LOG_INFO(logger, "init done: display={} {}x{}, canvas {}x{} ({})", opts.display, display->width, display->height,
+             canvas_w, canvas_h, stretch ? "stretched" : "aspect fit");
     return true;
 }
 
-// $NAV_DISPLAY, else: --display headless -> offscreen, in a wayland session -> a
-// window, otherwise straight to the DRM output (the HU)
+// --display none -> offscreen, wayland -> a window, kms -> straight to the DRM output (the HU)
 auto App::create_display() -> bool {
-    const auto* const env = std::getenv("NAV_DISPLAY");
-    display_kind          = env != nullptr && env[0] != '\0' ? env : opts.headless                           ? "headless"
-                                                                 : std::getenv("WAYLAND_DISPLAY") != nullptr ? "wayland"
-                                                                                                             : "kms";
-    if(display_kind == "headless") {
+    if(opts.display == "none") {
         display = open_headless_display(canvas_w, canvas_h);
-    } else if(display_kind == "wayland") {
-        display = open_wayland_display(canvas_w * 2, canvas_h * 2, opts.hu);
-    } else if(display_kind == "kms") {
-        display = open_kms_display();
+    } else if(opts.display == "wayland") {
+        display = open_wayland_display(canvas_w * 2, canvas_h * 2);
     } else {
-        LOG_ERROR(logger, "NAV_DISPLAY={}: expected kms, wayland or headless", display_kind);
+        display = open_kms_display();
     }
     if(display == nullptr) {
-        explain_display_failure(display_kind);
+        explain_display_failure(opts.display);
         return false;
     }
-    // HU: 480x272 -> 720x480 (the HU maps it back onto its 480x272 panel)
-    stretch         = opts.headless || opts.hu;
+    // KMS: 480x272 -> the whole output (the HU's 720x480, which it maps back
+    // onto its 480x272 panel); a window keeps an integer scale
+    stretch         = opts.display != "wayland";
     display->on_key = [this](const uint32_t code) {
         if(const auto name = key_name(code); !name.empty()) {
             handle_key(name);
@@ -340,9 +340,23 @@ auto App::handle_key(const std::string& key) -> void {
     } else if(key == "Q" || key == "Esc") {
         running = false;
         LOG_INFO(logger, "key {}: quit", key);
-    } else if(!music_key(key) && !hud_key(key) && !nav.handle_key(key)) {
+    } else if(!screen_key(key) && !music_key(key) && !hud_key(key) && !nav.handle_key(key)) {
         LOG_WARN(logger, "unknown key '{}'", key);
     }
+}
+
+// HU screen keys: the phone's screen buttons (auto / hud / nav / music)
+auto App::screen_key(const std::string& key) -> bool {
+    constexpr auto keys  = std::array{"F1", "F2", "F3", "F4"};
+    constexpr auto modes = std::array{"auto", "hud", "nav", "music"};
+    for(auto i = 0uz; i < keys.size(); i += 1) {
+        if(key == keys[i]) {
+            hu_mode = modes[i];
+            LOG_INFO(logger, "key {}: hu={}", key, hu_mode);
+            return true;
+        }
+    }
+    return false;
 }
 
 // HUD keys: stand-ins for the car (testing without it)
@@ -362,9 +376,7 @@ auto App::hud_key(const std::string& key) -> bool {
 // music keys: stand-ins for the phone's music controls (docs/todo.md)
 auto App::music_key(const std::string& key) -> bool {
     using R = Player::Range;
-    if(key == "M") {
-        hu_mode = hu_mode == "music" ? "auto" : "music";
-    } else if(key == "N") {
+    if(key == "N") {
         player.next();
     } else if(key == "B") {
         player.prev();
@@ -380,7 +392,7 @@ auto App::music_key(const std::string& key) -> bool {
     } else {
         return false;
     }
-    LOG_INFO(logger, "key {}: music hu={} range={} shuffle={} repeat={} paused={}", key, hu_mode, int(player.range),
+    LOG_INFO(logger, "key {}: music range={} shuffle={} repeat={} paused={}", key, int(player.range),
              player.shuffle ? int(*player.shuffle) : -1, int(player.repeat), player.paused);
     return true;
 }
@@ -709,14 +721,9 @@ auto App::main_loop() -> coop::Async<void> {
             if(opts.max_sim_time > 0 && clock.sched_time >= opts.max_sim_time) {
                 running = false;
             }
-            if(display_kind == "headless") {
-                // NAV_DISPLAY=headless without --display headless: real time without a screen (e.g. to check the audio)
-                co_await coop::sleep(std::chrono::milliseconds(16));
-            } else {
-                co_await display->presented;
-                if(frame_no == 1) {
-                    LOG_INFO(logger, "first frame on screen"); // the log clock starts with the process
-                }
+            co_await display->presented;
+            if(frame_no == 1) {
+                LOG_INFO(logger, "first frame on screen"); // the log clock starts with the process
             }
         }
     }

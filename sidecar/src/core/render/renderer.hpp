@@ -24,12 +24,12 @@ struct Renderer {
     int   out_w = 0, out_h = 0;
     float vx = 0, vy = 0, vw = 0, vh = 0; // canvas rect in output px, top-left origin
 
-    GLuint program = 0;
-    GLint  u_xf    = -1;
-    GLint  u_alpha = -1;
-    GLint  u_rgb   = -1;
-    mutable bool rgb_on = false;
-    GLuint white   = 0; // 1x1 opaque texture for untextured geometry
+    GLuint       program = 0;
+    GLint        u_xf    = -1;
+    GLint        u_alpha = -1;
+    GLint        u_rgb   = -1;
+    mutable bool rgb_on  = false;
+    GLuint       white   = 0; // 1x1 opaque texture for untextured geometry
 
     mutable std::optional<Rect> clip_rect; // logical px
     mutable float               alpha = 1; // multiplies every draw's opacity (fades); reset by begin_frame
@@ -37,7 +37,7 @@ struct Renderer {
     auto init(int logical_w, int logical_h) -> bool;
     auto deinit() -> void;
     // start a frame on an out_w x out_h framebuffer: stretch the canvas to it,
-    // or scale by the largest integer factor that fits (centered, black around)
+    // or fit it keeping the aspect ratio (centered, black around)
     auto begin_frame(int out_w, int out_h, bool stretch) -> void;
     // rgb: tex is an RGB image (upload_rgb), tinted by the vertex color
     auto geometry(const Vertex* v, int nv, const int* idx, int ni, GLuint tex = 0, bool rgb = false) const -> void;
@@ -214,8 +214,8 @@ struct GeomBatch {
         if(r <= 0) {
             add(x, y), add(x + w, y), add(x + w, y + h), add(x, y + h);
         } else {
-            constexpr auto  segs = 5;
-            const FPoint    cs[4] = {{x + w - r, y + r}, {x + w - r, y + h - r}, {x + r, y + h - r}, {x + r, y + r}};
+            constexpr auto segs  = 5;
+            const FPoint   cs[4] = {{x + w - r, y + r}, {x + w - r, y + h - r}, {x + r, y + h - r}, {x + r, y + r}};
             for(auto c = 0; c < 4; c += 1) { // corners clockwise from top right
                 for(auto i = 0; i <= segs; i += 1) {
                     const auto a = (c - 1 + float(i) / segs) * pi_f / 2;

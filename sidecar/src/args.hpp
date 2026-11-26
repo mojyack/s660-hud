@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdlib>
 #include <optional>
 #include <print>
 #include <string>
@@ -11,10 +12,9 @@
 // Command-line options for sidecar (task 03-skeleton §2), parsed with cutil's
 // args::Parser. parse_args() returns std::nullopt on error or --help (after printing).
 struct Options {
-    // display mode: --display window|hu|headless
-    std::string display  = "window";
-    bool        hu       = false; // hu: fullscreen, stretch 480x272 -> output (the HU)
-    bool        headless = false; // headless: offscreen, no audio, fixed-step simulation
+    // output: --display wayland|kms|none (default: wayland in a wayland session, else kms)
+    std::string display;
+    bool        headless = false; // none: offscreen, no audio, fixed-step simulation
 
     // recording / scripting
     std::string record_dir;        // --record DIR
@@ -63,7 +63,7 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
     const auto def    = args::ArgumentOpts{.state = args::State::DefaultValue};
     parser.kwflag(&help, {"-h", "--help"}, "show this help", {.no_error_check = true});
     // display
-    parser.kwarg(&opts.display, {"--display"}, "MODE", "window, hu (fullscreen, stretched to the output: the HONDA HU) or headless (no display, no audio, fixed-step simulation) ", def);
+    parser.kwarg(&opts.display, {"--display"}, "MODE", "wayland (a window), kms (the DRM output directly, stretched to it: the HONDA HU) or none (no display, no audio, fixed-step simulation); default: wayland if WAYLAND_DISPLAY is set, else kms", opt);
     // simulation
     parser.kwarg(&opts.speed, {"--speed"}, "N", "initial fast-forward (1, 4 or 16; nearest) ", def);
     parser.kwarg(&opts.max_sim_time, {"--max-sim-time"}, "SEC", "stop after SEC simulated seconds, 0 = unlimited ", def);
@@ -99,25 +99,24 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
         std::println(stderr, "keys (also usable in --script):\n"
                              "  H heading/north-up   1/2/3 toll/winding/wide   F fast-forward   P pause\n"
                              "  D deviate (reroute)  Q/Esc quit\n"
-                             "  M music screen on/off  N/B next/previous track  K play/pause\n"
+                             "  F1/F2/F3/F4 screen: auto/HUD/nav/music\n"
+                             "  N/B next/previous track  K play/pause\n"
                              "  G range  U shuffle  R repeat (the phone has the same controls)\n"
                              "  V invert the Select switch (HUD)  O replay the HUD opening\n"
                              "--script API lines call the phone API (docs/phone-ui.md), e.g.\n"
                              "  0 POST /debug/position {{\"lat\":33.8356,\"lon\":132.7616}}   (where the dummy car starts)\n"
                              "  0 POST /dest {{\"lat\":33.8521,\"lon\":132.7864,\"name\":\"...\"}}\n"
-                             "  demo routes: scripts/demo/*.txt\n"
-                             "\n"
-                             "output: a window inside a wayland session, else the DRM output directly (KMS);\n"
-                             "  NAV_DISPLAY=kms|wayland|headless overrides, e.g. NAV_DISPLAY=kms {} --display hu",
-                     argv[0]);
+                             "  demo routes: scripts/demo/*.txt");
         return std::nullopt;
     }
-    if(opts.display != "window" && opts.display != "hu" && opts.display != "headless") {
-        std::println(stderr, "--display {}: expected window, hu or headless", opts.display);
+    if(opts.display.empty()) {
+        opts.display = std::getenv("WAYLAND_DISPLAY") != nullptr ? "wayland" : "kms";
+    }
+    if(opts.display != "wayland" && opts.display != "kms" && opts.display != "none") {
+        std::println(stderr, "--display {}: expected wayland, kms or none", opts.display);
         return std::nullopt;
     }
-    opts.hu       = opts.display == "hu";
-    opts.headless = opts.display == "headless";
+    opts.headless = opts.display == "none";
     if(opts.fps <= 0) {
         opts.fps = 30;
     }

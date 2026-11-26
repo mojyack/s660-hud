@@ -33,8 +33,7 @@ struct App {
     Options opts;
 
     std::unique_ptr<Display>  display;
-    std::string               display_kind;    // kms / wayland / headless
-    bool                      stretch = false; // canvas stretched to the output (HU, headless), else integer scale
+    bool                      stretch = false; // canvas stretched to the output (kms, none), else fitted keeping the aspect ratio
     FileDescriptor            signal_fd;       // SIGINT / SIGTERM (blocked in main)
     coop::TaskHandle          display_events;
     coop::TaskHandle          signal_events;
@@ -98,6 +97,7 @@ struct App {
     // the screen on the HU: auto = nav while a route is searched / guided, else the HUD
     auto hu_screen() const -> const char*;
     auto render_placeholder(const char* name) -> void;
+    auto screen_key(const std::string& key) -> bool;
     auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;
     auto main_loop() -> coop::Async<void>;

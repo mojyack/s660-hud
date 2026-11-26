@@ -204,7 +204,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 # session.py / drive_logger.sh が動いていないこと。HU は電源を切っておくか、切ってから始める
 doas env FTAVN_LOGLEVEL=info ftavn/build/ftavnd --speed full-speed --subscribe RCN:100 --log-dir var/drives/ftavnd-$(date +%m%d)
 # IG ON → AOA → link up → RCN 10 Hz（ftavn/build/ftavnctl status の rcn_hz）
-sidecar/build/sidecar --display hu --vehicle-socket
+sidecar/build/sidecar --display kms --vehicle-socket
 # IG OFF 10 s → ON: down → AOA → up に戻ること。止めるのは IG OFF の後
 ```
 

@@ -44,4 +44,4 @@ struct Display {
 
 auto open_headless_display(int width, int height) -> std::unique_ptr<Display>;
 auto open_kms_display() -> std::unique_ptr<Display>;
-auto open_wayland_display(int width, int height, bool fullscreen) -> std::unique_ptr<Display>;
+auto open_wayland_display(int width, int height) -> std::unique_ptr<Display>;

@@ -107,7 +107,7 @@ auto first_interface(towl::impl::InterfaceBinder& binder) -> T* {
 }
 } // namespace
 
-auto open_wayland_display(const int width, const int height, const bool fullscreen) -> std::unique_ptr<Display> {
+auto open_wayland_display(const int width, const int height) -> std::unique_ptr<Display> {
     auto d = std::make_unique<WaylandDisplay>();
     d->registry.set_binders({&d->compositor_binder, &d->wm_base_binder, &d->seat_binder});
     ensure(d->wl.roundtrip());
@@ -122,9 +122,6 @@ auto open_wayland_display(const int width, const int height, const bool fullscre
     ensure(d->toplevel.init(d.get()));
     d->toplevel.set_title("sidecar");
     d->toplevel.set_app_id("sidecar");
-    if(fullscreen) {
-        d->toplevel.set_fullscreen();
-    }
     d->width  = width;
     d->height = height;
     d->surface.commit();
@@ -136,6 +133,6 @@ auto open_wayland_display(const int width, const int height, const bool fullscre
     ensure(d->egl_window.native() != nullptr);
     ensure(d->init_egl(EGL_PLATFORM_WAYLAND_KHR, d->wl.native(), d->egl_window.native()));
     ensure(eglSwapInterval(d->egl_display, 0)); // swaps never block; frame callbacks pace
-    LOG_INFO(logger, "wayland: window {}x{}{}", d->width, d->height, fullscreen ? " (fullscreen)" : "");
+    LOG_INFO(logger, "wayland: window {}x{}", d->width, d->height);
     return d;
 }
