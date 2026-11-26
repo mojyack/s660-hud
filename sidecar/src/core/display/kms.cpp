@@ -54,9 +54,10 @@ struct KmsDisplay : Display {
     drmModeCrtc*    saved_crtc   = nullptr; // restored on exit
     gbm_bo*         shown        = nullptr; // on screen
     gbm_bo*         pending      = nullptr; // flip queued
-    // a mode bigger than the HU's 720x480 (a PC monitor): render 720x480 like
-    // on the HU and let the display controller scale the primary plane to the
-    // screen (no GPU cost; at 1280x720 rendering at the mode's size was 30 fps)
+    // a mode bigger than the HU's 720x480 (a PC monitor): render the HU panel's
+    // 480x272 and let the display controller scale the primary plane by a whole
+    // number to the screen, so the monitor shows the panel's pixels (no GPU
+    // cost; at 1280x720 rendering at the mode's size was 30 fps)
     uint32_t                    plane_id    = 0;              // the CRTC's primary plane, 0: no scaling
     uint32_t                    dumb_handle = 0, dumb_fb = 0; // black, mode-sized (show_black); the scaled plane's CRTC fb
     int                         dst_x = 0, dst_y = 0, dst_w = 0, dst_h = 0;
@@ -253,8 +254,10 @@ auto pick_output(KmsDisplay& d) -> bool {
 }
 } // namespace
 
-// the HU's mode: what the app renders on a bigger screen
+// the HU's mode (HDMI) and its panel (what the app renders on a bigger screen:
+// the HU scales the 720x480 signal down to the 480x272 panel, docs/protocol-spec.md)
 constexpr auto hu_w = 720, hu_h = 480;
+constexpr auto panel_w = 480, panel_h = 272;
 
 // a black, mode-sized framebuffer (dumb buffers come zeroed), shown at once:
 // the HDMI sink (HU, monitor) takes 1-3 s to lock onto a new signal, so start
@@ -277,8 +280,8 @@ static auto show_black(KmsDisplay& d) -> void {
     }
 }
 
-// a 720x480 framebuffer on the primary plane, scaled to the canvas' aspect
-// (480x272) centred on the screen; on failure the framebuffer stays mode-sized
+// a 480x272 framebuffer on the primary plane, scaled by a whole number and
+// centred on the screen; on failure the framebuffer stays mode-sized
 static auto setup_scaling(KmsDisplay& d) -> void {
     drmSetClientCap(d.fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1);
     auto crtc_index = -1;
@@ -317,14 +320,16 @@ static auto setup_scaling(KmsDisplay& d) -> void {
         d.plane_id = 0;
         return;
     }
-    // the canvas' aspect, centred
-    d.dst_w  = std::min(d.width, d.height * 480 / 272);
-    d.dst_h  = std::min(d.height, d.width * 272 / 480);
-    d.dst_x  = (d.width - d.dst_w) / 2;
-    d.dst_y  = (d.height - d.dst_h) / 2;
-    d.width  = hu_w;
-    d.height = hu_h;
-    d.scaled = true;
+    // a whole number: a fractional scale steps the panel's pixels 1, 2, 1, 2
+    // screen px, so anything moving by whole panel px (map labels) shakes
+    const auto k = std::max(1, std::min(d.width / panel_w, d.height / panel_h));
+    d.dst_w      = panel_w * k;
+    d.dst_h      = panel_h * k;
+    d.dst_x      = (d.width - d.dst_w) / 2;
+    d.dst_y      = (d.height - d.dst_h) / 2;
+    d.width      = panel_w;
+    d.height     = panel_h;
+    d.scaled     = true;
     LOG_INFO(logger, "kms: rendering {}x{}, scaled by plane {} to {}x{}+{}+{}", d.width, d.height, d.plane_id, d.dst_w, d.dst_h, d.dst_x, d.dst_y);
 }
 
