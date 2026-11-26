@@ -6,10 +6,10 @@ utilize HONDA S660's center display in three ways:
 
 # tips
 - this host is for AI agents. you can install packages with "doas pacman ..." freely.
-- do avoid redoing work, ask user for any uncertains.
+- to avoid redoing work, ask user for any uncertains.
 
 # dev setup
-## pattern A: Pi Zero 2W over NFS
+## setup A: Pi Zero 2W over NFS
 ```
 host (x86)
   /tmp/mnt/sd                    Pi rootfs (NFS mount of the Pi's /)
@@ -19,7 +19,10 @@ Pi Zero 2W (ssh 192.168.130.116)
 ```
 - never compile on the Pi (413 MB RAM: OOM). cross-build on the host: `cd sidecar && meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross`
 
-## pattern B: Pi 5 with the car SD (from 2026-11-25)
+## setup A2: A but SD attached to host directly
+same as A
+
+## setup B: Pi 5 with the car SD (from 2026-11-25)
 ```
 Pi 5 (8 GB, wlan0 192.168.1.151)   the agent runs here, on the Pi itself (no NFS, no /tmp/mnt/sd)
   SD (115 GB, docs/os-image.md)    p1 /boot, p2 / (80 GB), p3 /data (35 GB); booted in normal mode (GPIO26 high)
