@@ -32,6 +32,11 @@ Pi 5 (8 GB, wlan0 192.168.1.151)   the agent runs here, on the Pi itself (no NFS
 - music library: /srv/music (the app's `--music`), app data: /data/sidecar.
 - the old SD (`db001c46`, pattern A) is retired; its contents were synced to this SD.
 
+## build directories (sidecar/, ftavn/)
+- `build`: aarch64 native (built on the Pi 5). the car mode runs these (`/opt/s660/{sidecar,ftavnd}` link here)
+- `build-cross`: cross-built on the x86 host for aarch64 (`--cross-file cross/pi.ini`)
+- `build-x86`: x86 native (host-side tests)
+
 # HU UI: animate every change
 everything drawn on the head unit (nav, HUD, music, notices) must change smoothly, never in a single frame:
 - anything that appears, disappears, moves, resizes, rotates or switches content animates (slide / fade / ease / crossfade).

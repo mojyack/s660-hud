@@ -55,7 +55,7 @@ DATA=DIR sh os/build-image.sh          # DIR を /data/sidecar に入れる（�
 1. Pi に USB でつないだ SD を `sfdisk`（ディスク ID `5660c0de`、boot 256M / root 80G / data 35G）→ mkfs（data は lazy init なし）
 2. Pi で `rsync -aHAXx --numeric-ids / /mnt/s660/root/`、続けて `/boot/`（約 45 分、USB の SD への書き込みで 10 MB/s）
 3. ホストから NFS（crossmnt）越しに `sh os/install-car.sh /tmp/mnt/sd/mnt/s660/root`
-4. アプリはリポジトリへのリンク: `/opt/s660/{sidecar,ui,ftavnd}` → `sidecar/build-cross/sidecar`・`ui`・`ftavn/build-cross/ftavnd`。
+4. アプリはリポジトリへのリンク: `/opt/s660/{sidecar,ui,ftavnd}` → `sidecar/build/sidecar`・`ui`・`ftavn/build/ftavnd`（Pi 5 のネイティブビルド。2026-11-26 に build-cross から変えた）。
    `/data/sidecar` の `map` `valhalla` は root の `sidecar/data/` へのリンク、`places.json` `settings.json` `music-cache.json` はコピー
 5. アンマウントの前に、ホストの NFS が submount を握るので Pi の `nfs-server` を再起動した
 
