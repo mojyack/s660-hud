@@ -827,7 +827,8 @@ auto enf_name(const EnfKind kind) -> const char* {
 
 namespace {
 // camera glyph (~11x8) centred on (cx,cy); `hole` is the lens colour
-auto camera(GeomBatch& b, const float cx, const float cy, const Color c, const Color hole) -> void {
+template <class B>
+auto camera(B& b, const float cx, const float cy, const Color c, const Color hole) -> void {
     b.round_rect(cx - 5.5f, cy - 3.5f, 11, 8, 1.5f, c);
     b.rect(cx - 2.5f, cy - 5.5f, 5, 2.5f, c);
     b.disc({cx, cy + 0.6f}, 2.4f, hole, 12);
@@ -849,7 +850,10 @@ auto enf_letter(const EnfKind kind) -> const char* {
 }
 } // namespace
 
-auto enf_icon_shape(GeomBatch& b, const EnfKind kind, const float cx, const float cy) -> void {
+namespace {
+// enf_icon_shape() into a GeomBatch (GPU, whole px) or a SpriteCanvas
+template <class B>
+auto icon_shape(B& b, const EnfKind kind, const float cx, const float cy) -> void {
     switch(kind) {
     case EnfKind::orbis:
         // red rounded square, white rim, white camera
@@ -873,9 +877,97 @@ auto enf_icon_shape(GeomBatch& b, const EnfKind kind, const float cx, const floa
     }
 }
 
-auto enf_icon_letter(TextCache& text, const EnfKind kind, const float cx, const float cy) -> void {
+// the GeomBatch shapes rasterized on the CPU with 4x4 supersampling into a
+// premultiplied RGBA float image (pixel (i, j) covers [i, i + 1) x [j, j + 1))
+struct SpriteCanvas {
+    static constexpr auto ss = 4;
+
+    int                               w, h;
+    std::vector<std::array<float, 4>> px;
+
+    template <class F>
+    auto fill(const float x0, const float y0, const float x1, const float y1, const Color c, const F inside) -> void {
+        const auto f = c.fcolor();
+        for(auto j = std::max(0, int(std::floor(y0))); j < std::min(h, int(std::ceil(y1))); j += 1) {
+            for(auto i = std::max(0, int(std::floor(x0))); i < std::min(w, int(std::ceil(x1))); i += 1) {
+                auto n = 0;
+                for(auto sj = 0; sj < ss; sj += 1) {
+                    for(auto si = 0; si < ss; si += 1) {
+                        n += inside(i + (si + .5f) / ss, j + (sj + .5f) / ss) ? 1 : 0;
+                    }
+                }
+                const auto a = f.a * float(n) / (ss * ss);
+                auto&      d = px[size_t(j * w + i)];
+                d            = {f.r * a + d[0] * (1 - a), f.g * a + d[1] * (1 - a), f.b * a + d[2] * (1 - a), a + d[3] * (1 - a)};
+            }
+        }
+    }
+    auto rect(const float x, const float y, const float rw, const float rh, const Color c) -> void {
+        fill(x, y, x + rw, y + rh, c, [](float, float) { return true; });
+    }
+    auto round_rect(const float x, const float y, const float rw, const float rh, const float r, const Color c) -> void {
+        fill(x, y, x + rw, y + rh, c, [=](const float p, const float q) {
+            const auto dx = std::max({x + r - p, p - (x + rw - r), 0.f});
+            const auto dy = std::max({y + r - q, q - (y + rh - r), 0.f});
+            return dx * dx + dy * dy <= r * r;
+        });
+    }
+    auto disc(const FPoint c, const float r, const Color col, int = 0) -> void {
+        fill(c.x - r, c.y - r, c.x + r, c.y + r, col, [=](const float p, const float q) {
+            return (p - c.x) * (p - c.x) + (q - c.y) * (q - c.y) <= r * r;
+        });
+    }
+};
+} // namespace
+
+auto enf_icon_shape(GeomBatch& b, const EnfKind kind, const float cx, const float cy) -> void {
+    icon_shape(b, kind, cx, cy);
+}
+
+auto enf_icon_sheet() -> std::vector<uint8_t> {
+    auto c = SpriteCanvas{enf_cell * enf_kinds, enf_cell, {}};
+    c.px.resize(size_t(c.w * c.h));
+    for(auto k = 0; k < enf_kinds; k += 1) {
+        icon_shape(c, EnfKind(k + 1), float(k * enf_cell + enf_cell / 2), float(enf_cell / 2));
+    }
+    // straight alpha for the texture; a transparent texel takes the colour of
+    // the nearest covered one (within 3 px, same cell) so the filtered edges
+    // don't darken towards black
+    const auto straight = [&](const int x, const int y) -> std::array<float, 4> {
+        const auto& p = c.px[size_t(y * c.w + x)];
+        return p[3] > 0 ? std::array<float, 4>{p[0] / p[3], p[1] / p[3], p[2] / p[3], p[3]} : p;
+    };
+    auto out = std::vector<uint8_t>(c.px.size() * 4);
+    for(auto y = 0; y < c.h; y += 1) {
+        for(auto x = 0; x < c.w; x += 1) {
+            auto p = straight(x, y);
+            if(p[3] == 0) {
+                auto best = 99;
+                for(auto dy = -3; dy <= 3; dy += 1) {
+                    for(auto dx = -3; dx <= 3; dx += 1) {
+                        const auto nx = x + dx, ny = y + dy;
+                        if(nx / enf_cell != x / enf_cell || nx < 0 || ny < 0 || nx >= c.w || ny >= c.h || dx * dx + dy * dy >= best) {
+                            continue;
+                        }
+                        if(const auto q = straight(nx, ny); q[3] > 0) {
+                            best = dx * dx + dy * dy;
+                            p    = {q[0], q[1], q[2], 0};
+                        }
+                    }
+                }
+            }
+            const auto o = size_t(y * c.w + x) * 4;
+            for(auto ch = 0; ch < 4; ch += 1) {
+                out[o + size_t(ch)] = uint8_t(std::lround(std::clamp(p[size_t(ch)], 0.f, 1.f) * 255));
+            }
+        }
+    }
+    return out;
+}
+
+auto enf_icon_letter(TextCache& text, const EnfKind kind, const float cx, const float cy, const bool subpx) -> void {
     if(const auto l = enf_letter(kind)) {
-        text.draw_centered(FontSize::xsb, l, cx, cy, enf_color(kind));
+        text.draw_centered(FontSize::xsb, l, cx, cy, enf_color(kind), subpx);
     }
 }
 

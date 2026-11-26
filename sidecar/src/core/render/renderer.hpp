@@ -30,6 +30,7 @@ struct Renderer {
     GLint        u_rgb   = -1;
     mutable bool rgb_on  = false;
     GLuint       white   = 0; // 1x1 opaque texture for untextured geometry
+    GLuint       aa_tex  = 0; // aa_rect's edge ramps
 
     mutable std::optional<Rect> clip_rect; // logical px
     mutable float               alpha = 1; // multiplies every draw's opacity (fades); reset by begin_frame
@@ -41,10 +42,13 @@ struct Renderer {
     auto begin_frame(int out_w, int out_h, bool stretch) -> void;
     // rgb: tex is an RGB image (upload_rgb), tinted by the vertex color
     auto geometry(const Vertex* v, int nv, const int* idx, int ni, GLuint tex = 0, bool rgb = false) const -> void;
-    // (re)fill an RGB texture (created on first use), linear filtering, clamped
-    auto upload_rgb(GLuint& tex, int w, int h, const uint8_t* px) const -> void;
+    // (re)fill an RGB (or `format`) texture (created on first use), linear filtering, clamped
+    auto upload_rgb(GLuint& tex, int w, int h, const uint8_t* px, GLenum format = GL_RGB) const -> void;
     auto clip(const Rect* rect) const -> void;
     auto set_alpha(float a) const -> void;
+    // filled rect with box-filtered (antialiased) edges: moves smoothly at
+    // fractional px, like text drawn with subpx (map labels)
+    auto aa_rect(float x, float y, float w, float h, Color c) const -> void;
     // the current framebuffer (output px) as a PNG
     auto save_png(const std::string& path) const -> bool;
     // wait for the GPU to finish the frame (headless pacing / timing)

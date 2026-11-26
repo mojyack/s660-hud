@@ -83,8 +83,10 @@ struct TextCache {
     // rows that have ink, from the top of the text box: [first, last + 1)
     // (for centring text on its visible shape rather than on the font box)
     auto ink_rows(FontSize size, std::string_view s) -> std::pair<int, int>;
-    // draw `s`; x is the anchor per `align`, y is the top of the text box
-    auto draw(FontSize size, std::string_view s, float x, float y, Align align, Color c) -> void;
+    // draw `s`; x is the anchor per `align`, y is the top of the text box.
+    // The glyphs go on whole px, or with subpx at (x, y)'s fraction, filtered
+    // (moves smoothly with the map, slightly soft at a fraction)
+    auto draw(FontSize size, std::string_view s, float x, float y, Align align, Color c, bool subpx = false) -> void;
     // draw `s` scaled by `scale`; x is the anchor per `align`, base_y the baseline
     auto draw_scaled(FontSize size, std::string_view s, float x, float base_y, float scale, Align align, Color c) -> void;
     auto ascent(const FontSize size) const -> int {
@@ -95,5 +97,5 @@ struct TextCache {
     auto draw_ink_centered(FontSize size, std::string_view s, float cx, float cy, Color c) -> void;
     // draw the first character of `s` with its ink box centred on (cx, cy)
     // (for symbols like ♪ that sit off-centre in the font box)
-    auto draw_centered(FontSize size, std::string_view s, float cx, float cy, Color c) -> void;
+    auto draw_centered(FontSize size, std::string_view s, float cx, float cy, Color c, bool subpx = false) -> void;
 };

@@ -936,13 +936,30 @@ auto NavScreen::draw_enf_icons(const MapView& view) -> void {
         }
     }
     enf_vis.resize(n);
-    renderer->set_alpha(enf_icons.value());
-    for(const auto& v : enf_vis) {
-        enf_icon_shape(geom, enf_db->points[v.idx].kind, std::round(v.at.x), std::round(v.at.y));
+    // antialiased sprites and subpx letters at the fractional position: they
+    // move smoothly with the map, and together (like the map labels)
+    if(enf_sheet == 0) {
+        const auto px = enf_icon_sheet();
+        renderer->upload_rgb(enf_sheet, enf_cell * enf_kinds, enf_cell, px.data(), GL_RGBA);
     }
-    geom.flush(*renderer);
+    renderer->set_alpha(enf_icons.value());
+    const auto white_f = FColor{1, 1, 1, 1};
     for(const auto& v : enf_vis) {
-        enf_icon_letter(*text, enf_db->points[v.idx].kind, std::round(v.at.x), std::round(v.at.y));
+        const auto kind = enf_db->points[v.idx].kind;
+        const auto x    = v.at.x - enf_cell / 2.f;
+        const auto y    = v.at.y - enf_cell / 2.f;
+        const auto u0   = float(int(kind) - 1) / enf_kinds;
+        const auto u1   = float(int(kind)) / enf_kinds;
+        geom.v.push_back({{x, y}, white_f, {u0, 0}});
+        geom.v.push_back({{x + enf_cell, y}, white_f, {u1, 0}});
+        geom.v.push_back({{x + enf_cell, y + enf_cell}, white_f, {u1, 1}});
+        geom.v.push_back({{x, y + enf_cell}, white_f, {u0, 1}});
+        const auto n = int(geom.v.size()) - 4;
+        geom.idx.insert(geom.idx.end(), {n, n + 1, n + 2, n, n + 2, n + 3});
+    }
+    geom.flush(*renderer, enf_sheet, true);
+    for(const auto& v : enf_vis) {
+        enf_icon_letter(*text, enf_db->points[v.idx].kind, v.at.x, v.at.y, true);
     }
     renderer->set_alpha(1);
 }

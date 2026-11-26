@@ -169,7 +169,8 @@ struct NavScreen {
         float    d2; // squared screen distance from the car
         uint32_t idx;
     };
-    std::vector<EnfVis> enf_vis; // scratch: icons on screen
+    std::vector<EnfVis> enf_vis;       // scratch: icons on screen
+    GLuint              enf_sheet = 0; // enf_icon_sheet(), made on first use
 
     // last frame's map drawing (--stats)
     uint64_t prof_map_ns     = 0;

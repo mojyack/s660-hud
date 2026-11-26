@@ -142,9 +142,17 @@ struct Ui {
 // the shapes go into `b` (flush it), then enf_icon_letter() draws the letter
 // of the kinds that have one on top
 auto enf_icon_shape(GeomBatch& b, EnfKind kind, float cx, float cy) -> void;
-auto enf_icon_letter(TextCache& text, EnfKind kind, float cx, float cy) -> void;
+auto enf_icon_letter(TextCache& text, EnfKind kind, float cx, float cy, bool subpx = false) -> void;
 auto enf_color(EnfKind kind) -> Color;
 auto enf_name(EnfKind kind) -> const char*;
+
+// the same shapes antialiased, for the map (moving at fractional px): an RGBA
+// sheet of enf_kinds cells of enf_cell px, kind k centred in cell k - 1 on
+// whole px (as enf_icon_shape at a whole-px centre), transparent around
+constexpr auto enf_cell  = 26;
+constexpr auto enf_kinds = 6;
+
+auto enf_icon_sheet() -> std::vector<uint8_t>; // (enf_cell * enf_kinds) x enf_cell
 
 // maneuver arrow (shape per type / turn degree), centred at (cx,cy) in a box
 // about `size` px square, with a dark outline. Queued into `b`; the caller flushes.

@@ -100,6 +100,20 @@ auto Renderer::init(const int lw, const int lh) -> bool {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
+    // aa_rect: opaque 2x2 inside a transparent ring, filtered: sampled at the
+    // texel centres it gives the 1px ramps of a box-filtered edge
+    auto aa_px = std::array<uint8_t, 16>();
+    for(auto i = 0; i < 16; i += 1) {
+        aa_px[size_t(i)] = (i % 4 == 1 || i % 4 == 2) && (i / 4 == 1 || i / 4 == 2) ? 255 : 0;
+    }
+    glGenTextures(1, &aa_tex);
+    glBindTexture(GL_TEXTURE_2D, aa_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 4, 4, 0, GL_ALPHA, GL_UNSIGNED_BYTE, aa_px.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     return true;
@@ -109,6 +123,7 @@ auto Renderer::deinit() -> void {
     if(program != 0) {
         glDeleteProgram(program);
         glDeleteTextures(1, &white);
+        glDeleteTextures(1, &aa_tex);
         program = 0;
     }
 }
@@ -139,6 +154,31 @@ auto Renderer::begin_frame(const int w, const int h, const bool stretch) -> void
     set_alpha(1);
 }
 
+auto Renderer::aa_rect(const float x, const float y, const float w, const float h, const Color c) const -> void {
+    // 3x3 quads: 1px ramps centred on each edge, flat inside (w, h >= 1)
+    const float xs[4] = {x - .5f, x + .5f, x + w - .5f, x + w + .5f};
+    const float ys[4] = {y - .5f, y + .5f, y + h - .5f, y + h + .5f};
+    const float uv[4] = {.125f, .375f, .625f, .875f}; // the texel centres
+    const auto  fc    = c.fcolor();
+    auto        v     = std::array<Vertex, 16>();
+    for(auto j = 0; j < 4; j += 1) {
+        for(auto i = 0; i < 4; i += 1) {
+            v[size_t(j * 4 + i)] = Vertex{{xs[i], ys[j]}, fc, {uv[i], uv[j]}};
+        }
+    }
+    auto idx = std::array<int, 54>();
+    auto n   = size_t(0);
+    for(auto j = 0; j < 3; j += 1) {
+        for(auto i = 0; i < 3; i += 1) {
+            const auto k = j * 4 + i;
+            for(const auto d : {0, 1, 5, 0, 5, 4}) {
+                idx[n++] = k + d;
+            }
+        }
+    }
+    geometry(v.data(), 16, idx.data(), 54, aa_tex);
+}
+
 auto Renderer::set_alpha(const float a) const -> void {
     if(a != alpha) {
         alpha = a;
@@ -166,7 +206,7 @@ auto Renderer::geometry(const Vertex* const v, const int nv, const int* const id
     }
 }
 
-auto Renderer::upload_rgb(GLuint& tex, const int w, const int h, const uint8_t* const px) const -> void {
+auto Renderer::upload_rgb(GLuint& tex, const int w, const int h, const uint8_t* const px, const GLenum format) const -> void {
     if(tex == 0) {
         glGenTextures(1, &tex);
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -177,7 +217,7 @@ auto Renderer::upload_rgb(GLuint& tex, const int w, const int h, const uint8_t* 
     }
     glBindTexture(GL_TEXTURE_2D, tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, px);
+    glTexImage2D(GL_TEXTURE_2D, 0, GLint(format), w, h, 0, format, GL_UNSIGNED_BYTE, px);
 }
 
 auto Renderer::clip(const Rect* const rect) const -> void {

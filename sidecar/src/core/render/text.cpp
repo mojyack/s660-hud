@@ -223,7 +223,7 @@ auto TextCache::fit(const FontSize size, const std::string& s, const int max_w) 
     return s.substr(0, cut) + "…";
 }
 
-auto TextCache::draw(const FontSize size, const std::string_view s, const float x, const float y, const Align align, const Color c) -> void {
+auto TextCache::draw(const FontSize size, const std::string_view s, const float x, const float y, const Align align, const Color c, const bool subpx) -> void {
     const auto w    = width(size, s); // also makes sure every glyph is in the atlas
     const auto dx   = align == Align::center ? w / 2.f : align == Align::right ? float(w)
                                                                                : 0.f;
@@ -235,15 +235,22 @@ auto TextCache::draw(const FontSize size, const std::string_view s, const float 
     for(auto i = size_t(0); i < s.size();) {
         const auto& g = *glyph(size, next_cp(s, i));
         if(g.w > 0) {
-            const auto x0 = std::round(pen) + g.left;
-            const auto y0 = std::round(base) - g.top;
-            const auto x1 = x0 + g.w;
-            const auto y1 = y0 + g.h;
+            // subpx: whole px relative to the origin, which keeps its fraction;
+            // the quad grows by half a texel into the atlas' transparent gap
+            // so the edge pixels get their filtered ramp
+            const auto ox = subpx ? x - std::round(x) : 0.f;
+            const auto oy = subpx ? y - std::round(y) : 0.f;
+            const auto e  = subpx ? .5f : 0.f;
+            const auto et = e / float(atlas_size);
+            const auto x0 = std::round(pen - ox) + ox + g.left - e;
+            const auto y0 = std::round(base - oy) + oy - g.top - e;
+            const auto x1 = x0 + g.w + e * 2;
+            const auto y1 = y0 + g.h + e * 2;
             const auto n  = int(v.size());
-            v.push_back({{x0, y0}, fc, {g.u0, g.v0}});
-            v.push_back({{x1, y0}, fc, {g.u1, g.v0}});
-            v.push_back({{x1, y1}, fc, {g.u1, g.v1}});
-            v.push_back({{x0, y1}, fc, {g.u0, g.v1}});
+            v.push_back({{x0, y0}, fc, {g.u0 - et, g.v0 - et}});
+            v.push_back({{x1, y0}, fc, {g.u1 + et, g.v0 - et}});
+            v.push_back({{x1, y1}, fc, {g.u1 + et, g.v1 + et}});
+            v.push_back({{x0, y1}, fc, {g.u0 - et, g.v1 + et}});
             idx.insert(idx.end(), {n, n + 1, n + 2, n, n + 2, n + 3});
         }
         pen += g.advance;
@@ -304,13 +311,16 @@ auto TextCache::draw_ink_centered(const FontSize size, const std::string_view s,
     draw(size, s, std::round(cx - (left + right) / 2.f), std::round(cy - (top + bottom) / 2.f), Align::left, c);
 }
 
-auto TextCache::draw_centered(const FontSize size, const std::string_view s, const float cx, const float cy, const Color c) -> void {
+auto TextCache::draw_centered(const FontSize size, const std::string_view s, const float cx, const float cy, const Color c, const bool subpx) -> void {
     auto       i = size_t(0);
     const auto g = glyph(size, next_cp(s, i));
     if(g == nullptr) {
         return;
     }
-    const auto x = std::round(cx - g->w / 2.f) - g->left;
-    const auto y = std::round(cy - g->h / 2.f) + g->top - fonts[size_t(size)].ascent;
-    draw(size, s.substr(0, i), x, y, Align::left, c);
+    // subpx: laid out around the rounded centre, then moved by its fraction
+    const auto fx = subpx ? cx - std::round(cx) : 0.f;
+    const auto fy = subpx ? cy - std::round(cy) : 0.f;
+    const auto x  = std::round(cx - fx - g->w / 2.f) - g->left + fx;
+    const auto y  = std::round(cy - fy - g->h / 2.f) + g->top - fonts[size_t(size)].ascent + fy;
+    draw(size, s.substr(0, i), x, y, Align::left, c, subpx);
 }

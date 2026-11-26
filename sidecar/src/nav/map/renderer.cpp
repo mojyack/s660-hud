@@ -679,10 +679,11 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
 }
 
 auto TileMap::render_labels(const Renderer& r) -> void {
-    // Everything is snapped to whole canvas pixels: the text is drawn on the
-    // pixel grid anyway, so a box at a fractional position let the text and its
-    // shield / halo shift against each other from frame to frame (flicker,
-    // magnified by the HU / monitor scaling).
+    // A label is laid out on whole canvas pixels around its rounded anchor, then
+    // the whole piece moves by the anchor's fraction: the text (subpx) and the
+    // boxes (aa_rect) are both box-filtered, so they move smoothly with the map
+    // and together (a label snapped to whole px shook against the roads; text
+    // and box at separately rounded positions shifted against each other).
     for(const auto& q : queue) {
         r.set_alpha(q.alpha);
         const auto shield  = q.kind == LabelKind::road_ref;
@@ -692,29 +693,31 @@ auto TileMap::render_labels(const Renderer& r) -> void {
         const auto bh      = std::round(shield ? q.th * 0.85f + 2 : q.th * 0.85f);
         const auto px      = std::round(q.x);
         const auto py      = std::round(q.y);
-        const auto bx      = std::round(px - bw / 2);
-        const auto by      = station ? py - 5 - bh : std::round(py - bh / 2);
+        const auto fx      = q.x - px;
+        const auto fy      = q.y - py;
+        const auto bx      = std::round(px - bw / 2) + fx;
+        const auto by      = (station ? py - 5 - bh : std::round(py - bh / 2)) + fy;
         // text_y: TextCache draws from the top of the line box; glyphs sit a
         // bit low in Noto's line box, so centre on 0.85*height
         const auto ty = by + std::round(-q.th * 0.08f) + (shield ? 1.f : 0.f);
-        const auto tx = bx + padx; // left edge of the text, whole pixels
+        const auto tx = bx + padx; // left edge of the text
         if(shield) {
             const auto bg = shield_col(q.sub);
-            r.fill_rect(bx - 1, by - 1, bw + 2, bh + 2, mix(bg, Color{255, 255, 255}, 0.35f));
-            r.fill_rect(bx, by, bw, bh, bg);
-            text->draw(q.font, q.str, tx, ty, Align::left, q.col);
+            r.aa_rect(bx - 1, by - 1, bw + 2, bh + 2, mix(bg, Color{255, 255, 255}, 0.35f));
+            r.aa_rect(bx, by, bw, bh, bg);
+            text->draw(q.font, q.str, tx, ty, Align::left, q.col, true);
             continue;
         }
         if(station) {
-            r.fill_rect(px - 4, py - 4, 8, 8, halo_col);
-            r.fill_rect(px - 2.5f, py - 2.5f, 5, 5, q.col);
+            r.aa_rect(q.x - 4, q.y - 4, 8, 8, halo_col);
+            r.aa_rect(q.x - 2.5f, q.y - 2.5f, 5, 5, q.col);
         }
         // 1px dark halo (8 directions) keeps text readable over roads
         static constexpr float off[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
         for(const auto& o : off) {
-            text->draw(q.font, q.str, tx + o[0], ty + o[1], Align::left, halo_col);
+            text->draw(q.font, q.str, tx + o[0], ty + o[1], Align::left, halo_col, true);
         }
-        text->draw(q.font, q.str, tx, ty, Align::left, q.col);
+        text->draw(q.font, q.str, tx, ty, Align::left, q.col, true);
     }
     r.set_alpha(1);
 }
