@@ -416,7 +416,7 @@ auto App::update_music(const double real_dt) -> void {
     } else {
         sync_stream();
     }
-    music.update(real_dt);
+    music.update(real_dt, shown_screen == "music");
     if(const auto* const t = player.track(); t != toast_track) {
         toast_track = t;
         if(t != nullptr && shown_screen != "music") {

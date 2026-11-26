@@ -186,7 +186,7 @@ auto MusicScreen::start_change(View v, const bool album) -> void {
     }
 }
 
-auto MusicScreen::update(const double dt) -> void {
+auto MusicScreen::update(const double dt, const bool shown) -> void {
     if(pending.valid()) {
         if(pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             const auto c = pending.get();
@@ -198,7 +198,7 @@ auto MusicScreen::update(const double dt) -> void {
             }
             start_change(std::move(pending_view), true);
         }
-    } else if(player->serial != serial && player->track() != nullptr) {
+    } else if(player->serial != serial && player->track() != nullptr && (shown || cur.t != nullptr)) {
         auto v = make_view();
         if(cur.t == nullptr || v.al != cur.al) {
             pending      = std::async(std::launch::async, load_cover, v.al->dir);

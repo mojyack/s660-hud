@@ -59,8 +59,10 @@ struct MusicScreen {
 
     auto init(const Player& p, Renderer& r, TextCache& text) -> void;
     auto deinit() -> void;
-    // every frame, shown or not (keeps up with the player)
-    auto update(double real_dt) -> void;
+    // every frame, shown or not (keeps up with the player). The first track's
+    // view waits until the screen is shown: its title glyphs cost 160-190 ms on
+    // the Zero 2W, which the HUD dropped as a frame when the library scan ended
+    auto update(double real_dt, bool shown) -> void;
     auto render() -> void;
 
   private:
