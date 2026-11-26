@@ -5,8 +5,12 @@
 //   subscriptions -> RCN/VNN/VSN/ODN/CSI streams, RCN from a recorded drive
 //   log; the smartphone-mode handshake (ADR, CSN, CDI, IMR, CTR) after PSN;
 //   reassembles IMG; checks that the phone ACKs every HU frame (CSN with 1).
+//   CON clears the CNR subscriptions (spec §3). --stall-link SEC: the first link
+//   after a boot (start-up, --off-for) stops SEC s after the hello: it sends
+//   nothing more, reads one request, does not ACK it and reads no more (spec
+//   §1.2), until the phone re-enumerates.
 // usage: doas hu-sim [--rcn-log FILE [--rcn-from N]] [--duration SEC] [--off-at
-// SEC --off-for SEC] [--drop-rcn-at SEC] [--quiet]
+// SEC --off-for SEC] [--drop-rcn-at SEC] [--stall-link SEC] [--quiet]
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -36,8 +40,9 @@ struct Args {
     double      off_for  = 15;
     size_t      rcn_from = 0; // start at this RCN sample of --rcn-log
     double      drop_rcn =
-        -1; // forget the RCN subscription at this time (as the HU sometimes does)
-    bool quiet = false;
+        -1;                 // forget the RCN subscription at this time (as the HU sometimes does)
+    double stall_link = -1; // the first link after a boot stops this long after the hello
+    bool   quiet      = false;
 };
 
 auto args = Args();
@@ -106,10 +111,14 @@ struct Hu {
                 pending; // our D frames waiting for the phone's ACK
     Reassembler img{.header_size = Img::header_size};
     // stats
-    std::map<std::string, int> rx_cmds, tx_cmds;
-    int                        acks_from_phone = 0, missing_acks = 0, bad_csn_ack = 0, images = 0,
-                               hello = 0, nacks_sent = 0;
-    bool                       phone_mode = false;
+    std::map<std::string, int>     rx_cmds, tx_cmds;
+    int                            acks_from_phone = 0, missing_acks = 0, bad_csn_ack = 0, images = 0,
+                                   hello = 0, nacks_sent = 0;
+    bool                           phone_mode  = false;
+    bool                           stall_armed = false;                    // this link stalls (the first after a boot)
+    std::atomic<bool>              stalled     = false;                    // stopped reading
+    std::atomic<Clock::time_point> stall_at    = Clock::time_point::max(); // goes silent
+    int                            stalls      = 0;
 
     auto write(const Bytes& f) -> bool {
         auto       lock = std::lock_guard(wlock);
@@ -163,6 +172,14 @@ struct Hu {
             return;
         }
         rx_cmds[f.cmd] += 1;
+        if(f.cmd != "ZZZ" && Clock::now() >= stall_at.load()) {
+            // reads this request, never ACKs it, reads no more (spec §1.2)
+            say("{}: link stalls (no ACK, no more reads)", f.cmd);
+            stalled  = true;
+            stall_at = Clock::time_point::max();
+            stalls += 1;
+            return;
+        }
         if(raw_size > max_frame) {
             nacks_sent += 1;
             reply(f.id, Kind::Nack, {}, 2);
@@ -172,6 +189,11 @@ struct Hu {
             hello += 1;
             say("hello -> UNK(201, ZZZ)");
             reply(0xff, Kind::Unk, {0xc9, 'Z', 'Z', 'Z'});
+            if(stall_armed) {
+                stall_armed = false;
+                stall_at    = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                                 std::chrono::duration<double>(args.stall_link));
+            }
             return;
         }
         const auto* const t = find_message(f.cmd);
@@ -239,6 +261,11 @@ struct Hu {
             } else {
                 s = {true, std::max(125, c.interval * 100), Clock::now()};
             }
+        } else if(f.cmd == "CON") {
+            // the HU ACKs CON, but forgets the CNR subscriptions (spec §3)
+            for(const auto name : {"RCN", "VNN", "VSN", "ODN"}) {
+                streams[name].on = false;
+            }
         } else if(f.cmd == "ODR") {
             send_stream("ODN");
         } else if(f.cmd == "PSN" && psn->state == 0) {
@@ -277,6 +304,9 @@ struct Hu {
 
     auto tick() -> void {
         const auto now = Clock::now();
+        if(now >= stall_at.load() || stalled) {
+            return; // silent
+        }
         for(auto& [name, s] : streams) {
             if(s.on && now >= s.next) {
                 s.next += std::chrono::milliseconds(s.interval);
@@ -367,9 +397,11 @@ struct Hu {
             (a & 0x80 ? ep_in : ep_out) = a;
         }
         libusb_free_config_descriptor(cfg);
-        dev   = h;
-        alive = true;
-        img   = Reassembler{.header_size = Img::header_size};
+        dev      = h;
+        alive    = true;
+        stalled  = false;
+        stall_at = Clock::time_point::max();
+        img      = Reassembler{.header_size = Img::header_size};
         say("accessory open (in {:#x}, out {:#x}, speed {})", ep_in, ep_out,
             libusb_get_device_speed(libusb_get_device(h)));
         return true;
@@ -392,6 +424,16 @@ struct Hu {
         auto dec = FrameDecoder();
         auto buf = Bytes(65536);
         while(alive) {
+            if(stalled) {
+                // not reading; only notice the phone re-enumerating
+                std::this_thread::sleep_for(200ms);
+                auto st = std::array<uint8_t, 2>();
+                if(const auto r = libusb_control_transfer(dev, 0x80, 0, 0, 0, st.data(), 2, 1000); r < 0) {
+                    say("stalled link gone: {}", libusb_error_name(r));
+                    alive = false;
+                }
+                continue;
+            }
             auto       got = 0;
             const auto r   = libusb_bulk_transfer(dev, ep_in, buf.data(),
                                                   int(buf.size()), &got, 200);
@@ -415,6 +457,9 @@ struct Hu {
                 }
                 auto& d = std::get<FrameDecoder::Decoded>(res);
                 handle(d.frame, d.raw.size());
+                if(stalled) {
+                    break; // the rest stays unread
+                }
             }
         }
     }
@@ -439,13 +484,16 @@ auto main(const int argc, char** const argv) -> int {
             args.rcn_from = std::stoul(val());
         } else if(a == "--drop-rcn-at") {
             args.drop_rcn = std::stod(val());
+        } else if(a == "--stall-link") {
+            args.stall_link = std::stod(val());
         } else if(a == "--quiet") {
             args.quiet = true;
         } else {
             std::println(
                 stderr,
                 "usage: hu-sim [--rcn-log FILE [--rcn-from N]] [--duration SEC] "
-                "[--off-at SEC [--off-for SEC]] [--drop-rcn-at SEC] [--quiet]");
+                "[--off-at SEC [--off-for SEC]] [--drop-rcn-at SEC] [--stall-link SEC] "
+                "[--quiet]");
             return 2;
         }
     }
@@ -456,7 +504,8 @@ auto main(const int argc, char** const argv) -> int {
         say("{} RCN samples from {}", hu.rcn.size(), args.rcn_log);
         hu.rcn_next = args.rcn_from;
     }
-    auto off_done = false;
+    auto off_done  = false;
+    hu.stall_armed = args.stall_link >= 0; // the boot
     while(args.duration <= 0 || now_s() < args.duration) {
         if(!hu.connect()) {
             std::this_thread::sleep_for(500ms);
@@ -487,6 +536,7 @@ auto main(const int argc, char** const argv) -> int {
             std::this_thread::sleep_for(
                 std::chrono::duration<double>(args.off_at + args.off_for - now_s()));
             say("power on");
+            hu.stall_armed = args.stall_link >= 0;
         }
     }
     hu.disconnect();
@@ -498,9 +548,9 @@ auto main(const int argc, char** const argv) -> int {
         tx += std::format("{}={} ", c, n);
     }
     say("summary: hello={} from phone: {}| to phone: {}| phone ACKs={} "
-        "unACKed={} bad CSN ACK={} images={} NACKs sent={}",
+        "unACKed={} bad CSN ACK={} images={} NACKs sent={} stalls={}",
         hu.hello, rx, tx, hu.acks_from_phone, hu.pending.size(), hu.bad_csn_ack,
-        hu.images, hu.nacks_sent);
+        hu.images, hu.nacks_sent, hu.stalls);
     libusb_exit(hu.ctx);
     return hu.bad_csn_ack == 0 ? 0 : 1;
 }

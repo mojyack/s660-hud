@@ -175,18 +175,22 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
   make -C /usr/lib/modules/$(uname -r)/build M=$PWD/proto/dummy_hcd modules && doas insmod proto/dummy_hcd/dummy_hcd.ko
   doas ftavn/build/ftavnd --udc dummy_udc.0 --sock /tmp/f.sock --log-dir /tmp/logs [--mode phone --image a.jpg]
   doas ftavn/build/hu-sim --rcn-log var/captures/drive3/drive-150631-1.jsonl [--rcn-from 2950] [--duration 30]
-       [--off-at 15 --off-for 8] [--drop-rcn-at 7] [--quiet]
+       [--off-at 15 --off-for 8] [--drop-rcn-at 7] [--stall-link 2] [--quiet]
   sidecar/build/sidecar --vehicle-socket /tmp/f.sock          # アプリまで通す
   ```
   hu-sim: AOA → hello に UNK(201,"ZZZ") → 要求に ACK（PSN は 1）→ CNR/CSR/ODR で RCN（記録から）・VNN・VSN・ODN・CSI を流す。
   PSN(0) の後は ADR・CSN、CDR の後は CDI・IMR・CTR（スマホモード）。IMG を組み立てて検査。デーモンが CSN に 1 で ACK したか数える。
-  `--off-at` で電源断（無音）→ `--off-for` 秒後に AOA からやり直す。`--drop-rcn-at` で RCN の購読を忘れる（HU の癖の再現）
+  `--off-at` で電源断（無音）→ `--off-for` 秒後に AOA からやり直す。`--drop-rcn-at` で RCN の購読を忘れる（HU の癖の再現）。
+  CON には ACK するが CNR の購読（RCN・VNN・VSN・ODN）を消す（spec §3）。`--stall-link SEC` で、起動（hu-sim の開始・電源断の後）後の最初の link が
+  hello から SEC 秒で黙り、次の要求を読んで ACK せず、それ以上読まない（spec §1.2）。こちらが再列挙すれば次の link は正常。
+  確認（2026-11-26、x86、`--subscribe RCN:100 --stall-link 2`）: 黙ってから 1 s で CON → 応答なし → 再列挙、約 2.4 s で RCN が戻る。
+  正常な link に ftavnctl で CON → RCN が止まり、ftavnd が 1.1 s で出し直す
 
 ## 8. カバーしたメッセージ（2026-11-24）
 | | コマンド |
 |---|---|
 | 実機のバイト列で確認（単体試験で、実車ログのフレームと一致・解読） | TX: PDI, PSN, CNR, CSR, CTN, ACK, hello / RX: CDI, CSI, VNN, ODN, CSN, IMR, CTR, ADR, RCN, UNK, NACK |
-| ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、アプリまでの RCN |
+| ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、CON で消えた購読の出し直し、起動後の最初の止まる link の再列挙、アプリまでの RCN |
 | 未試験（APK のレイアウトどおりに型を作り、単体で往復のみ） | SND, SCK, PLY, SER, BEP, SSR, SSN, SEN, ASR, SLR, LMN, LEN, LNN, HW1, PNT, AKR / GTN, ODR, VNN, VSN, ODN（実車では session.py で確認済み。ftavnd では未通し） |
 | ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が自分でリセットした後の止まる link の検出と再列挙（約 2.5〜3 s、4 回）、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。残りは §9 と todo.md |
 
