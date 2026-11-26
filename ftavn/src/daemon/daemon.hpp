@@ -161,6 +161,9 @@ struct Daemon {
 
     auto send_frame(ftavn::Bytes frame, std::string note) -> void;
     auto alloc_id() -> uint8_t;
+    // spec §2.4: a request that reaches the HU while its RCN waits for our ACK is
+    // never ACKed. with RCN flowing, waits until the frame fits before the next RCN
+    auto rcn_gap(size_t size) -> coop::Async<void>;
     // one frame, waits for its ACK/NACK/UNK (1 s, `retries` resends of the same
     // frame as the APK)
     auto request(std::string cmd, ftavn::Bytes payload,

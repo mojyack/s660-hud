@@ -8,7 +8,9 @@
 //   CON clears the CNR subscriptions (spec §3). --stall-link SEC: the first link
 //   after a boot (start-up, --off-for) stops SEC s after the hello: it sends
 //   nothing more, reads one request, does not ACK it and reads no more (spec
-//   §1.2), until the phone re-enumerates.
+//   §1.2), until the phone re-enumerates. A request that arrives while an RCN
+//   waits for the phone's ACK, or within 3 ms before the next RCN, is handled but
+//   never ACKed (spec §2.4).
 // usage: doas hu-sim [--rcn-log FILE [--rcn-from N]] [--duration SEC] [--off-at
 // SEC --off-for SEC] [--drop-rcn-at SEC] [--stall-link SEC] [--quiet]
 #include <atomic>
@@ -113,7 +115,10 @@ struct Hu {
     // stats
     std::map<std::string, int>     rx_cmds, tx_cmds;
     int                            acks_from_phone = 0, missing_acks = 0, bad_csn_ack = 0, images = 0,
-                                   hello = 0, nacks_sent = 0;
+                                   hello = 0, nacks_sent = 0, crossed = 0;
+    uint8_t                        rcn_id = 0; // the last RCN sent
+    Clock::time_point              rcn_at;
+    bool                           no_ack      = false; // the request being handled crossed an RCN
     bool                           phone_mode  = false;
     bool                           stall_armed = false;                    // this link stalls (the first after a boot)
     std::atomic<bool>              stalled     = false;                    // stopped reading
@@ -135,6 +140,9 @@ struct Hu {
 
     auto reply(const uint8_t id, const Kind kind, Bytes payload,
                const uint16_t seq = seq_none) -> void {
+        if(no_ack) {
+            return;
+        }
         write(encode_frame({.id      = id,
                             .kind    = kind,
                             .seq     = seq,
@@ -152,6 +160,10 @@ struct Hu {
         {
             auto lock   = std::lock_guard(wlock);
             pending[id] = cmd;
+            if(cmd == "RCN") {
+                rcn_id = id;
+                rcn_at = Clock::now();
+            }
             tx_cmds[cmd] += 1;
         }
         write(encode_frame({.id = id, .cmd = cmd, .payload = std::move(payload)}));
@@ -179,6 +191,20 @@ struct Hu {
             stall_at = Clock::time_point::max();
             stalls += 1;
             return;
+        }
+        {
+            auto lock = std::lock_guard(wlock);
+            // or the next RCN goes out before the HU's ACK (2-10 ms; in the car a
+            // request 1 ms before an RCN was not ACKed, 3 ms apart was). a long-lost
+            // ACK does not count: the HU gives up on it
+            const auto now = Clock::now();
+            const auto r   = streams.find("RCN");
+            no_ack         = (pending.contains(rcn_id) && now - rcn_at < std::chrono::milliseconds(50)) ||
+                             (r != streams.end() && r->second.on && r->second.next - now < std::chrono::milliseconds(3));
+        }
+        if(no_ack) {
+            crossed += 1;
+            say("{} crossed an RCN: handled, not ACKed", f.cmd);
         }
         if(raw_size > max_frame) {
             nacks_sent += 1;
@@ -548,9 +574,9 @@ auto main(const int argc, char** const argv) -> int {
         tx += std::format("{}={} ", c, n);
     }
     say("summary: hello={} from phone: {}| to phone: {}| phone ACKs={} "
-        "unACKed={} bad CSN ACK={} images={} NACKs sent={} stalls={}",
+        "unACKed={} bad CSN ACK={} images={} NACKs sent={} stalls={} crossed RCN={}",
         hu.hello, rx, tx, hu.acks_from_phone, hu.pending.size(), hu.bad_csn_ack,
-        hu.images, hu.nacks_sent, hu.stalls);
+        hu.images, hu.nacks_sent, hu.stalls, hu.crossed);
     libusb_exit(hu.ctx);
     return hu.bad_csn_ack == 0 ? 0 : 1;
 }

@@ -185,6 +185,10 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
   hello から SEC 秒で黙り、次の要求を読んで ACK せず、それ以上読まない（spec §1.2）。こちらが再列挙すれば次の link は正常。
   確認（2026-11-26、x86、`--subscribe RCN:100 --stall-link 2`）: 黙ってから 1 s で CON → 応答なし → 再列挙、約 2.4 s で RCN が戻る。
   正常な link に ftavnctl で CON → RCN が止まり、ftavnd が 1.1 s で出し直す
+  hu-sim は RCN が ACK 待ちの間か、次の RCN の 3 ms 前以内に着いた要求を処理するが ACK しない（spec §2.4、summary の `crossed RCN`）。
+  ftavnd は RCN が流れている間、要求を次の RCN まで待たせる（`rcn_gap`）。確認（2026-11-26、x86、`--subscribe RCN:100`）:
+  ODR を 300 回ランダムな間隔で → 修正前はすれ違い 33 回（ODR が重複して 327 回処理され、1 s 後の送り直しも同じ位相ですれ違って 4 回とも timeout）、修正後 0 回（最大 22 ms）。
+  IMG（263 KB、8 KB 断片と 64 KB 断片を各 20 回）→ 修正前は断片の送り直しで NACK(4) になり 8 枚だけ、修正後 40 枚とも成功（8 KB 断片 33 個で 37 ms、64 KB 断片 5 個で 160 ms）
 
 ## 8. カバーしたメッセージ（2026-11-24）
 | | コマンド |

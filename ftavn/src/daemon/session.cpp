@@ -66,6 +66,26 @@ auto Daemon::alloc_id() -> uint8_t {
     return next_id;
 }
 
+auto Daemon::rcn_gap(const size_t size) -> coop::Async<void> {
+    const auto hz = rcn_hz();
+    if(hz < 2) {
+        co_return; // no RCN stream to cross
+    }
+    const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / hz));
+    // the frame on the wire (full-speed ~1 B/us) and the HU's ACK (2-10 ms) must end before the next RCN
+    const auto busy = std::chrono::microseconds(mps == 64 ? size : size / 8) + 20ms;
+    const auto rcn  = last_rcn;
+    if(Clock::now() - rcn + busy < period) {
+        co_return;
+    }
+    // wait for the next RCN; its auto-ACK is queued before this request. a frame
+    // longer than the gap goes right after an RCN too (the best there is)
+    const auto until = Clock::now() + period + 50ms;
+    while(last_rcn == rcn && Clock::now() < until && bulk.is_open()) {
+        co_await coop::sleep(1ms);
+    }
+}
+
 auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
                      const int retries, const bool wait)
     -> coop::Async<Result> {
@@ -92,6 +112,7 @@ auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
     } guard{this, id, &w};
     const auto t0 = Clock::now();
     for(auto attempt = 0; attempt <= retries; attempt += 1) {
+        co_await rcn_gap(frame.size());
         if(!bulk.is_open()) {
             res.kind    = Result::Kind::Error;
             res.message = "link down";
