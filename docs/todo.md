@@ -25,7 +25,6 @@
 - `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
 
 ## HUD
-- G の最大値とパワーカーブの点は、アプリを起動している間だけ残る。リセットや保存をするか決める
 - CVT の SPORT ボタンも RCN の bit5 になるかは未確認
 
 ## ナビの測位（`nav-roadmap.md` Phase 4）
