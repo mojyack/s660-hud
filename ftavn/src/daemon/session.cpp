@@ -14,6 +14,12 @@
 
 using namespace std::chrono_literals;
 
+// the system clock is plausible: not before 2026-01-01 (this code was written then)
+auto clock_valid() -> bool {
+    return std::chrono::system_clock::now() >=
+           std::chrono::sys_days(std::chrono::year(2026) / 1 / 1);
+}
+
 auto mode_name(const Mode m) -> const char* {
     return m == Mode::Phone ? "phone" : "vehicle";
 }
@@ -206,8 +212,16 @@ auto Daemon::on_frame(ftavn::Frame f, const ftavn::Bytes& raw) -> void {
         }
         return;
     }
-    // every D frame from the HU is ACKed; the value matters for CSN (1 = phone
-    // app running)
+    // CTR (the HU asks for the time, when its app mode starts): refused while the
+    // system clock is not set (the Zero 2W has no RTC: it starts at 1970)
+    if(f.cmd == "CTR" && !clock_valid()) {
+        LOG_WARN(logger, "CTR: the system clock is not set, refused");
+        send_frame(ftavn::nack_frame(f.id, ftavn::NackCause::Rejected),
+                   "NACK CTR (no clock)");
+        return;
+    }
+    // every other D frame from the HU is ACKed; the value matters for CSN (1 =
+    // phone app running)
     const auto ack = opts.ack_values.find(f.cmd);
     send_frame(ftavn::ack_frame(
                    f.id, uint8_t(ack != opts.ack_values.end() ? ack->second : 0)),

@@ -34,6 +34,10 @@ auto ack_frame(const uint8_t id, const uint8_t v) -> Bytes {
         {.id = id, .kind = Kind::Ack, .cmd = "ACK", .payload = {v, 0, 0, 0}});
 }
 
+auto nack_frame(const uint8_t id, const NackCause cause) -> Bytes {
+    return encode_frame({.id = id, .kind = Kind::Nack, .seq = uint16_t(cause)});
+}
+
 namespace {
 auto parse(const BytesRef raw) -> Frame {
     auto r = Reader{raw};

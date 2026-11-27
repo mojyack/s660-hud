@@ -57,7 +57,7 @@ ftavn/
   30 s 応答がなければ down に戻して再列挙
 - link が切れたら送信待ちの列を捨てる（hello の残りが次の link に出ると、正常な HU もリセットする）
 - HU からの D フレームにはすべて ACK。値はコマンドごと（既定 `CSN=1`、`--ack` / `{"op":"ack"}` で変える）
-- 既定の応答: CTR → CTN（`--tz` の時刻、既定 Asia/Tokyo）。IMR → phone モードで、画面を握ったクライアントがいなければ `--image` の JPEG
+- 既定の応答: CTR → CTN（`--tz` の時刻、既定 Asia/Tokyo）。CTR はアプリ（スマホ）モードの起動時だけ来る。システム時計が 2026 年より前（Zero 2W は RTC がなく 1970 から始まる）なら CTR を NACK(3, 拒否) して CTN を送らない。IMR → phone モードで、画面を握ったクライアントがいなければ `--image` の JPEG
 - 要求: ID は 0〜255 の循環。ACK/NACK/UNK を 1 s 待ち、来なければ同じフレームを送り直す（既定 3 回 = 計 4 回、APK と同じ）。
   NACK と UNK は送り直さない。PSN の状態 1/3 は待たない（DAService）
 - 分割（IMG/SND/SLR）: 断片ごとに ID を振り ACK を待つ。ACK 以外が来たら残りを送らない。2 つの分割送信は混ぜない（HU は dseq の順を厳しく見る）。

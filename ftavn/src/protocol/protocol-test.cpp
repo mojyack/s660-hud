@@ -46,6 +46,10 @@ auto test_frames() -> void {
     assert(n.kind == Kind::Nack && n.seq == 2 && n.id == 0x34 && n.cmd.empty() &&
            n.payload.empty());
     assert(to_hex(encode_frame(n)) == "344e02000c00000090000000");
+    assert(to_hex(nack_frame(0x34, NackCause::Format)) == "344e02000c00000090000000");
+    // NACK(3) as ftavnd refuses CTR without a clock
+    const auto r3 = frame_of(to_hex(nack_frame(0x12, NackCause::Rejected)));
+    assert(r3.kind == Kind::Nack && r3.seq == 3 && r3.id == 0x12);
     // checksum mismatch
     auto bad = hex("0644ffff18000000564e4eff000000000000080059040000");
     bad[16] ^= 1;

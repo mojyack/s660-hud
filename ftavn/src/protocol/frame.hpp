@@ -47,6 +47,8 @@ enum class NackCause : uint16_t {
     Rejected = 3,
     Order    = 4,
 };
+// NACK with a cause, replying to frame `id` (12 B: no cmd / dseq / value)
+auto nack_frame(uint8_t id, NackCause cause) -> Bytes;
 
 struct DecodeError {
     std::string message;
