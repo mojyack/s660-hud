@@ -8,7 +8,7 @@
 #include <string_view>
 #include <thread>
 
-#include "dead-reckoning.hpp"
+#include "pose-ekf.hpp"
 #include "position-source.hpp"
 
 // One NMEA 0183 sentence, as far as the position goes. parse_nmea() takes a
@@ -41,13 +41,13 @@ auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate>;
 // which made a step of up to ~10 m at each fix. The receive-time minus RMC-time
 // offset that is smallest over the last lines (the least delayed one) maps
 // ticks_ns to the receiver's clock.
-// With the RCN (push_rcn(), from --vehicle-socket / --vehicle-log) the position is
-// carried on by dead reckoning instead (DeadReckoning: the yaw turns the heading, the
-// speed moves it), also while the GNSS is out (up to dr_max_s / dr_max_m from the last
-// fix; the accuracy grows with the distance). Without it: the fix's course and speed, in
-// a straight line. A new fix moves the prediction: the difference fades out over
+// With the RCN (push_rcn(), from --vehicle-socket / --vehicle-log) the position comes from
+// an EKF instead (PoseEkf: the yaw turns the heading, the speed moves it, the fixes correct
+// them and the yaw bias / speed and yaw scales), also while the GNSS is out (up to dr_max_s /
+// dr_max_m from the last fix; the accuracy grows with the filter's sigma). It is where the
+// car is now: the fix's position is ~0.4 s old. Without the RCN: the fix's course and speed,
+// in a straight line. A new fix moves the prediction: the difference fades out over
 // blend_tau_s instead of a step.
-// ponytail: the EKF with RCN speed / yaw replaces it
 struct NmeaGnss final : PositionSource {
     static constexpr auto hdop_m = 4.0; // ponytail: a guessed UERE; measure the receiver
 
@@ -67,10 +67,9 @@ struct NmeaGnss final : PositionSource {
     double                 heading      = 0;
     uint64_t               fix_seq      = 0; // valid fixes so far (under mutex)
 
-    // sample()'s thread (with push_rcn()): the last fix taken, the dead reckoning, the blend
+    // sample()'s thread (with push_rcn()): the last fix taken, the EKF, the blend
     static constexpr auto dr_max_s    = 600.0;
     static constexpr auto dr_max_m    = 2000.0;
-    static constexpr auto dr_error    = 0.1; // accuracy growth per metre of dead reckoning (2026-11-27: 60 s outages up to 18%, median 2%)
     static constexpr auto blend_tau_s = 0.3;
     struct Taken {
         LatLon pos;
@@ -81,7 +80,7 @@ struct NmeaGnss final : PositionSource {
     };
     std::optional<Taken> taken;
     uint64_t             taken_seq = 0;
-    DeadReckoning        dr;
+    PoseEkf              ekf;
     double               blend_e = 0, blend_n = 0, blend_t = 0; // metres, at ticks blend_t
 
     auto   predict(double now, bool gnss_valid) const -> Fix;
@@ -90,7 +89,7 @@ struct NmeaGnss final : PositionSource {
     auto start(std::string device, int baud, const std::string& log_path) -> bool;
     auto place(LatLon p) -> void;
     auto sample(double sim_time) -> Fix override;
-    auto push_rcn(double yaw_dps, double speed_kmh) -> void; // an RCN sample (yaw_rate, speed_meter), now; on sample()'s thread
+    auto push_rcn(double yaw_dps, double speed_kmh) -> void; // an RCN sample (yaw_rate, speed_meter, 0 at rest), now; on sample()'s thread
     auto utc_now() -> std::optional<double>;                 // UTC seconds since the epoch from the receiver, carried on by ticks_ns
     auto run() -> void;
     auto read_port(int fd) -> void;

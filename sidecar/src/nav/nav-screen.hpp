@@ -196,7 +196,7 @@ struct NavScreen {
     // open map and router. Returns false (and logs) on fatal error.
     auto init(const Options& opts, const SimClock& clock, Renderer& renderer, TextCache& text, Sound& sound) -> bool;
     auto update(double real_dt) -> void;
-    auto push_rcn(double yaw_dps, double speed_kmh) -> void; // RCN yaw_rate (deg/s, right +), speed_meter (km/h): --gnss dead reckoning
+    auto push_rcn(double yaw_dps, double speed_kmh) -> void; // RCN yaw_rate (deg/s, right +), speed_meter (km/h, 0 at rest): the --gnss EKF
     auto render() -> void;
     // H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
     auto handle_key(const std::string& key) -> bool;

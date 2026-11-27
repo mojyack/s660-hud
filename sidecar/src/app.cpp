@@ -564,7 +564,10 @@ auto App::frame(const double real_dt) -> void {
     update_music(real_dt);
     const auto push_rcn = [this](const Rcn& r) {
         if(r.yaw_rate && (r.speed_meter || r.speed)) {
-            nav.push_rcn(*r.yaw_rate, r.speed_meter ? *r.speed_meter : *r.speed);
+            // speed_meter can read 2-3 km/h at rest; the wheels read 0 then (PoseEkf)
+            const auto still = r.wheel_speed_fr == 0 && r.wheel_speed_fl == 0 && r.wheel_speed_rr == 0 && r.wheel_speed_rl == 0;
+            nav.push_rcn(*r.yaw_rate, still ? 0.0 : r.speed_meter ? *r.speed_meter
+                                                                  : *r.speed);
         }
     };
     vehicle.poll(clock.sim_time, [&](const Rcn& r, const double t) { hud.push(r, t); push_rcn(r); });

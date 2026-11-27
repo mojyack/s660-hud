@@ -50,6 +50,7 @@ sidecar/
     mapview/             .nmap を 1 枚の PNG に描く確認ツール（--bench で描画時間）
     routecmp/            同じ 2 点を探索条件ごとに比べる表を出すツール
     mmtest/              オンライン map matching（src/nav/valhalla-matcher.cpp）に軌跡を流す確認ツール
+    poseval/             走行の GNSS + RCN の記録で測位（PoseEkf・DeadReckoning・直線）を比べるツール
     verify/              β1 の総合検証で使ったスクリプト（run.sh, check-log.py）
   valhalla/            Valhalla のフォーク: upstream-commit、patches/、build.sh、build-tiles.sh、
                        valhalla.json.in、default-speeds-japan.json、test/
@@ -108,6 +109,7 @@ libvalhalla は `third_party/prefix` から自動で見つける。既定の bui
 meson setup tools/routecmp/build tools/routecmp && ninja -C tools/routecmp/build
 meson setup tools/mapview/build tools/mapview && ninja -C tools/mapview/build
 meson setup tools/mmtest/build tools/mmtest && ninja -C tools/mmtest/build
+meson setup tools/poseval/build tools/poseval && ninja -C tools/poseval/build
 # x86 ホストでは x86 の libvalhalla を指す: -Dvalhalla_prefix=$HOME/build/s660-work/mapdata/prefix
 ```
 map matching の確認（`tools/mmtest/main.cpp` の先頭に詳細）:
@@ -118,6 +120,10 @@ tools/mmtest/build/mmtest data/valhalla/valhalla.json ../var/drives/drive-1125-1
 tools/mmtest/build/mmtest data/valhalla/valhalla.json --sim 33.835633,132.761567 33.852064,132.786433 10 6
 # 経路なしの取締り地点の警告（道なり / 直線距離）を、経路の上の地点と比べる（docs/enforcement.md）
 tools/mmtest/build/mmtest data/valhalla/valhalla.json --enf ../var/orbis.tsv 33.835633,132.761567 33.567207,133.543489 10
+```
+測位の確認（`tools/poseval/main.cpp` の先頭に詳細。fix 間の予測、10 / 30 / 60 s の欠測の模擬。KEY=VALUE で PoseEkf の調整値を変える）:
+```sh
+tools/poseval/build/poseval ../var/gnss-replay/gnss-1127.log /data/log/drives/drive-085947-2.jsonl
 ```
 
 ### 5. コードの書き方

@@ -272,15 +272,13 @@ auto add_en(const LatLon p, const double e, const double n) -> LatLon {
 auto NmeaGnss::predict(const double now, const bool gnss_valid) const -> Fix {
     auto       f   = Fix();
     const auto age = now - taken->t;
-    const auto d   = dr.since(now);
-    const auto h   = dr.heading(now);
-    if(d && h && age <= dr_max_s) {
-        const auto dist = std::hypot(d->first, d->second);
-        if(dist <= dr_max_m) {
-            f.pos      = add_en(taken->pos, d->first, d->second);
-            f.heading  = *h;
-            f.speed    = dr.speed;
-            f.accuracy = taken->accuracy + dist * dr_error;
+    if(const auto s = ekf.at(now); s && age <= dr_max_s) {
+        const auto pos = ekf.to_latlon(s->e, s->n);
+        if(geo::distance_m(pos, taken->pos) <= dr_max_m) {
+            f.pos      = pos;
+            f.heading  = s->heading_deg;
+            f.speed    = s->speed;
+            f.accuracy = std::max(taken->accuracy, s->sigma); // the GNSS's while it has fixes
             f.valid    = true;
             return f;
         }
@@ -331,10 +329,8 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
         const auto old = taken ? std::optional(predict(now, true).pos) : std::nullopt;
         taken_seq      = seq;
         taken          = Taken{f.pos, fix_t, f.speed, f.heading, f.accuracy};
-        dr.anchor(fix_t);
-        if(f.speed > 1.0) { // the course is noise when slow
-            dr.correct(fix_t, f.heading);
-        }
+        // the course is noise when slow (f.heading is the last one then)
+        ekf.observe({fix_t, f.pos, f.accuracy / hdop_m * PoseEkf::sigma_per_hdop, f.speed, f.speed > 1.0 ? f.heading : -1});
         if(old) {
             const auto nw = predict(now, true).pos;
             blend_e       = blend_e * k + (old->lon - nw.lon) * 111320.0 * std::cos(nw.lat * geo::deg2rad);
@@ -360,7 +356,7 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
 }
 
 auto NmeaGnss::push_rcn(const double yaw_dps, const double speed_kmh) -> void {
-    dr.push(double(ticks_ns()) / 1e9, yaw_dps, speed_kmh);
+    ekf.push(double(ticks_ns()) / 1e9, yaw_dps, speed_kmh);
 }
 
 auto NmeaGnss::utc_now() -> std::optional<double> {
