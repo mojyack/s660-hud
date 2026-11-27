@@ -173,10 +173,10 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 
 **sway の中で起動する**: `./build/sidecar --script scripts/demo/city.txt`（全画面なら sway の `fullscreen` コマンド）。ウィンドウが見えていない（別のワークスペースにある）間は frame コールバックが来ないので、走行も止まる。
 
-**オーディオ（HDMI 音声）**: 音楽と SE を 1 本のステレオ 44.1 kHz のストリームにして ALSA のデバイス（`NAV_ALSA_DEVICE`、既定 `default`）に出す。専用の音声スレッドが書く（ブロックする書き込み。バッファ約 100 ms）。何も鳴らないときも無音を流し続ける。HU は HDMI 音声を鳴らすことを確認済み。
+**オーディオ（HDMI 音声）**: 音楽と SE を 1 本のステレオ 44.1 kHz のストリームにして ALSA のデバイス（`NAV_ALSA_DEVICE`。無いと鳴らさない。ALSA の `default` と `~/.asoundrc` は使わない）に出す。専用の音声スレッドが書く（ブロックする書き込み。バッファ約 100 ms）。何も鳴らないときも無音を流し続ける。HU は HDMI 音声を鳴らすことを確認済み。
 - 起動時のログ `sound: audio device opened (48000 Hz)` / `sound: no audio device (...), continuing silent` で状態が分かる。デバイスが無くても落ちない。
 - HDMI をつないだら `cat /proc/asound/cards` に `vc4hdmi` が出るか確認する。
-- 既定のデバイスが HDMI にならないときは `NAV_ALSA_DEVICE` で指定する（例: `aplay -L` に出る `hdmi:CARD=vc4hdmi0` など）か、`~/.asoundrc` の `defaults.pcm.card` を vc4hdmi のカード番号にする。音を出さずに試すなら `NAV_ALSA_DEVICE=null`。
+- 車載モードは `/etc/s660/app`（`os/etc/app`）がボードで選ぶ（Zero 2W は `vc4hdmi`、Pi 5 は HDMI0 の `vc4hdmi0`）。通常モードで手で動かすときも指定する: `NAV_ALSA_DEVICE='plug:"hdmi:CARD=vc4hdmi,DEV=0"'`（`aplay -L` に出る名前）。
 
 ### キー操作（`--script` でも同じ名前を使う）
 | キー | 動作 |

@@ -94,8 +94,12 @@ auto Sound::init(const bool open_device) -> void {
         LOG_INFO(logger, "sound: headless, no audio device");
         return;
     }
-    const auto* const env  = std::getenv("NAV_ALSA_DEVICE");
-    const auto* const name = env != nullptr && env[0] != '\0' ? env : "default";
+    // the caller's shell picks the port (/etc/s660/app); no "default": it would follow ~/.asoundrc
+    const auto* const name = std::getenv("NAV_ALSA_DEVICE");
+    if(name == nullptr || name[0] == '\0') {
+        LOG_INFO(logger, "sound: NAV_ALSA_DEVICE not set, continuing silent");
+        return;
+    }
     if(const auto err = snd_pcm_open(&device, name, SND_PCM_STREAM_PLAYBACK, 0); err < 0) {
         LOG_WARN(logger, "sound: no audio device ({}: {}), continuing silent", name, snd_strerror(err));
         device = nullptr;

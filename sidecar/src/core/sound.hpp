@@ -14,7 +14,7 @@
 // music (a callback, music/stream.*) and the sound effects (§2-9, synthesized
 // chimes, mixed on top; the music ducks while one plays). The stream never
 // stops (silence when nothing plays), so the HDMI sink never drops the start
-// of a chime. Device: $NAV_ALSA_DEVICE, default "default". If no device can
+// of a chime. Device: $NAV_ALSA_DEVICE (unset: silent). If no device can
 // be opened the app logs and continues silently (headless / device-less runs
 // never crash). Every play() logs "SE <kind> t=<sim_time>" which the headless
 // verification greps for.
