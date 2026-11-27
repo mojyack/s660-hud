@@ -49,6 +49,12 @@
   2026-11-27: 静止で標準偏差 0.7〜0.8 m（受信機が静止中に位置を止める）。
   実車の記録の設定済み（Pi 5 の車載モード、`/data/sidecar/env` の `NAV_GNSS`）: GNSS は `/data/log/gnss.log`、RCN は `/data/log/drives/`（ftavnd `--log-dir`）、
   時刻は両方 CLOCK_MONOTONIC（ftavnd の記録の "open" イベント・gnss.log の "# open" 行）。Zero 2W では USB が HU 用なので受信機をつなげない
+  2026-11-27 の走行（Pi 5 の通常モード、7.5 km、`/data/log/gnss.log` と `/data/log/drives/drive-085947-2.jsonl`）: 全区間 fix（衛星 6〜9、HDOP 中央値 1.1）、
+  GNSS の速度は RCN の speed と RMS 1.3 km/h（GNSS が約 1 s 遅れ）、受信機の UTC で見た fix 間の移動は速度と 1 m 以内で一致。残り:
+  - 起動時、保存済みの目的地の探索が最初の fix より前に既定の位置（34.0, 133.5）から走る（91 km の経路 → fix で 30950 m 外れてリルート）。
+    `--gnss` のときは最初の fix を待ってから探索する
+  - 受信時刻の揺れ: 4800 baud では行が遅れて届く（中央値 0.13 s、GSV が前に来ると 0.6〜0.7 s）。fix の間を受信時刻で進めているので、
+    70 km/h で最大約 10 m の段差になる。RMC の UTC（受信機の時刻）で進める。受信機が設定を受け付けるなら GSV を止めるかボーレートを上げる
 - 推測航法の前後誤差: 曲がった瞬間（ヨー・操舵のピーク、ウインカー）を交差点に合わせる補正を map matching に入れる（drive-121905-1 で 196 号の左折時に約 130 m 先行した）
 - yaw バイアスは走行中に推定する（停車中の値 −0.03 deg/s と走行中の −0.165 deg/s が違う）
 
