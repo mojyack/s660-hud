@@ -17,8 +17,12 @@
 //     direction, are matched once per route (route_hits); the distance is
 //     measured along the route, so a parallel road or the other carriageway
 //     never warns
-//   - without a route (or off it): straight-line distance, the point ahead of
-//     the vehicle's heading, inside its approach sector
+//   - without a route (or off it), on the matched road (EnfRoad): the points
+//     around are measured along the road from the matched position by the map
+//     matcher, so only a point that the road we are on leads to warns (not
+//     one on a parallel road, such as 東名 seen from 新東名)
+//   - without a route and without a match: straight-line distance, the point
+//     ahead of the vehicle's heading, inside its approach sector
 enum class EnfKind : uint8_t {
     orbis   = 1, // fixed / semi-fixed camera
     nsystem = 2,
@@ -112,6 +116,26 @@ constexpr auto enf_snap_m = 30.0; // a point this close to the route is on it
 // every point on the route (see above), sorted by `along`
 auto enf_route_hits(const EnfDb& db, const std::vector<LatLon>& shape, const std::vector<double>& cum) -> std::vector<EnfHit>;
 
+// free mode on the matched road: the caller passes `ask` to the map matcher
+// (MatchTargets) and fills `known` from its newest result
+struct EnfRoad {
+    static constexpr size_t max = 8;
+    struct Dist {
+        uint32_t idx     = 0;
+        double   road_m  = -1; // along the road from `at` (< 0: not reachable)
+        double   bearing = 0;  // road direction at the point
+    };
+    // in: the newest match
+    bool                  valid = false; // a match near the car: use the road (else straight lines)
+    LatLon                at;            // the matched position the distances are from
+    std::array<Dist, max> known;
+    size_t                n_known = 0;
+    // out: the points to measure, nearest first, and how far to search
+    std::array<uint32_t, max> ask;
+    size_t                    n_ask   = 0;
+    double                    limit_m = 0;
+};
+
 // The warning state: which point the tile shows and when to sound.
 struct EnfWarner {
     enum class Sound {
@@ -119,10 +143,11 @@ struct EnfWarner {
         first, // the warning starts
         over,  // passing 1 km / 500 m / 200 m over the limit
     };
-    static constexpr std::array<double, 3> over_at_m = {1000.0, 500.0, 200.0};
-    static constexpr auto                  ahead_deg = 25.0;  // free mode: the point is this close to our heading
-    static constexpr auto                  keep_deg  = 90.0;  // ... and stays shown until it is this far off it
-    static constexpr auto                  keep_m    = 200.0; // ... or this much farther than the start distance
+    static constexpr std::array<double, 3> over_at_m  = {1000.0, 500.0, 200.0};
+    static constexpr auto                  ahead_deg  = 25.0;  // free mode: the point is this close to our heading
+    static constexpr auto                  keep_deg   = 90.0;  // ... and stays shown until it is this far off it
+    static constexpr auto                  keep_m     = 200.0; // ... or this much farther than the start distance
+    static constexpr auto                  road_ratio = 1.5;   // road mode: a point is asked when its road distance may be within the start distance
 
     // what the tile shows
     bool     active  = false;
@@ -145,8 +170,10 @@ struct EnfWarner {
 
     // on a route: `hits` from enf_route_hits, `along` our position on it
     auto update_route(const EnfDb& db, const std::vector<EnfHit>& hits, double along, LatLon pos, double speed_mps) -> Sound;
-    // no route / off it: straight-line distance, heading and sectors
-    auto update_free(const EnfDb& db, LatLon pos, double heading_deg, double speed_mps) -> Sound;
+    // no route / off it: along the matched road when `road` is valid, else
+    // straight-line distance, heading and sectors
+    auto update_free(const EnfDb& db, LatLon pos, double heading_deg, double speed_mps, EnfRoad* road = nullptr) -> Sound;
+    auto update_road(const EnfDb& db, LatLon pos, double heading_deg, double speed_mps, EnfRoad& road) -> Sound;
     auto reset() -> void {
         active = false;
     }

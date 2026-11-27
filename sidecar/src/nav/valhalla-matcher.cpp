@@ -51,12 +51,13 @@ constexpr auto max_states = 12; // per column, best emissions
 // tuned with mmtest --sim (tools/mmtest): 3.9 km in Matsuyama and 8.6 km
 // suburban, 6 seeds of a 10 m GNSS bias: 0.5 % / 0.3 % of the fixes matched off
 // the route (was 0.9 / 1.4 % with beta 10, heading 4, step 5, no class prior)
-constexpr auto min_step_m  = 10.0; // closer than this to the last column: no new column
-constexpr auto beta_m      = 3.0;  // transition scale (the fix-to-fix distance is accurate: a GNSS error drifts slowly)
-constexpr auto heading_w   = 8.0;  // emission cost of a reversed heading: 2 * heading_w
-constexpr auto class_w     = 0.5;  // per road class below tertiary (unclassified / residential / service)
-constexpr auto back_tol_m  = 15.0; // backward move allowed on the same edge
-constexpr auto unreachable = 1e9;
+constexpr auto min_step_m   = 10.0; // closer than this to the last column: no new column
+constexpr auto beta_m       = 3.0;  // transition scale (the fix-to-fix distance is accurate: a GNSS error drifts slowly)
+constexpr auto heading_w    = 8.0;  // emission cost of a reversed heading: 2 * heading_w
+constexpr auto class_w      = 0.5;  // per road class below tertiary (unclassified / residential / service)
+constexpr auto back_tol_m   = 15.0; // backward move allowed on the same edge
+constexpr auto unreachable  = 1e9;
+constexpr auto target_tol_m = 15.0; // target edges: up to this much farther than the point's nearest road
 
 struct State {
     vb::GraphId edge;
@@ -240,7 +241,64 @@ struct ValhallaMatcher final : Matcher {
         }
     }
 
-    auto match(const Fix& fix) -> MatchResult override {
+    // road distances from the best state to the targets (MatchTargets)
+    std::vector<State>  tstates; // scratch: candidate edges of the targets
+    std::vector<size_t> towner;  // their target
+    std::vector<double> tdist;
+    auto                measure_targets(const State& from, const MatchTargets& t, MatchResult& r) -> void {
+        tstates.clear();
+        towner.clear();
+        r.n_targets = 0;
+        for(auto i = size_t(0); i < t.n && i < t.v.size(); i += 1) {
+            r.targets[i]       = TargetDist{.id = t.v[i].id};
+            r.n_targets        = i + 1;
+            const auto pos     = t.v[i].pos;
+            const auto locs    = query->Query({pos.lon, pos.lat}, valhalla::Location::kVia, float(MatchTargets::snap_m * MatchTargets::snap_m), cost);
+            const auto from_n  = tstates.size();
+            auto       nearest = 1e18;
+            for(const auto& loc : locs) {
+                for(const auto& pe : loc.correlation().edges()) {
+                    auto       tile = vb::graph_tile_ptr();
+                    const auto id   = vb::GraphId(pe.graph_id());
+                    const auto de   = reader->directededge(id, tile);
+                    if(de == nullptr) {
+                        continue;
+                    }
+                    auto s    = State{};
+                    s.edge    = id;
+                    s.frac    = pe.percent_along();
+                    s.len     = de->length();
+                    s.pt      = {pe.ll().lat(), pe.ll().lng()};
+                    s.dist    = std::sqrt(pe.distance());
+                    s.bearing = bearing_at(de, tile, s.frac);
+                    nearest   = std::min(nearest, s.dist);
+                    tstates.push_back(s);
+                    towner.push_back(i);
+                }
+            }
+            for(auto j = from_n; j < tstates.size();) {
+                if(tstates[j].dist > nearest + target_tol_m) {
+                    tstates.erase(tstates.begin() + std::ptrdiff_t(j));
+                    towner.erase(towner.begin() + std::ptrdiff_t(j));
+                } else {
+                    j += 1;
+                }
+            }
+        }
+        if(tstates.empty()) {
+            return;
+        }
+        distances(from, tstates, t.limit_m, tdist);
+        for(auto j = size_t(0); j < tstates.size(); j += 1) {
+            auto& d = r.targets[towner[j]];
+            if(tdist[j] <= t.limit_m && (d.road_m < 0 || tdist[j] < d.road_m)) {
+                d.road_m  = tdist[j];
+                d.bearing = tstates[j].bearing;
+            }
+        }
+    }
+
+    auto match(const Fix& fix, const MatchTargets& targets) -> MatchResult override {
         if(!fix.valid) {
             return result;
         }
@@ -322,6 +380,9 @@ struct ValhallaMatcher final : Matcher {
                 result.name = n;
                 break;
             }
+        }
+        if(targets.n > 0) {
+            measure_targets(b, targets, result);
         }
         return result;
     }

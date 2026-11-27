@@ -116,6 +116,8 @@ map matching の確認（`tools/mmtest/main.cpp` の先頭に詳細）:
 tools/mmtest/build/mmtest data/valhalla/valhalla.json ../var/drives/drive-1125-1219/route-recon/req.json 30 --expect 445 640 平田北条線
 # 経路を GNSS 誤差 10 m（DummyGnss と同じ、30 s でゆっくり動くずれ）で走り、経路から外れたマッチを数える（6 通りの乱数）
 tools/mmtest/build/mmtest data/valhalla/valhalla.json --sim 33.835633,132.761567 33.852064,132.786433 10 6
+# 経路なしの取締り地点の警告（道なり / 直線距離）を、経路の上の地点と比べる（docs/enforcement.md）
+tools/mmtest/build/mmtest data/valhalla/valhalla.json --enf ../var/orbis.tsv 33.835633,132.761567 33.567207,133.543489 10
 ```
 
 ### 5. コードの書き方
@@ -254,7 +256,7 @@ NAV_FPS_CAP=30 ./build/sidecar --display none --script scripts/demo/city.txt --m
   ```
   `POST /debug/position {lat, lon}` はダミー GNSS の車をそこに置く（停止状態、案内中の経路は取り消す）。実 GNSS が入るまでの検証用。
 - ログ（INFO は stdout、WARN/ERROR は stderr。色を消すには `sed 's/\x1b\[[0-9;]*m//g'`）:
-  `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`ENF <first|over> kind=… limit=… dist=…m speed=… mode=<route|free> t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
+  `route ready: …`、`GUIDE <prenotice|imminent|pass> maneuver=#N type=… dist=…m t=…`、`ENF <first|over> kind=… limit=… dist=…m speed=… mode=<route|road|free> t=…`、`SE <種類> t=…`、`PANEL open/close maneuver=#N`、`DEVIATE …`、`REROUTE reason=offroute|options …`、`ARRIVE t=…`、`stats: <fps>, avg …, max …; map draw …; busy avg …`、`SLOW frame …`。
 - `python3 -I tools/verify/check-log.py LOG` で SE と案内イベントの対応・しきい値からの遅れ・拡大パネルの開閉を確かめられる。`python3 -I tools/verify/guide-table.py LOG` は maneuver ごとの表を出す。
 - PNG を 2×2 に並べる: `ffmpeg -i a.png -i b.png -i c.png -i d.png -filter_complex "[0][1][2][3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0" out.png`
 

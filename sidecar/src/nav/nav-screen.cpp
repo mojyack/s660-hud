@@ -680,9 +680,28 @@ auto NavScreen::update(const double real_dt) -> void {
             LOG_INFO(logger, "clock: from GNSS, now {}", fmt_clock(local_sod(*utc)));
         }
     }
-    matcher.post(last_fix);
+    // the enforcement points asked last frame are measured along the road with the match
+    enf_targets.n       = 0;
+    enf_targets.limit_m = enf_road.limit_m;
+    if(enf_ready && enf_db != nullptr) {
+        for(auto i = size_t(0); i < enf_road.n_ask && i < enf_targets.v.size(); i += 1) {
+            enf_targets.v[i] = {enf_road.ask[i], enf_db->points[enf_road.ask[i]].pos};
+            enf_targets.n    = i + 1;
+        }
+    }
+    matcher.post(last_fix, enf_targets);
     if(auto m = matcher.take()) {
         match = std::move(*m);
+        if(match.valid) {
+            enf_road.at      = match.pos;
+            enf_road.n_known = std::min(match.n_targets, enf_road.known.size());
+            for(auto i = size_t(0); i < enf_road.n_known; i += 1) {
+                const auto& t     = match.targets[i];
+                enf_road.known[i] = {t.id, t.road_m, t.bearing};
+            }
+        } else {
+            enf_road.n_known = 0;
+        }
     }
 
     // the tracker works on the raw fix (its own route snap)
@@ -921,12 +940,19 @@ auto NavScreen::update_enforcement(const double now, const double real_dt) -> vo
         enf_hits_valid = false;
     }
     const auto on_route = tracker.has && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m;
-    const auto snd      = on_route ? enf_warner.update_route(*enf_db, enf_hits, track.along_m, last_fix.pos, last_fix.speed)
-                                   : enf_warner.update_free(*enf_db, last_fix.pos, last_fix.heading, last_fix.speed);
+    // off the route: along the matched road while the match is near the car (else straight lines)
+    enf_road.valid = !on_route && match.valid && match.dist_m <= 60 && geo::distance_m(match.pos, last_fix.pos) <= 100;
+    if(on_route) {
+        enf_road.n_ask = 0;
+    }
+    const auto snd = on_route ? enf_warner.update_route(*enf_db, enf_hits, track.along_m, last_fix.pos, last_fix.speed)
+                              : enf_warner.update_free(*enf_db, last_fix.pos, last_fix.heading, last_fix.speed, &enf_road);
     if(snd != EnfWarner::Sound::none) {
         const auto& p = enf_db->points[enf_warner.idx];
         LOG_INFO(logger, "ENF {} kind={} limit={} dist={:.0f}m speed={:.0f}km/h mode={} t={:.2f}", snd == EnfWarner::Sound::first ? "first" : "over",
-                 int(p.kind), p.limit_kmh, enf_warner.dist_m, last_fix.speed * 3.6, on_route ? "route" : "free", now);
+                 int(p.kind), p.limit_kmh, enf_warner.dist_m, last_fix.speed * 3.6, on_route ? "route" : enf_road.valid ? "road"
+                                                                                                                        : "free",
+                 now);
         sound->play(snd == EnfWarner::Sound::first ? Se::enf_first : Se::enf_over, now);
         enf_beeps += 1;
     }

@@ -221,14 +221,20 @@ auto EnfWarner::update_route(const EnfDb& db, const std::vector<EnfHit>& hits, c
     return step(db, false, 0, 0, speed_mps);
 }
 
-auto EnfWarner::update_free(const EnfDb& db, const LatLon pos, const double heading_deg, const double speed_mps) -> Sound {
+auto EnfWarner::update_free(const EnfDb& db, const LatLon pos, const double heading_deg, const double speed_mps, EnfRoad* const road) -> Sound {
     forget_far(db, pos);
+    if(road != nullptr && !road->valid) {
+        road->n_ask = 0;
+    }
     if(speed_mps < 2.0) {
         // stopped: the heading means nothing; keep what is shown
         if(active) {
             dist_m = std::max(0.0, geo::distance_m(pos, db.points[idx].pos));
         }
         return Sound::none;
+    }
+    if(road != nullptr && road->valid) {
+        return update_road(db, pos, heading_deg, speed_mps, *road);
     }
     auto found  = false;
     auto best   = uint32_t(0);
@@ -253,5 +259,73 @@ auto EnfWarner::update_free(const EnfDb& db, const LatLon pos, const double head
         best   = k;
         best_d = d;
     });
+    return step(db, found, best, best_d, speed_mps);
+}
+
+// free mode on the matched road: ask for the warned points around that are not
+// behind us and whose road distance may be within their start distance, and
+// warn about the nearest one the road leads to, approached inside its sector
+auto EnfWarner::update_road(const EnfDb& db, const LatLon pos, const double heading_deg, const double speed_mps, EnfRoad& road) -> Sound {
+    // the car has moved on since the distances were measured
+    const auto moved = geo::distance_m(road.at, pos);
+
+    auto found  = false;
+    auto best   = uint32_t(0);
+    auto best_d = 1e18;
+    for(auto i = size_t(0); i < road.n_known; i += 1) {
+        const auto& k = road.known[i];
+        if(k.road_m < 0 || k.idx >= db.points.size()) {
+            continue;
+        }
+        const auto& p   = db.points[k.idx];
+        const auto  cur = active && idx == k.idx;
+        const auto  d   = k.road_m - moved;
+        if(!enf_warns(p.kind) || d < -5.0 || d > enf_start_m(p) + (cur ? keep_m : 0.0) || d >= best_d) {
+            continue;
+        }
+        // the car comes along the road: seen from the point against its direction
+        if(!enf_sector_ok(p, std::fmod(k.bearing + 180.0, 360.0))) {
+            continue;
+        }
+        found  = true;
+        best   = k.idx;
+        best_d = d;
+    }
+
+    // what to measure next: nearest first, not behind us
+    struct Cand {
+        uint32_t idx;
+        double   d;
+    };
+    auto cands = std::array<Cand, EnfRoad::max>();
+    auto n     = size_t(0);
+    auto limit = 0.0;
+    db.for_each_near(pos, 2000.0 + keep_m, [&](const uint32_t k) {
+        const auto& p = db.points[k];
+        if(!enf_warns(p.kind)) {
+            return;
+        }
+        const auto d   = geo::distance_m(pos, p.pos);
+        const auto lim = enf_start_m(p) + keep_m;
+        if(d > lim || (d > 30.0 && std::abs(geo::angle_diff_deg(heading_deg, geo::bearing_deg(pos, p.pos))) > keep_deg)) {
+            return;
+        }
+        // insert sorted, keep the nearest `max`
+        if(n == cands.size() && d >= cands[n - 1].d) {
+            return;
+        }
+        auto j = std::min(n, cands.size() - 1);
+        for(; j > 0 && cands[j - 1].d > d; j -= 1) {
+            cands[j] = cands[j - 1];
+        }
+        cands[j] = {k, d};
+        n        = std::min(n + 1, cands.size());
+    });
+    road.n_ask = n;
+    for(auto i = size_t(0); i < n; i += 1) {
+        road.ask[i] = cands[i].idx;
+        limit       = std::max(limit, std::min(enf_start_m(db.points[cands[i].idx]) + keep_m, cands[i].d * road_ratio + 100.0));
+    }
+    road.limit_m = limit + moved;
     return step(db, found, best, best_d, speed_mps);
 }

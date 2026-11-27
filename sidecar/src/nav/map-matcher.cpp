@@ -24,14 +24,15 @@ auto MatchWorker::start(std::string config) -> void {
             if(quit) {
                 return;
             }
-            const auto fix = *std::exchange(in, std::nullopt);
+            const auto fix     = *std::exchange(in, std::nullopt);
+            const auto targets = this->targets;
             lock.unlock();
             const auto t0 = ticks_ns();
-            auto       r  = m->match(fix);
+            auto       r  = m->match(fix, targets);
             lock.lock();
             if(r.time != out.time || seq == 0) { // standing still returns the last result again
-                LOG_DEBUG(logger, "matcher: fix {:.3f} {:.7f},{:.7f} {:.0f} deg {:.1f} m/s acc {:.0f} -> {} {:.1f} m {} ({:.1f} ms)", fix.time, fix.pos.lat, fix.pos.lon, fix.heading,
-                          fix.speed, fix.accuracy, r.valid ? "on" : "no road", r.dist_m, r.name, double(ticks_ns() - t0) / 1e6);
+                LOG_DEBUG(logger, "matcher: fix {:.3f} {:.7f},{:.7f} {:.0f} deg {:.1f} m/s acc {:.0f} -> {} {:.1f} m {} ({:.1f} ms, {} targets)", fix.time, fix.pos.lat, fix.pos.lon, fix.heading,
+                          fix.speed, fix.accuracy, r.valid ? "on" : "no road", r.dist_m, r.name, double(ticks_ns() - t0) / 1e6, targets.n);
                 out = std::move(r);
                 seq += 1;
             }
@@ -39,13 +40,14 @@ auto MatchWorker::start(std::string config) -> void {
     });
 }
 
-auto MatchWorker::post(const Fix& fix) -> void {
+auto MatchWorker::post(const Fix& fix, const MatchTargets& targets) -> void {
     if(!thread.joinable()) {
         return;
     }
     {
         const auto lock = std::lock_guard(mutex);
         in              = fix;
+        this->targets   = targets;
     }
     cv.notify_one();
 }

@@ -15,12 +15,13 @@ if valhalla_prefix == ''
 endif
 valhalla_dep = declare_dependency(
     dependencies: meson.get_compiler('cpp').find_library('valhalla', dirs: valhalla_prefix / 'lib', static: true),
-    include_directories: include_directories(valhalla_prefix / 'include', valhalla_prefix / 'include/valhalla/third_party', is_system: true),
+    # -isystem: meson refuses include_directories() with an absolute path into the source tree
+    compile_args: ['-isystem', valhalla_prefix / 'include', '-isystem', valhalla_prefix / 'include/valhalla/third_party'],
 )
 
 executable(
     'mmtest',
-    files('main.cpp', '../../src/nav/valhalla-matcher.cpp', '../../src/nav/valhalla-router.cpp'),
+    files('main.cpp', '../../src/nav/enforcement.cpp', '../../src/nav/valhalla-matcher.cpp', '../../src/nav/valhalla-router.cpp'),
     dependencies: [
         valhalla_dep,
         dependency('nlohmann_json'),

@@ -175,6 +175,8 @@ struct NavScreen {
     uint64_t               enf_hits_route = 0; // the route id enf_hits belong to
     bool                   enf_hits_valid = false;
     EnfWarner              enf_warner;
+    EnfRoad                enf_road;    // free mode: points measured along the matched road
+    MatchTargets           enf_targets; // enf_road.ask for the matcher
     uint32_t               enf_beeps = 0;
     Anim                   enf_icons = {0, 0.4f}; // map icons fade in once the data is read
     struct EnfVis {

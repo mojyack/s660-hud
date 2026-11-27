@@ -145,6 +145,67 @@ auto main() -> int {
         check(!w3.active, "free: a point not ahead is not warned");
     }
 
+    // --- no route, on the matched road: the matcher's road distances decide ---
+    {
+        // a stand-in for the matcher: points on our road (x = 139.0) at their
+        // distance north, those behind and the parallel road's (2) not reachable
+        // (build_index() reordered the points: tell them by place)
+        const auto par     = [&](const uint32_t k) { return db.points[k].pos.lon > 139.0003; };
+        const auto ours    = [&](const uint32_t k) { return db.points[k].kind == EnfKind::orbis && !par(k) && db.points[k].brg[0] == 180; };
+        const auto measure = [&](EnfRoad& r, const double at) {
+            r.valid   = true;
+            r.at      = north(at);
+            r.n_known = r.n_ask;
+            for(auto i = size_t(0); i < r.n_ask; i += 1) {
+                const auto k = r.ask[i];
+                const auto d = par(k) || db.points[k].pos.lat < north(at).lat ? -1.0 : geo::distance_m(north(at), db.points[k].pos);
+                r.known[i]   = {k, d, 0.0}; // the road runs north
+            }
+        };
+        auto w  = EnfWarner();
+        auto r  = EnfRoad();
+        r.valid = true;
+        r.at    = north(3500);
+        auto s  = w.update_free(db, north(3500), 0, 110 / 3.6, &r);
+        check(s == Sound::none && !w.active, "road: nothing before the distances are known");
+        auto asked = false;
+        for(auto i = size_t(0); i < r.n_ask; i += 1) {
+            asked = asked || ours(r.ask[i]);
+        }
+        check(asked && r.limit_m >= 1500, "road: the orbis ahead is asked");
+        measure(r, 3500);
+        s = w.update_free(db, north(3510), 0, 110 / 3.6, &r);
+        check(s == Sound::first && w.active && ours(w.idx), "road: the orbis on our road");
+        check(std::abs(w.dist_m - 1490) < 3, "road: the road distance, less the move since");
+        // past it: the parallel road's orbis (2 km on, ahead, in its sector) must not warn
+        auto parallel = false;
+        for(auto a = 5100.0; a <= 6900.0; a += 10.0) {
+            measure(r, a - 10);
+            w.update_free(db, north(a), 0, 110 / 3.6, &r);
+            parallel = parallel || (w.active && par(w.idx));
+        }
+        check(!parallel, "road: the parallel road's orbis is not warned");
+        // the same with straight lines warns about it
+        auto ws = EnfWarner();
+        ws.update_free(db, north(5500), 0, 110 / 3.6);
+        check(ws.active && par(ws.idx), "free (no match): the parallel road's orbis warns");
+        // the road in the other direction: the orbis for our direction is not approached in its sector
+        auto w2     = EnfWarner();
+        auto r2     = EnfRoad();
+        r2.valid    = true;
+        r2.at       = north(3500);
+        r2.n_known  = 2;
+        auto ours_i = uint32_t(0), other_i = uint32_t(0);
+        for(auto k = uint32_t(0); k < db.points.size(); k += 1) {
+            ours_i  = ours(k) ? k : ours_i;
+            other_i = db.points[k].kind == EnfKind::orbis && db.points[k].brg[0] == 0 ? k : other_i;
+        }
+        r2.known[0] = {ours_i, 1500.0, 180.0}; // reached driving south past it (a loop)
+        r2.known[1] = {other_i, 1500.0, 0.0};  // northbound: outside its sector (it is for southbound cars)
+        w2.update_free(db, north(3500), 0, 110 / 3.6, &r2);
+        check(!w2.active, "road: a point approached outside its sector is not warned");
+    }
+
     if(failures == 0) {
         std::printf("ok\n");
     }
