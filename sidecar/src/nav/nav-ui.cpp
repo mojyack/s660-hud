@@ -477,6 +477,18 @@ auto Ui::update(const UiState& s, double dt) -> void {
     panel.step(open, dt);
 
     band_s.update(s, band_differs(band_s.cur, s), dt);
+    {
+        // without a route the band shows no ETA: start each route at "計測中" without a fade
+        const auto measuring = s.eta_clock_sec < 0;
+        if(!s.has_route || s.arrived) {
+            eta_s.reset(true);
+        } else {
+            eta_s.update(measuring, measuring != eta_s.cur, dt);
+        }
+        if(!measuring) {
+            eta_last = s.eta_clock_sec;
+        }
+    }
 
     // the notice keeps its last text while it fades out
     const auto n = notice_for(s);
@@ -578,11 +590,9 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
 
     // the arrow / mode crossfades when it changes (the numbers just count)
     if(band_s.out() > 0) {
-        r.set_alpha(band_s.out());
-        draw_band_content(r, text, band_s.prev, cy);
+        draw_band_content(r, text, band_s.prev, cy, band_s.out());
     }
-    r.set_alpha(band_s.in());
-    draw_band_content(r, text, band_s.cur, cy);
+    draw_band_content(r, text, band_s.cur, cy, band_s.in());
     r.set_alpha(1);
 
     // right: speed
@@ -593,11 +603,15 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
     text.draw(FontSize::xs, "km/h", w - 4.f, text_top(FontSize::xs, cy + 3), Align::right, colors::sub);
 }
 
-auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s, const float cy) -> void {
+auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s, const float cy, const float alpha) -> void {
+    r.set_alpha(alpha);
     // label (xs) followed by a value (md) on the same visual centre line
-    const auto pair = [&](const float x, const std::string& label, const std::string& value) {
-        text.draw(FontSize::xs, label, x, text_top(FontSize::xs, cy + 2), Align::left, colors::sub);
-        text.draw(FontSize::md, value, x + text.width(FontSize::xs, label) + 4, text_top(FontSize::md, cy), Align::left, colors::txt);
+    const auto label = [&](const float x, const std::string& l) {
+        text.draw(FontSize::xs, l, x, text_top(FontSize::xs, cy + 2), Align::left, colors::sub);
+        return x + text.width(FontSize::xs, l) + 4;
+    };
+    const auto pair = [&](const float x, const std::string& l, const std::string& value) {
+        text.draw(FontSize::md, value, label(x, l), text_top(FontSize::md, cy), Align::left, colors::txt);
     };
 
     if(!s.has_route) {
@@ -613,7 +627,22 @@ auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s,
                   s.off_route ? colors::sub : colors::txt);
         // centre: remaining distance + ETA
         pair(128, "残り", fmt_distance(s.remaining_m));
-        pair(248, "到着", fmt_clock(s.eta_clock_sec));
+        // the ETA crossfades between "計測中" and the clock (which then just counts)
+        const auto vx = label(248, "到着");
+        const auto vy = text_top(FontSize::md, cy);
+        for(const auto measuring : {true, false}) {
+            const auto a = (measuring == eta_s.cur ? eta_s.in() : 0.f) + (measuring == eta_s.prev && eta_s.prev != eta_s.cur ? eta_s.out() : 0.f);
+            if(a <= 0) {
+                continue;
+            }
+            r.set_alpha(alpha * a);
+            if(measuring) {
+                text.draw(FontSize::sm, "計測中", vx, text_top(FontSize::sm, cy), Align::left, colors::sub);
+            } else {
+                text.draw(FontSize::md, fmt_clock(s.eta_clock_sec >= 0 ? s.eta_clock_sec : eta_last), vx, vy, Align::left, colors::txt);
+            }
+        }
+        r.set_alpha(alpha);
     }
 }
 

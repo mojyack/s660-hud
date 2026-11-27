@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 
+#include "eta-pace.hpp"
 #include "nav-types.hpp"
 
 // Snaps the own-vehicle position onto the active route, measures progress
@@ -15,6 +16,7 @@
 // Only maneuvers with is_guided() are announced (no "continue"/"becomes").
 // When a maneuver becomes the next one already inside a threshold, only the
 // latest stage is announced (e.g. 80 m after the previous turn: imminent only).
+// The remaining time is the planned one scaled by the driven pace (EtaPace).
 // Everything runs on the SimClock time passed to update().
 struct RouteTracker {
     static constexpr auto off_dist_m    = 30.0; // > this from the route ...
@@ -57,6 +59,7 @@ struct RouteTracker {
     bool                pending     = false; // reroute requested, waiting for a new route
     double              reroute_at  = -1;
     double              last_pass_t = -1e9;
+    EtaPace             pace; // kept across set_route(); reset for a new destination
 
     auto snap(const Fix& fix, double* dist_out, LatLon* snapped_out) -> double;
     auto time_at(double s) const -> double;

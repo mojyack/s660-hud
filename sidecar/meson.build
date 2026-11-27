@@ -124,4 +124,5 @@ test('music-player', executable('music-player-test', files('src/music/player-tes
 test('music-library', executable('music-library-test', files('src/music/library-test.cpp', 'src/music/library.cpp'), dependencies: [dependency('nlohmann_json'), dependency('vorbisfile'), dependency('vorbis'), dependency('libturbojpeg')]))
 test('nmea-gnss', executable('nmea-gnss-test', files('src/nav/nmea-gnss-test.cpp', 'src/nav/nmea-gnss.cpp')))
 test('enforcement', executable('enforcement-test', files('src/nav/enforcement-test.cpp', 'src/nav/enforcement.cpp')))
+test('eta-pace', executable('eta-pace-test', files('src/nav/eta-pace-test.cpp')))
 test('gear-estimator', executable('gear-estimator-test', files('src/hud/gear-estimator-test.cpp')))

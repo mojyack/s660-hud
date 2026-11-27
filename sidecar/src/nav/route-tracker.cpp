@@ -15,6 +15,7 @@ auto RouteTracker::set_route(const Route& r) -> void {
     along       = 0;
     cur         = 0;
     cum         = geo::cumulative_lengths(route.shape);
+    pace.rebase();
 
     const auto n = route.shape.size();
     seg_brg.assign(n, 0.0);
@@ -130,9 +131,16 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
     st.off_route_m = d_off;
     st.remaining_m = std::max(0.0, total - along);
     {
-        const auto tt   = tcum.back();
-        const auto left = tt - time_at(along);
-        st.eta_s        = tt > 0 && route.duration_s > 0 ? route.duration_s * left / tt : left;
+        // planned time (Route::duration_s, spread by the per-segment speeds)
+        // corrected by the pace driven so far; unknown while measuring
+        const auto tt    = tcum.back();
+        const auto scale = tt > 0 && route.duration_s > 0 ? route.duration_s / tt : 1.0;
+        const auto done  = time_at(along) * scale;
+        if(!arrived) {
+            pace.update(sim_time, fix.speed, done, d_off <= off_dist_m);
+        }
+        const auto k = pace.factor();
+        st.eta_s     = k ? (tt * scale - done) * *k : -1.0;
     }
 
     if(arrived) {

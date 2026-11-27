@@ -45,7 +45,7 @@ struct UiState {
     int          panel_box_side = 0; // top corner of the panel map for the big arrow: -1 left, +1 right, 0 = by the turn direction
 
     double remaining_m   = 0;
-    double eta_clock_sec = -1; // seconds since midnight, or <0 if unknown
+    double eta_clock_sec = -1; // seconds since midnight, or <0 if unknown (measuring the pace: "計測中")
     double speed_mps     = 0;
 
     std::string error;     // failed search notice ("" = none)
@@ -106,7 +106,9 @@ struct Ui {
     Anim                    panel   = {0, 0.3f}; // enlarge panel slide-in; the main map and the notice move with it
     Crossfade<UiState>      panel_s;             // panel content (crossfades to the next point; frozen while closing)
     Crossfade<UiState>      band_s;              // info band content (arrow / mode)
-    Anim                    notice = {0, 0.25f};
+    Crossfade<bool>         eta_s;               // the ETA value: "計測中" (true) <-> the clock
+    double                  eta_last = -1;       // last known ETA (the clock keeps it while fading out)
+    Anim                    notice   = {0, 0.25f};
     Crossfade<Notice>       notice_s;
     std::array<Chip, 6>     chips;                  // status strip: heading, toll, winding, wide, fast-forward, pause
     Anim                    enf = {0, 0.3f};        // enforcement tile: slides in from the right, fades
@@ -129,7 +131,7 @@ struct Ui {
     float     status_w = 160; // width of the status strip at the last draw
 
     auto draw_info_band(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
-    auto draw_band_content(const Renderer& r, TextCache& text, const UiState& s, float cy) -> void;
+    auto draw_band_content(const Renderer& r, TextCache& text, const UiState& s, float cy, float alpha) -> void;
     auto draw_enlarge_panel(const Renderer& r, TextCache& text, int w, int h, const std::function<void(FRect)>& draw_panel_map) -> void;
     auto draw_panel_content(const Renderer& r, TextCache& text, const UiState& s, int w, int h, float dx) -> void;
     auto draw_status(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;

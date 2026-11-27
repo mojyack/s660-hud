@@ -165,8 +165,8 @@ function view() {
         route: d ? {
             name: esc(d.name), addr: esc(d.addr),
             remain: has ? num(dist(d.remain_m)) : "—",
-            dur: has ? hmm(d.dur_s) : "—",
-            eta: has ? clock(d.eta_sod) : "—",
+            dur: !has ? "—" : d.dur_s < 0 ? "計測中" : hmm(d.dur_s),
+            eta: !has ? "—" : d.eta_sod < 0 ? "計測中" : clock(d.eta_sod),
             toll: has ? num(d.toll_m < 1000 ? [0, "km"] : dist(d.toll_m)) : "—",
         } : {},
         share: S.share ? {name: esc(S.share.name)} : {},

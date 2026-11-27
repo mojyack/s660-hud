@@ -242,6 +242,7 @@ auto NavScreen::place(const LatLon p) -> void {
 auto NavScreen::set_dest(const LatLon to) -> void {
     dest      = to;
     have_dest = true;
+    tracker.pace.reset(); // a new trip: measure the pace again
     route_error.clear();
     request_route(last_fix.pos, moving_heading());
 }
@@ -404,7 +405,7 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
         s.rerouted       = !s.rerouting && !s.off_route && real_time < rerouted_until;
         s.dist_to_next_m = track.dist_to_next_m;
         s.remaining_m    = track.remaining_m;
-        s.eta_clock_sec  = eta_base_sod + clock->sim_time + track.eta_s;
+        s.eta_clock_sec  = track.eta_s >= 0 ? eta_base_sod + clock->sim_time + track.eta_s : -1;
         if(track.next_maneuver < current_route.maneuvers.size()) {
             const auto& m      = current_route.maneuvers[track.next_maneuver];
             s.route_id         = current_route.id;
@@ -713,10 +714,10 @@ auto NavScreen::update(const double real_dt) -> void {
         case GuidanceKind::arrive:
             sound->play(Se::arrive, now);
             if(toasts != nullptr) {
-                const auto name = dest_name.empty() ? std::string("目的地") : dest_name;
-                const auto eta  = ui_state.eta_clock_sec;
-                const auto hm   = eta >= 0 ? std::format("{}:{:02d}", int(eta / 3600) % 24, int(eta / 60) % 60) : std::string();
-                toasts->show({"到着しました", hm.empty() ? name : name + " · " + hm + " 着", Toast::Icon::check, colors::green, 8});
+                const auto name    = dest_name.empty() ? std::string("目的地") : dest_name;
+                const auto now_sod = eta_base_sod + clock->sim_time;
+                const auto hm      = std::format("{}:{:02d}", int(now_sod / 3600) % 24, int(now_sod / 60) % 60);
+                toasts->show({"到着しました", name + " · " + hm + " 着", Toast::Icon::check, colors::green, 8});
             }
             break;
         case GuidanceKind::reroute:

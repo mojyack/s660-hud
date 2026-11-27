@@ -199,7 +199,7 @@ struct TrackState {
     LatLon snapped;                // position snapped onto the route
     double along_m        = 0;     // distance travelled along the route
     double remaining_m    = 0;     // distance to destination
-    double eta_s          = 0;     // estimated time to destination (sim seconds from now)
+    double eta_s          = -1;    // estimated time to destination (sim seconds from now), <0 while measuring
     size_t next_maneuver  = 0;     // index of the upcoming maneuver
     double dist_to_next_m = 0;     // distance to the next maneuver
     bool   approaching    = false; // within the enlarge threshold (§2-6)
