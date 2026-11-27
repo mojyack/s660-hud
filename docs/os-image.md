@@ -13,7 +13,7 @@
   | 2 | `/` | ext4 | **ro**（ACC OFF で電源が切れても壊れない） | rw |
   | 3 | `/data`（設定・登録地点・ログ・地図。アプリの `--data` は `/data/sidecar`） | ext4 | rw | rw |
 
-- **モードの切り替え**: Pi のファームウェアの `[gpio26=1]` 条件（`os/boot/config.txt`）。ファームウェアが選ぶので、init にバグがあっても通常モードには入れる
+- **モードの切り替え**: Pi のファームウェアの `[gpio26=1]` 条件（`os/boot/config.txt`）。ファームウェアが選ぶので、init にバグがあっても通常モードには入れる（Zero 2W でジャンパの有無の両方を確認、2026-11-28）
   - GPIO26（ピン 37）を開放 → **車載モード**: `cmdline.txt`（`init=/usr/lib/s660/barebone-init ro quiet`、initramfs なし）、dwc2 は peripheral（HU）
   - GPIO26 を 3V3（ピン 17）につないで電源を入れる → **通常モード**: `cmdline-normal.txt`（systemd、rw、initramfs あり）、dwc2 は host。メンテナンス・`pacman -Syu`・地図の更新用。root はパスワードなし（ネットワークのサービスは有効にしていない）
   - GPIO26 を読むのは Zero 2W（`[pi02]`）だけ。Pi 5（`[pi5]`、開発用）はジャンパなしで常に通常モード（Pi 5 はジャンパをつけるとブートローダが赤 LED で止まる）。Pi 5 で車載モードを試すときは tryboot（下の「デバッグ」）
@@ -112,6 +112,5 @@ Pi のカーネルは QEMU の virt では動かず、QEMU の raspi3b には vc
 ## 未確認（実機で）
 - 電源投入からカーネルまでの時間（ファームウェア）。HU での確認
 - 短縮の候補: stage 1 の `/data` のマウントまで 0.65 s（sh・mount の起動、blkid）、カーネルの SD 認識まで 2.4 s
-- `[gpio26=1]` がプルダウンの初期状態で正しく読めるか
 - `start_cd.elf`（`config.txt` でコメントアウトしてある）の効果と、vc4 KMS・HDMI 音声が動くか
 - `drm_kms_helper.fbdev_emulation=0` で vc4 の初期化が速くなるか（fbcon も出なくなる）
