@@ -427,8 +427,9 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
 }
 
 // the enlarge panel's view of `maneuver`: centred on the point (88 px above
-// the bottom of `rect`); heading-up turns the approach (the last ~30 m before
-// the point) up
+// the bottom of `rect`); always heading-up whatever the main map's setting:
+// the approach (the last ~30 m before the point) points up, so the big arrow
+// (relative to the approach) matches the map
 auto NavScreen::panel_view(const size_t maneuver, const FRect rect) const -> std::optional<MapView> {
     const auto& m = current_route.maneuvers;
     if(maneuver >= m.size() || current_route.shape.empty() || route_cum.size() != current_route.shape.size()) {
@@ -438,8 +439,7 @@ auto NavScreen::panel_view(const size_t maneuver, const FRect rect) const -> std
     const auto pt       = current_route.shape[idx];
     const auto before   = geo::point_at(current_route.shape, route_cum, route_cum[idx] - 30.0);
     const auto approach = geo::distance_m(before, pt) > 1.0 ? geo::bearing_deg(before, pt) : last_fix.heading;
-    const auto nk       = north_anim.value();
-    auto       pv       = MapView{pt, approach + geo::angle_diff_deg(approach, 0.0) * nk, panel_zoom.current(), false};
+    auto       pv       = MapView{pt, approach, panel_zoom.current(), false};
     pv.anchor_x         = rect.x + rect.w / 2;
     pv.anchor_y         = rect.y + rect.h - 88;
     return pv;
