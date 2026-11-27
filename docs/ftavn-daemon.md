@@ -198,12 +198,11 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 | 実機のバイト列で確認（単体試験で、実車ログのフレームと一致・解読） | TX: PDI, PSN, CNR, CSR, CTN, ACK, hello / RX: CDI, CSI, VNN, ODN, CSN, IMR, CTR, ADR, RCN, UNK, NACK |
 | ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、CON で消えた購読の出し直し、起動後の最初の止まる link の再列挙、アプリまでの RCN |
 | 未試験（APK のレイアウトどおりに型を作り、単体で往復のみ） | SND, SCK, PLY, SER, BEP, SSR, SSN, SEN, ASR, SLR, LMN, LEN, LNN, HW1, PNT, AKR / GTN, ODR, VNN, VSN, ODN（実車では session.py で確認済み。ftavnd では未通し） |
-| ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が自分でリセットした後の止まる link の検出と再列挙（約 2.5〜3 s、4 回）、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。残りは §9 と todo.md |
+| ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が自分でリセットした後の止まる link の検出と再列挙（約 2.5〜3 s、4 回）、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。2026-11-27（Pi 5、走行 7.5 km）: エンジンをかけた状態で 1 本の link が 41.7 分切れず（RCN 24966 件、間隔は最大 0.116 s）、sidecar が RCN を受けて HUD を表示。HU の電源の入り切りは試さない: Pi も ACC から電源を取るので、IG OFF・クランキングでは HU と Pi が一緒に落ち、通常の起動と同じになる。残りは §9 と todo.md |
 
 名前に「(仮称)」とあるもの（SND など）は、spec に名前がなく、ここで付けた仮の名前。
 
 ## 9. 残っていること
-- 実車: vehicle モード（HDMI）で RCN を受けて HUD が動く、HU の電源の入り切りに追従する（下の手順）、full-speed で 10 分以上切れない
 - 実車: 止め方（SIGTERM・SIGKILL では固まらなかった。固まるのは HU の送信中に消えたとき: spec §1.2）
 - 実車: phone モード（IMR が来ない場合の PSN(2)、画像）
 - 未試験メッセージ（音声・リスト・目的地）の実機での挙動。分かったら spec §8 に書く
@@ -215,7 +214,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 doas env FTAVN_LOGLEVEL=info ftavn/build/ftavnd --speed full-speed --subscribe RCN:100 --log-dir var/drives/ftavnd-$(date +%m%d)
 # IG ON → AOA → link up → RCN 10 Hz（ftavn/build/ftavnctl status の rcn_hz）
 sidecar/build/sidecar --display kms --vehicle-socket
-# IG OFF 10 s → ON: down → AOA → up に戻ること。止めるのは IG OFF の後
+# 止めるのは IG OFF の後
 ```
 
 ### Pi 5 の通常モードで UDC を出す（実行中の切り替え）
