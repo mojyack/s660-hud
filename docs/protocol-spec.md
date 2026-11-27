@@ -327,7 +327,7 @@ off48 [4] 予備
 | 58 | 3 | fuel_consumption | s_dec | ✅ **IG-ON からの累積燃料消費 mL（推定）**。IGサイクルで 0.0、アイドル +0.1/s、約1.2km走行(+アイドル)で 311→407 |
 | 61 | 3 | outside_temperature | s_dec | ✅ ℃（6.8, メーター 7℃） |
 | 64 | 2 | b_voltage | s_dec | ✅ V（始動中 14.1〜14.3, 停止 12.1） |
-| 66 | 3 | speed_meter | s_dec | ✅ **メーター表示車速** km/h 小数（走行中 39.58 vs speed 37 → メーター読み約+7%）。停車中 0。積算距離: odometer の積算 = speed_meter 積算 × 0.963（9.18 km）。地図に合わせると実距離 ≈ speed_meter ÷ 1.03（±1.5%） |
+| 66 | 3 | speed_meter | s_dec | ✅ **メーター表示車速** km/h 小数（走行中 39.58 vs speed 37 → メーター読み約+7%）。停車中 0。積算距離: odometer の積算 = speed_meter 積算 × 0.963（9.18 km）。地図に合わせると実距離 ≈ speed_meter ÷ 1.03（±1.5%）。**停車中に 2〜3 km/h を出すことがある**（2026-11-27 の信号待ちで 66 s、車輪速は 0、odometer も進む。運転席のメーターでも停車中にたまに動く S660 の既知の問題）→ 止まっているかは車輪速で見る |
 | 69 | 3 | engine_rotational_speed_meter | u | 走行中も常に 0（未提供） |
 | 72 | 20 | vin | ascii | 全0（未提供） |
 | 92 | 3 | steering_angle_angular_velocity | s_int | ✅ deg/s（据え切りで ±343） |

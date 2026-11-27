@@ -7,7 +7,7 @@
 #include "geo.hpp"
 
 // EKF of the car's pose from the RCN (10 Hz, docs/protocol-spec.md §7) and the GNSS fixes
-// (docs/nav-roadmap.md Phase 4, nav-decisions #37). Replaces DeadReckoning (fixed constants).
+// (docs/nav-roadmap.md Phase 4, nav-decisions #38). Replaces DeadReckoning (fixed constants).
 // - state: east / north (m, from `origin`), heading (rad, clockwise from north), the yaw_rate
 //   bias (rad/s, while moving), the speed scale (true speed / speed_meter) and the yaw scale.
 // - predict (push(), each RCN sample): the heading turns by yaw scale x yaw_rate - bias and
@@ -20,10 +20,12 @@
 //   filter goes back to the snapshot before it in the history (64 RCN samples) and runs
 //   forward again with the inputs kept there. Nothing depends on the fix rate.
 //   The GNSS speed reads 10-15% under the meter below 5 m/s: not used there.
-// - speed_meter can read 2-3 km/h at rest (2026-11-27: 66 s at a light, the wheel speeds 0,
-//   the GNSS still): the caller passes 0 when all wheel speeds are 0 (the wheels read 0 below
-//   about 4 km/h, which loses ~1 m at each start; the fixes take it back).
-// - the estimates are the car's: kept over a restart of the filter (bias, scale, gain).
+// - speed_meter can read 2-3 km/h at rest (a known S660 quirk, the dash meter too; 2026-11-27:
+//   66 s at a light, the wheel speeds 0, the GNSS still): the caller passes 0 when all wheel
+//   speeds are 0 (they read 0 below about 4 km/h, which loses ~1 m at each start; the fixes
+//   take it back).
+// - the estimates are the car's: kept over a restart of the filter (bias, scale, gain), not
+//   saved over a power cycle (the user's call: they converge again on each drive).
 // Times are seconds on one clock (ticks_ns / 1e9).
 struct PoseEkf {
     static constexpr auto stale_s        = 0.5;   // no RCN for this long: the filter stops (the fix alone)

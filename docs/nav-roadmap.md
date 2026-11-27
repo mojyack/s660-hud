@@ -118,11 +118,11 @@ Valhalla のタイルには、エッジごとに `lanecount` / `classification` 
   位置は最後の fix から speed_meter × 0.93 でその向きに進める（fix の間と GNSS の欠測中）。2026-11-27 の記録（GNSS 1 Hz）: 進路は yaw より 0.6 s 遅れ、
   yaw バイアス −0.17 deg/s、GNSS の速度 = speed_meter × 0.93（11-25 の地図合わせの 0.97 と違う）。fix 間の予測誤差は中央値 0.24 m（直線 0.30 m）、
   欠測の模擬で 30 s 後 3.5 m・60 s 後 4.8 m（中央値）、最大 49 m。再生は `var/gnss-replay/run.sh`（RCN を偽の ftavnd ソケットで同期、`DROP=A:B` で欠測）。
-- EKF（2026-11-27、`src/nav/pose-ekf.hpp`、nav-decisions #37、評価は `tools/poseval`）: 状態は位置・向き・yaw バイアス・速度の換算・yaw の換算。
+- EKF（2026-11-27、`src/nav/pose-ekf.hpp`、nav-decisions #38、評価は `tools/poseval`）: 状態は位置・向き・yaw バイアス・速度の換算・yaw の換算。
   - 遅れ（11-27 の記録、受信機の UTC で）: fix の位置の移動・速度は speed_meter より 0.4 s、進路は yaw より 0.7 s 遅れる（前の「速度は ~1 s」は整数の speed との比較）。
     GNSS の速度 / speed_meter = 0.932（5 m/s 以上でほぼ一定、5 m/s 未満では 0.84〜0.92 と小さい）。yaw の換算（GNSS の進路の変化 / yaw の積分）は曲がりで 1.00〜1.03、10 s の窓で 1.05。
     走行中のバイアス −0.16〜−0.17 deg/s。
-  - speed_meter は停車中にも 2〜3 km/h を出すことがある（1221〜1287 s、車輪速 0、GNSS は静止、積算距離は 40 m 進む）。車輪速が全部 0 なら止まっているとする。
+  - speed_meter は停車中にも 2〜3 km/h を出すことがある（1221〜1287 s、車輪速 0、GNSS は静止、積算距離は 40 m 進む）。運転席のメーターでも停車中にたまに動く（S660 の既知の問題）。車輪速が全部 0 なら止まっているとする。
     車輪速は約 4 km/h 未満で 0 なので、発進・停止ごとに 1 m ほど失う（fix で戻る）。
   - 成績（11-27、動いている fix、欠測は 10 個おきの fix から 71 か所）:
 

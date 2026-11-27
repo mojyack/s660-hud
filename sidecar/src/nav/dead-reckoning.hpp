@@ -21,7 +21,7 @@
 // 2026-11-27 drive (688 fix pairs > 3 m/s): the course change between fixes minus the
 // integrated yaw is 1.1 deg RMS with the lag 0.6 s and the bias below; the GNSS speed is
 // 0.93 x speed_meter.
-// Replaced in the app by PoseEkf (2026-11-27, nav-decisions #37); kept as the baseline that
+// Replaced in the app by PoseEkf (2026-11-27, nav-decisions #38); kept as the baseline that
 // tools/poseval compares the EKF with.
 struct DeadReckoning {
     static constexpr auto bias_dps     = -0.165; // yaw_rate offset while moving (2026-11-25 calibration; 11-27: -0.17)
