@@ -16,14 +16,14 @@ HUD の表示・ギア推定・単位の換算など、使う側の都合は入�
 | ソケットの形式 | 1 行 1 JSON（`/run/ftavn.sock`、SOCK_STREAM）。バイナリは hex（ログと同じ） |
 | 車両データの購読 | 起動オプションの購読（常に有効。クライアントがいなくても記録する）＋ クライアントの要求。種別ごとに最短の間隔で HU に出す |
 | 動作モード | 起動オプション `--mode vehicle\|phone`（既定 vehicle = HDMI 用）と、実行中の `{"op":"mode"}` |
-| 権限と起動 | root で動かす。systemd のユニット `ftavn/ftavnd.service`（手で入れる）。ソケットは 0666 |
+| 権限と起動 | root で動かす。車載モードは `os/etc/late` が起動する。通常モード（開発）では手で動かす（systemd のユニットは置かない）。ソケットは 0666 |
 | 範囲 | デーモン + 型付きの全メッセージ + ソケット + CLI + アプリの切り替え + ループバックの HU 役。実車は後のセッション |
 | `proto/` | 実車で確認した後にユーザーと決める（まだ消さない） |
 
 ## 2. ソース
 ```
 ftavn/
-  meson.build, ftavnd.service, submodules.txt（cutil, cutil-macros）, .clang-format → ../sidecar/.clang-format
+  meson.build, submodules.txt（cutil, cutil-macros）, .clang-format → ../sidecar/.clang-format
   src/protocol/   アプリと共有する部品（ログも依存も持たない）
     bytes.hpp       LE の読み書き、hex、u32 加算
     frame.*         フレームの encode / decode（ストリームの組み立て、チェックサム）、hello、ACK
@@ -84,7 +84,6 @@ ftavn/
 - 止め方: SIGTERM / SIGINT では、link が hello / up なら警告を出してから終わる。終わると ep0 が閉じてファンクションが消える（HU から見ると切断）。
   車では Pi も ACC から電源を取り、ftavnd は HU と同時に落ちるので、止め方は考えない。開発中に HU が点いたまま止めるのは SIGTERM でよい
   （2026-11-25: 約 3 s 後に起動し直したら AOA からやり直して RCN も戻った。HU の送信中に消えて固まっても、hello の連打で戻る: spec §1.2）
-- systemd の `Restart=on-failure`: 落ちたときに戻すため。HU が点いている間に落ちた場合は、HU の電源の入れ直しが要るかもしれない
 
 ### 3.5 記録（JSONL）
 proto/session.py と同じ形式（`app --vehicle-log` と `proto/hud/rcn_feed.py` がそのまま読める。確認済み）:
@@ -211,7 +210,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 実車での最初の確認（ユーザーが車にいて、確認を取ってから）:
 ```sh
 # session.py / drive_logger.sh が動いていないこと。HU は電源を切っておくか、切ってから始める
-doas env FTAVN_LOGLEVEL=info ftavn/build/ftavnd --speed full-speed --subscribe RCN:100 --log-dir var/drives/ftavnd-$(date +%m%d)
+doas env FTAVN_LOGLEVEL=info ftavn/build/ftavnd --speed full-speed --subscribe RCN:100 --log-dir /data/log/drives
 # IG ON → AOA → link up → RCN 10 Hz（ftavn/build/ftavnctl status の rcn_hz）
 sidecar/build/sidecar --display kms --vehicle-socket
 # 止めるのは IG OFF の後

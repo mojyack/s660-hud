@@ -21,7 +21,6 @@
   同じときに、RCN が流れている間の要求で ACK を取りこぼさないか確かめる（spec §2.4。要求を RCN の直後に回すようにした、2026-11-26、ループバックで確認。
   2026-11-27 の走行では RCN の間に要求が一度も出ず、未確認）: IG ON で RCN を受けながら `ftavnctl subscribe VNN 1000` の開始・Ctrl-C を繰り返し、
   記録ですべての req に ACK が来て、送り直し・NACK が無く、RCN の ACK の直後に出ていることを見る
-- systemd のユニット（`ftavn/ftavnd.service`）を入れるか決める。ログの置き場所（今は /var/lib/ftavn/drives）
 - 未試験メッセージ（音声 SND/SCK/PLY/SER/BEP/SSR/SSN/SEN/ASR、リスト LMN/LTN/LEN/LNN、目的地 SLR、HW1、AKR）を実機で試し、spec §8 に書く
 - `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
 
