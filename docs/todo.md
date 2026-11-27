@@ -15,8 +15,8 @@
 ## FTAvn デーモン（`ftavn-daemon.md` §9）
 - ftavnd を起動して最初の link は、止まるかを待たずに 1 回だけ再列挙する（spec §1.2: HU の起動直後の最初の link は止まり、こちらから再列挙した link は止まらない）。
   今は CNR の要求中に止まると書き込みのタイムアウト（3 s）まで気づかず、最初の RCN が bind から約 5.5 s（2026-11-27）。3〜4 s 早くなるはず
-- 実車: 止め方。HU が点いたまま SIGTERM → 約 3 s 後に起動し直したら、HU は AOA からやり直して RCN も戻った（1 回）。
-  HU の固まり（HU の送信中に USB が消えたとき）は hello の連打で戻せるようになった（spec §1.2、2026-11-25）。止めたまま長く置いた場合を確かめる
+- 車載モードで ftavnd が落ちたら起動し直すか決める（`os/etc/late` のループなど）。今は `&` で 1 回起動するだけで、落ちると次の IG サイクルまで RCN が来ない。
+  HU が点いたままの SIGTERM → 約 3 s 後の起動し直しで戻った（2026-11-25、1 回）。固まっても hello の連打で戻る（spec §1.2）
 - Pi 5 の通常モードでは dwc2 が host（`config.txt` の `[gpio26=1]`）で UDC が無い。HU と試すときは実行中に peripheral に切り替えた
   （configfs の device-tree overlay。手順は `ftavn-daemon.md` §9「Pi 5 の通常モードで UDC を出す」）。
   スクリプトにするか、通常モードも peripheral（または otg）にするか決める
