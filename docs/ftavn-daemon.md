@@ -217,33 +217,7 @@ sidecar/build/sidecar --display kms --vehicle-socket
 # 止めるのは IG OFF の後
 ```
 
-### Pi 5 の通常モードで UDC を出す（実行中の切り替え）
-通常モード（GPIO26 high）では dwc2（USB-C、`/axi/usb@480000`）が使われず、`/sys/class/udc` が空になる（2026-11-25 の起動では node が `status = "disabled"`）。
-ftavnd を動かす前に、configfs の device-tree overlay で peripheral にして有効にする（再起動で元に戻る）:
-```sh
-cat > /tmp/periph.dts <<'X'
-/dts-v1/;
-/plugin/;
-/ {
-	fragment@0 {
-		target-path = "/axi/usb@480000";
-		__overlay__ {
-			dr_mode = "peripheral";
-			g-rx-fifo-size = <558>;
-			g-np-tx-fifo-size = <32>;
-			g-tx-fifo-size = <512 512 512 512 512 256 256>;
-			status = "okay";
-		};
-	};
-};
-X
-dtc -@ -I dts -O dtb -o /tmp/periph.dtbo /tmp/periph.dts      # dtc は pacman の dtc。Pi 5 に dtoverlay コマンドは無い
-doas sh -c 'mkdir /sys/kernel/config/device-tree/overlays/periph && cat /tmp/periph.dtbo > /sys/kernel/config/device-tree/overlays/periph/dtbo'
-cat /sys/kernel/config/device-tree/overlays/periph/status   # applied
-ls /sys/class/udc                                           # 1000480000.usb
-```
-- FIFO の大きさは `/boot/overlays/dwc2.dtbo` と同じ値
-- node が `okay` のまま host で dwc2 に bind されているときは、overlay を入れた後に
-  `echo 1000480000.usb | doas tee /sys/bus/platform/drivers/dwc2/unbind`（→ `bind`）で読み直させる
-- overlay を外す（`rmdir .../overlays/periph`）とメモリが漏れると dmesg に出る。外さずに再起動で戻す
+### Pi 5 の通常モード
+- dwc2（USB-C）は通常モードでも peripheral（`os/boot/config.txt` の `[pi5]`）。起動したときから `/sys/class/udc` に `1000480000.usb` があり、
+  そのまま ftavnd を動かせる（2026-11-27。それまでは configfs の device-tree overlay で実行中に切り替えていた）
 - sway が HDMI を持っているとアプリは KMS（DRM master）を取れない。sway の中で動かすと Wayland の窓になる（2026-11-25 の走行はこれ）
