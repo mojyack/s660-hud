@@ -228,7 +228,6 @@ function render() {
 
     renderPlaces();
     renderLibrary();
-    renderMapPreview();
 
     // screens + tab bar
     $$(".screen").forEach(s => s.classList.toggle("on", s.id === `s-${S.screen}`));
@@ -263,14 +262,6 @@ function renderLibrary() {
     setHTML($("[data-tracks]"), libAlbum().tracks.map((t, i) =>
         `<button class="row trk ${t.id === cur ? "cur" : ""}" data-pick-track="${t.id}"><span class="no">${String(i + 1).padStart(2, "0")}</span>
            <div class="main"><div class="t">${esc(t.title)}</div></div><span class="dur">${fmtTime(t.len)}</span></button>`).join(""));
-}
-
-function renderMapPreview() {
-    // not implemented yet (will be a PNG drawn by the Pi): a plain placeholder
-    setHTML($("[data-mapprev]"), `<rect width="343" height="180" fill="#080e1a"/>
-      <rect x="6" y="6" width="331" height="168" rx="8" fill="none" stroke="#283446" stroke-width="1.5" stroke-dasharray="6 5"/>
-      <g transform="translate(171 78)"><path d="M0 0 C-12 -16 -12 -30 0 -30 C12 -30 12 -16 0 0z" fill="#3cff6e" stroke="#032010" stroke-width="2"/><circle cy="-21" r="4" fill="#032010"/></g>
-      <text x="171.5" y="112" text-anchor="middle" font-size="14" fill="#8296af">地図プレビューは未実装</text>`);
 }
 
 // ---------------- navigation & actions ----------------
