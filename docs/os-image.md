@@ -57,6 +57,8 @@ DATA=DIR sh os/build-image.sh          # DIR を /data/sidecar に入れる（�
 3. ホストから NFS（crossmnt）越しに `sh os/install-car.sh /tmp/mnt/sd/mnt/s660/root`
 4. アプリはリポジトリへのリンク: `/opt/s660/{sidecar,ui,ftavnd}` → `sidecar/build/sidecar`・`ui`・`ftavn/build/ftavnd`（Pi 5 のネイティブビルド。2026-11-26 に build-cross から変えた）。
    `/data/sidecar` の `map` `valhalla` は root の `sidecar/data/` へのリンク、`places.json` `settings.json` `music-cache.json` はコピー
+   `/data/sidecar` と 3 つの JSON の持ち主は mojyack（2026-11-27）: 通常モードでユーザーで動かしても書ける。車載モードのアプリは root で動くのでそのまま書ける
+   （書き込みは一時ファイル + rename なので、ディレクトリに書ければよい。root が書いたファイルも置き換えられる）
 5. アンマウントの前に、ホストの NFS が submount を握るので Pi の `nfs-server` を再起動した
 
 アプリを更新するときは通常モードでビルドの成果物を置き換えるだけ（車載モードの root は ro）。
