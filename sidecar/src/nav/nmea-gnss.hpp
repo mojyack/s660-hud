@@ -21,6 +21,7 @@ struct NmeaUpdate {
     double course_deg = -1; // RMC, -1 = empty
     double hdop       = 0;  // GGA, 0 = empty
     int    satellites = 0;  // GGA
+    double utc        = -1; // RMC date + time: UTC seconds since the epoch, -1 = empty
 };
 auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate>;
 
@@ -28,6 +29,9 @@ auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate>;
 // thread (opened again until it works: the device may appear later). sample() returns the newest fix: RMC gives position / speed /
 // course, GGA the HDOP (accuracy = HDOP * hdop_m). Without a fix it reports the
 // fallback position (place()) at rest, valid = false.
+// The RMC date / time is the wall clock (utc_now()): the Zero 2W has no RTC and
+// car mode no NTP. Taken with a fix, or without one when the year is plausible
+// (a receiver that kept its time; a cold one starts at a default date).
 // Between fixes (1 Hz) the position is carried on with the fix's speed and
 // course (up to 2 s), so the car moves every frame instead of jumping.
 // ponytail: straight-line prediction; the EKF with RCN speed / yaw replaces it
@@ -40,14 +44,17 @@ struct NmeaGnss final : PositionSource {
     std::thread       thread;
     std::atomic<bool> quit = false;
     std::mutex        mutex;
-    Fix               fix;         // newest (under mutex)
-    uint64_t          fix_ns  = 0; // when it arrived (ticks_ns)
+    Fix               fix;          // newest (under mutex)
+    uint64_t          fix_ns  = 0;  // when it arrived (ticks_ns)
+    double            utc     = -1; // newest RMC time (under mutex), -1 = none yet
+    uint64_t          utc_ns  = 0;  // when it arrived (ticks_ns)
     double            heading = 0;
     LatLon            fallback{34.0, 133.5};
 
     auto start(std::string device, int baud, const std::string& log_path) -> bool;
     auto place(LatLon p) -> void;
     auto sample(double sim_time) -> Fix override;
+    auto utc_now() -> std::optional<double>; // UTC seconds since the epoch from the receiver, carried on by ticks_ns
     auto run() -> void;
     auto read_port(int fd) -> void;
     ~NmeaGnss() override;

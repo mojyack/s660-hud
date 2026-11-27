@@ -41,6 +41,14 @@ auto zoom_for_speed(const double mps) -> double {
     return std::end(table)[-1].mpp;
 }
 
+// UTC seconds since the epoch -> local (TZ, /etc/localtime) seconds of the day
+auto local_sod(const double utc) -> double {
+    const auto t   = std::time_t(std::floor(utc));
+    auto       tmv = std::tm{};
+    localtime_r(&t, &tmv);
+    return tmv.tm_hour * 3600.0 + tmv.tm_min * 60.0 + tmv.tm_sec + (utc - double(t));
+}
+
 // enlarge panel scale: fit the car and the point (the point sits ~88 px above
 // the bottom of the panel map), within a range per road type
 auto panel_mpp(const double dist_m, const bool highway) -> double {
@@ -55,16 +63,10 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
     text     = &t;
     sound    = &s;
 
-    // ETA clock: local wall time at start; headless uses a fixed 12:00 so
-    // recordings are reproducible
-    if(opts->headless) {
-        eta_base_sod = 12.0 * 3600.0;
-    } else {
-        const auto now = std::time(nullptr);
-        auto       tmv = std::tm{};
-        localtime_r(&now, &tmv);
-        eta_base_sod = tmv.tm_hour * 3600.0 + tmv.tm_min * 60.0 + tmv.tm_sec;
-    }
+    // ETA clock: the GNSS time (update()), unknown (-1) until then. Never the
+    // system clock: the Zero 2W has no RTC and car mode no NTP (it starts at 1970).
+    // headless uses a fixed 12:00 so recordings are reproducible
+    eta_base_sod = opts->headless ? 12.0 * 3600.0 : -1;
 
     open_map();
     {
@@ -405,7 +407,7 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
         s.rerouted       = !s.rerouting && !s.off_route && real_time < rerouted_until;
         s.dist_to_next_m = track.dist_to_next_m;
         s.remaining_m    = track.remaining_m;
-        s.eta_clock_sec  = track.eta_s >= 0 ? eta_base_sod + clock->sim_time + track.eta_s : -1;
+        s.eta_clock_sec  = track.eta_s >= 0 && eta_base_sod >= 0 ? eta_base_sod + clock->sim_time + track.eta_s : -1;
         if(track.next_maneuver < current_route.maneuvers.size()) {
             const auto& m      = current_route.maneuvers[track.next_maneuver];
             s.route_id         = current_route.id;
@@ -670,6 +672,14 @@ auto NavScreen::update(const double real_dt) -> void {
     const auto now = clock->sim_time;
     gnss.paused    = clock->paused;
     last_fix       = real_gnss ? real_gnss->sample(now) : gnss.sample(now);
+    if(real_gnss && !opts->headless && !eta_base_gnss) {
+        if(const auto utc = real_gnss->utc_now()) {
+            const auto base = local_sod(*utc) - now;
+            eta_base_sod    = base - std::floor(base / 86400) * 86400; // [0, 86400): fmt_clock takes <0 as unknown
+            eta_base_gnss   = true;
+            LOG_INFO(logger, "clock: from GNSS, now {}", fmt_clock(local_sod(*utc)));
+        }
+    }
     matcher.post(last_fix);
     if(auto m = matcher.take()) {
         match = std::move(*m);
@@ -714,10 +724,14 @@ auto NavScreen::update(const double real_dt) -> void {
         case GuidanceKind::arrive:
             sound->play(Se::arrive, now);
             if(toasts != nullptr) {
-                const auto name    = dest_name.empty() ? std::string("目的地") : dest_name;
-                const auto now_sod = eta_base_sod + clock->sim_time;
-                const auto hm      = std::format("{}:{:02d}", int(now_sod / 3600) % 24, int(now_sod / 60) % 60);
-                toasts->show({"到着しました", name + " · " + hm + " 着", Toast::Icon::check, colors::green, 8});
+                const auto name = dest_name.empty() ? std::string("目的地") : dest_name;
+                if(eta_base_sod >= 0) {
+                    const auto now_sod = eta_base_sod + clock->sim_time;
+                    const auto hm      = std::format("{}:{:02d}", int(now_sod / 3600) % 24, int(now_sod / 60) % 60);
+                    toasts->show({"到着しました", name + " · " + hm + " 着", Toast::Icon::check, colors::green, 8});
+                } else {
+                    toasts->show({"到着しました", name, Toast::Icon::check, colors::green, 8}); // the time is unknown
+                }
             }
             break;
         case GuidanceKind::reroute:

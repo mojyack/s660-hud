@@ -31,6 +31,8 @@
      前の起動の分は `boot.1.log` 〜 `boot.4.log`。UART のない車内で起きたことを通常モードで読むため
   3. `/etc/init/3`: 終了処理（`/data` のアンマウント）。barebone-init はそのあと電源オフ（`kill -USR2 1` していれば再起動）。
      stage 2 を終わらせるには `kill $(cat /run/s660-stage2.pid)`
+- **時計**: タイムゾーンは JST（`/etc/localtime` → `Asia/Tokyo`、`build-image.sh` が作る）。Zero 2W には RTC がなく、車載モードには NTP もないので、
+  システム時計はあてにならない。ナビの時刻（到着予想時刻・到着時刻）は GNSS の RMC の日時を使う（受信機が時刻を出すまでは不明で、到着予想時刻は「計測中」のまま。システム時計はどんな場合も使わない）
 - udev・systemd・initramfs は、1 フレーム目までの経路に入らない。シェルは入る（stage 1・2、`mount`・`modprobe` 各 1 回）
 - udev・systemd・initramfs・シェルは、1 フレーム目までの経路に入らない
 - **車載モードでは SD にログを書かない**（寿命のため）: init・アプリ・late・ftavnd の出力はすべて `/dev/kmsg`（RAM のリングバッファ、`dmesg` で見る。電源断で消える）。`/run` `/tmp` は tmpfs、root は ro。

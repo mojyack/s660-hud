@@ -136,10 +136,11 @@ struct NavScreen {
     TrackState            track;
     UiState               ui_state;
     bool                  north_up         = false;
-    int                   zoom_step        = 0;   // -2..2 from the phone: shifts the speed-based scale
-    static constexpr auto zoom_step_factor = 2.0; // per step
-    double                arrived_at       = -1;  // sim time of arrival (headless stops ~2s later)
-    double                eta_base_sod     = 0;   // seconds-of-day the sim clock's t=0 corresponds to
+    int                   zoom_step        = 0;     // -2..2 from the phone: shifts the speed-based scale
+    static constexpr auto zoom_step_factor = 2.0;   // per step
+    double                arrived_at       = -1;    // sim time of arrival (headless stops ~2s later)
+    double                eta_base_sod     = -1;    // seconds-of-day the sim clock's t=0 corresponds to, -1 = unknown
+    bool                  eta_base_gnss    = false; // eta_base_sod is from the GNSS time
     SmoothZoom            zoom;
     SmoothHeading         view_heading;            // heading-up map rotation (eased)
     SmoothZoom            panel_zoom{0.6};         // enlarge panel scale (eases in as the point nears)

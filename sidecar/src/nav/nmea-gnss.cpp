@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <vector>
 
 #include <fcntl.h>
@@ -29,6 +30,30 @@ auto coord(const std::string_view v, const std::string_view hemi, const int deg_
     }
     const auto d = to_double(v.substr(0, deg_digits)) + to_double(v.substr(deg_digits)) / 60.0;
     return hemi == "S" || hemi == "W" ? -d : d;
+}
+
+// "123519.25" (hhmmss.ss) + "230394" (ddmmyy) -> UTC seconds since the epoch, -1 if empty / malformed
+auto rmc_utc(const std::string_view hms, const std::string_view dmy) -> double {
+    if(hms.size() < 6 || dmy.size() != 6) {
+        return -1;
+    }
+    auto num = [](const std::string_view s) {
+        auto v = -1;
+        std::from_chars(s.data(), s.data() + s.size(), v);
+        return v;
+    };
+    auto tmv       = std::tm{};
+    tmv.tm_hour    = num(hms.substr(0, 2));
+    tmv.tm_min     = num(hms.substr(2, 2));
+    tmv.tm_mday    = num(dmy.substr(0, 2));
+    tmv.tm_mon     = num(dmy.substr(2, 2)) - 1;
+    tmv.tm_year    = num(dmy.substr(4, 2)) + 100; // 20yy
+    const auto sec = to_double(hms.substr(4));
+    if(tmv.tm_hour < 0 || tmv.tm_hour > 23 || tmv.tm_min < 0 || tmv.tm_min > 59 || sec < 0 || sec >= 61 ||
+       tmv.tm_mday < 1 || tmv.tm_mday > 31 || tmv.tm_mon < 0 || tmv.tm_mon > 11 || tmv.tm_year < 100) {
+        return -1;
+    }
+    return double(timegm(&tmv)) + sec;
 }
 
 auto speed_constant(const int baud) -> speed_t {
@@ -87,6 +112,9 @@ auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate> {
         u.speed_mps = to_double(f[7]) * 1852.0 / 3600.0;
         if(!f[8].empty()) {
             u.course_deg = to_double(f[8]);
+        }
+        if(f.size() >= 10) {
+            u.utc = rmc_utc(f[1], f[9]);
         }
         return u;
     }
@@ -191,6 +219,14 @@ auto NmeaGnss::read_port(const int fd) -> void {
                         had_fix = u->valid;
                     }
                     const auto lock = std::lock_guard(mutex);
+                    // 2026-01-01: a cold receiver's default date is older
+                    if(u->utc >= 0 && (u->valid || u->utc >= 1767225600.0)) {
+                        if(utc < 0) {
+                            LOG_INFO(logger, "gnss: time {:.0f} (system clock {})", u->utc, std::time(nullptr));
+                        }
+                        utc    = u->utc;
+                        utc_ns = ticks_ns();
+                    }
                     if(u->valid) {
                         // the course is noise when slow: keep the last one
                         if(u->course_deg >= 0 && u->speed_mps > 1.0) {
@@ -234,6 +270,14 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
         f.pos         = geo::offset(f.pos, f.heading, f.speed * dt);
     }
     return f;
+}
+
+auto NmeaGnss::utc_now() -> std::optional<double> {
+    const auto lock = std::lock_guard(mutex);
+    if(utc < 0) {
+        return std::nullopt;
+    }
+    return utc + double(ticks_ns() - utc_ns) / 1e9;
 }
 
 NmeaGnss::~NmeaGnss() {
