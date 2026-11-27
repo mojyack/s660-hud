@@ -20,7 +20,8 @@ const std::span<const unsigned char> hud_font = hud_font_data;
 namespace {
 constexpr auto rpm_max = 9000.f, rpm_shift = 6000.f, rpm_red = 7700.f;
 constexpr auto bmin = -100.f, bmax = 120.f; // boost scale, kPa
-constexpr auto brake_full = 3000.f;         // brake pressure shown as 100 %, kPa
+constexpr auto brake_rest = 72.f;           // brake pressure at rest (not pressed), kPa
+constexpr auto brake_full = 10000.f;        // brake pressure shown as 100 %, kPa (as the stock display: 10 MPa)
 constexpr auto sw         = 2.4f;           // icon stroke (1px detail is lost on the HU)
 
 constexpr auto track     = Color{26, 36, 54};
@@ -50,6 +51,11 @@ auto ramp(const float t, const float start, const float dur) -> float {
 // exponential approach (frame-rate independent)
 auto approach(const float cur, const float target, const double dt, const float tau) -> float {
     return target + (cur - target) * float(std::exp(-dt / tau));
+}
+// brake pressure (kPa) to the gauge (%): square-root scale up to 10 MPa, like the stock display
+// (1 MPa at a third: a normal stop ~1.2 MPa fills a third, a hard stop ~5.5 MPa three quarters)
+auto brake_scale(const float kpa) -> float {
+    return std::sqrt(std::max(0.f, kpa - brake_rest) / (brake_full - brake_rest)) * 100;
 }
 // the sweep of the opening / Select switch: up (ease-out) 0-0.4, hold to 0.5, down (ease-in-out) to 1
 auto bump(const float u) -> float {
@@ -331,7 +337,7 @@ auto HudScreen::push(const ftavn::Rcn& c, const double t) -> void {
     const auto& prev = hist_count > 0 ? hist[(hist_head + hist_n - 1) % hist_n] : Sample{};
     auto        s    = Sample{.t = t};
     s.acc            = c.accel_pedal_position ? float(*c.accel_pedal_position) : prev.acc;
-    s.brk            = c.brake_pressure ? std::max(0.f, float(*c.brake_pressure) - 72) / brake_full * 100 : prev.brk;
+    s.brk            = c.brake_pressure ? brake_scale(float(*c.brake_pressure)) : prev.brk;
     s.rpm            = c.engine_speed ? float(*c.engine_speed) : prev.rpm;
     s.speed          = c.speed ? float(*c.speed) : prev.speed;
     s.speedm         = c.speed_meter ? float(*c.speed_meter) : prev.speedm;

@@ -20,7 +20,7 @@ struct HudScreen {
     struct Sample {
         double               t      = 0; // sim time it arrived
         float                acc    = 0; // %
-        float                brk    = 0; // % of the full-scale brake pressure
+        float                brk    = 0; // % of the brake gauge (square-root scale, 10 MPa full)
         float                rpm    = 0;
         float                speed  = 0;  // km/h
         float                speedm = 0;  // km/h, meter (decimal)
