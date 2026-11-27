@@ -10,6 +10,7 @@
 #include <coop/runner.hpp>
 #include <sys/signalfd.h>
 
+#include "co.hpp"
 #include "daemon.hpp"
 #include "log.hpp"
 
@@ -67,10 +68,8 @@ auto parse(const int argc, char** const argv, Options& o) -> bool {
         } else if(a == "--image") {
             o.image_file = next();
         } else if(a == "--subscribe") {
-            const auto s    = next();
-            const auto type = s.substr(0, s.find(':'));
-            if(type != "RCN" && type != "VNN" && type != "VSN" && type != "ODN" &&
-               type != "CSI") {
+            const auto s = next();
+            if(!is_sub_type(s.substr(0, s.find(':')))) {
                 std::println(stderr, "--subscribe: RCN, VNN, VSN, ODN or CSI");
                 return false;
             }
@@ -95,6 +94,14 @@ auto parse(const int argc, char** const argv, Options& o) -> bool {
     return true;
 }
 
+auto quit_signals() -> sigset_t {
+    auto mask = sigset_t();
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGTERM);
+    return mask;
+}
+
 auto signal_task(const int fd, bool* const quit) -> coop::Async<void> {
     co_await coop::wait_for_file(fd, true, false);
     *quit = true;
@@ -112,13 +119,9 @@ auto Daemon::run() -> int {
     if(!opts.no_usb && !usb_init()) {
         return 1;
     }
-    auto mask = sigset_t();
-    sigemptyset(&mask);
-    sigaddset(&mask, SIGINT);
-    sigaddset(&mask, SIGTERM);
-    const auto sfd =
-        FileDescriptor(signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC));
-    auto quit = false;
+    const auto mask = quit_signals();
+    const auto sfd  = FileDescriptor(signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC));
+    auto       quit = false;
 
     auto r            = coop::Runner();
     runner            = &r;
@@ -139,18 +142,12 @@ auto Daemon::run() -> int {
         }
         LOG_INFO(logger, "stopping");
         for(auto& h : *hs) {
-            if(h.task != nullptr) {
-                h.cancel();
-            }
+            co::cancel(h);
         }
         d->stop_link();
         for(auto& c : d->clients) {
-            if(c.reader.task != nullptr) {
-                c.reader.cancel();
-            }
-            if(c.writer.task != nullptr) {
-                c.writer.cancel();
-            }
+            co::cancel(c.reader);
+            co::cancel(c.writer);
         }
     }(this, sfd.as_handle(), &quit, &main_handles));
     r.run();
@@ -169,10 +166,7 @@ auto main(const int argc, char** const argv) -> int {
             logger.loglevel = *v;
         }
     }
-    auto mask = sigset_t();
-    sigemptyset(&mask);
-    sigaddset(&mask, SIGINT);
-    sigaddset(&mask, SIGTERM);
+    auto mask = quit_signals(); // read from a signalfd (run)
     sigaddset(&mask, SIGPIPE);
     pthread_sigmask(SIG_BLOCK, &mask, nullptr);
 

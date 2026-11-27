@@ -12,6 +12,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include "../util/cleaner.hpp"
 #include "co.hpp"
 #include "ffs.hpp"
 #include "log.hpp"
@@ -111,8 +112,7 @@ auto Ep0::read_events() -> std::vector<Event> {
 }
 
 auto Ep0::reply(const ftavn::BytesRef data) -> bool {
-    return ::write(fd.as_handle(), data.data(), data.size()) ==
-           ssize_t(data.size());
+    return write_all(fd.as_handle(), data);
 }
 
 auto Ep0::receive(const size_t len) -> std::optional<ftavn::Bytes> {
@@ -261,18 +261,14 @@ auto Bulk::read(const size_t max, long* const err)
         co_return std::nullopt;
     }
     // if this task is cancelled (link reset), leave the op to the pump
-    struct Guard {
-        Bulk* bulk;
-        Op*   op;
-        bool  waiting = true;
-        ~Guard() {
-            if(waiting) {
-                bulk->abandon(*op);
-            }
+    auto       waiting = true;
+    const auto guard   = Cleaner{[&] {
+        if(waiting) {
+            abandon(op);
         }
-    } guard{this, &op};
+    }};
     co_await op.ev;
-    guard.waiting  = false;
+    waiting        = false;
     const auto res = op.res;
     auto       buf = std::move(op.buf);
     drop(op);
@@ -294,21 +290,17 @@ auto Bulk::write(const ftavn::BytesRef           data,
         drop(op);
         co_return false;
     }
-    struct Guard {
-        Bulk* bulk;
-        Op*   op;
-        bool  waiting = true;
-        ~Guard() {
-            if(waiting) {
-                bulk->abandon(*op);
-            }
+    auto       waiting = true;
+    const auto guard   = Cleaner{[&] {
+        if(waiting) {
+            abandon(op);
         }
-    } guard{this, &op};
+    }};
     if(!co_await co::wait(op.ev, timeout)) {
         *err = -ETIMEDOUT;
         co_return false; // the guard cancels it
     }
-    guard.waiting  = false;
+    waiting        = false;
     const auto res = op.res;
     drop(op);
     if(res != long(data.size())) {

@@ -62,6 +62,18 @@ inline auto sum32(const BytesRef b) -> uint32_t {
     return s;
 }
 
+// f(line) for each complete line in buf (without the '\n'); they are removed
+// from buf, a partial last line stays (the socket protocol: JSON lines)
+template <class F>
+auto take_lines(std::string& buf, const F& f) -> void {
+    auto pos = size_t(0);
+    for(auto nl = buf.find('\n'); nl != std::string::npos; nl = buf.find('\n', pos)) {
+        f(std::string_view(buf).substr(pos, nl - pos));
+        pos = nl + 1;
+    }
+    buf.erase(0, pos);
+}
+
 struct Writer {
     Bytes& out;
 
@@ -140,6 +152,5 @@ struct Reader {
         }
         return std::string(b.begin(), b.begin() + len);
     }
-    auto at_end() const -> bool { return ok && pos == data.size(); }
 };
 } // namespace ftavn

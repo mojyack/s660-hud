@@ -34,6 +34,12 @@ auto ack_frame(const uint8_t id, const uint8_t v) -> Bytes {
         {.id = id, .kind = Kind::Ack, .cmd = "ACK", .payload = {v, 0, 0, 0}});
 }
 
+auto unk_frame(const uint8_t id, const uint8_t reason, const std::string_view cmd) -> Bytes {
+    auto p = Bytes{reason};
+    Writer{p}.fixed(cmd, 3);
+    return encode_frame({.id = id, .kind = Kind::Unk, .cmd = "ACK", .payload = std::move(p)});
+}
+
 auto nack_frame(const uint8_t id, const NackCause cause) -> Bytes {
     return encode_frame({.id = id, .kind = Kind::Nack, .seq = uint16_t(cause)});
 }
@@ -75,8 +81,7 @@ auto check(const BytesRef raw, const size_t total) -> std::string {
 }
 
 auto total_len(const BytesRef b) -> size_t {
-    return size_t(b[4]) | size_t(b[5]) << 8 | size_t(b[6]) << 16 |
-           size_t(b[7]) << 24;
+    return Reader{b.subspan(4, 4)}.u32();
 }
 } // namespace
 
@@ -89,12 +94,7 @@ auto FrameDecoder::next() -> Result {
         return NeedMore{};
     }
     const auto total = total_len(buf);
-    if(total < 12 || total > max_rx_frame) {
-        auto e = DecodeError{std::format("bad totalLen {}", total), std::move(buf)};
-        buf.clear();
-        return e;
-    }
-    if(buf.size() < total) {
+    if(total >= 12 && total <= max_rx_frame && buf.size() < total) {
         return NeedMore{};
     }
     if(auto msg = check(buf, total); !msg.empty()) {

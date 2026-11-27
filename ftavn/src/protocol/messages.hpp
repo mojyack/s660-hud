@@ -25,13 +25,17 @@ enum class Dir {
 
 using Version = std::array<int, 3>;
 
-// ---- session (spec §4) ----
-struct Cdr { // 車載機情報要求
-    static constexpr auto cmd = "CDR", name = "車載機情報要求";
-    static constexpr auto dir  = Dir::Tx;
+// a message without payload
+struct Empty {
     static constexpr auto size = 0;
     auto                  write(Writer&) const -> void {}
     auto                  read(Reader&) -> void {}
+};
+
+// ---- session (spec §4) ----
+struct Cdr : Empty { // 車載機情報要求
+    static constexpr auto cmd = "CDR", name = "車載機情報要求";
+    static constexpr auto dir = Dir::Tx;
 };
 
 struct Cdi { // 車載機情報応答
@@ -84,36 +88,24 @@ struct Csn { // AVNアプリ状態変更通知 (ACK it with 1 = phone app runnin
     auto                  read(Reader& r) -> void { state = int(r.u8()), r.skip(3); }
 };
 
-struct Adr { // 音量調整用発話データ要求
+struct Adr : Empty { // 音量調整用発話データ要求
     static constexpr auto cmd = "ADR", name = "音量調整用発話データ要求";
-    static constexpr auto dir  = Dir::Rx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Rx;
 };
 
-struct Con { // 接続確認
+struct Con : Empty { // 接続確認
     static constexpr auto cmd = "CON", name = "接続確認";
-    static constexpr auto dir  = Dir::Tx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Tx;
 };
 
-struct Akr { // ACK応答要求
+struct Akr : Empty { // ACK応答要求
     static constexpr auto cmd = "AKR", name = "ACK応答要求";
-    static constexpr auto dir  = Dir::Rx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Rx;
 };
 
-struct Ctr { // 時刻情報要求
+struct Ctr : Empty { // 時刻情報要求
     static constexpr auto cmd = "CTR", name = "時刻情報要求";
-    static constexpr auto dir  = Dir::Rx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Rx;
 };
 
 struct Ctn { // 時刻情報通知
@@ -126,12 +118,9 @@ struct Ctn { // 時刻情報通知
 };
 
 // ---- image (spec §5) ----
-struct Imr { // 画像転送要求
+struct Imr : Empty { // 画像転送要求
     static constexpr auto cmd = "IMR", name = "画像転送要求";
-    static constexpr auto dir  = Dir::Rx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Rx;
 };
 
 struct Img { // 画像表示要求 (fragmented; header 28 B)
@@ -191,6 +180,25 @@ struct Cnr { // 車両CAN情報要求
         mode = int(r.u8()), interval = int(r.u16()), type = int(r.u8());
     }
 };
+
+// Cnr::type of "RCN" "VNN" "VSN" "ODN" (0: none), and back ("": none)
+constexpr auto cnr_types = std::array<std::pair<int, std::string_view>, 4>{{{5, "RCN"}, {1, "VNN"}, {2, "VSN"}, {4, "ODN"}}};
+constexpr auto cnr_type(const std::string_view name) -> int {
+    for(const auto& [t, n] : cnr_types) {
+        if(n == name) {
+            return t;
+        }
+    }
+    return 0;
+}
+constexpr auto cnr_type_name(const int type) -> std::string_view {
+    for(const auto& [t, n] : cnr_types) {
+        if(t == type) {
+            return n;
+        }
+    }
+    return "";
+}
 
 struct Vnn { // VSP/NE情報通知
     static constexpr auto cmd = "VNN", name = "VSP/NE情報通知";
@@ -313,12 +321,9 @@ struct Ply { // 音声再生要求
     }
 };
 
-struct Ser { // 音声停止要求
+struct Ser : Empty { // 音声停止要求
     static constexpr auto cmd = "SER", name = "音声停止要求(仮称)";
-    static constexpr auto dir  = Dir::Tx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Tx;
 };
 
 struct Bep { // BEEP要求
@@ -355,20 +360,14 @@ struct Ssn { // 音声SEL状態通知
     }
 };
 
-struct Sen { // 音声再生終了通知
+struct Sen : Empty { // 音声再生終了通知
     static constexpr auto cmd = "SEN", name = "音声再生終了通知";
-    static constexpr auto dir  = Dir::Rx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Rx;
 };
 
-struct Asr { // 音量調整用発話要求
+struct Asr : Empty { // 音量調整用発話要求
     static constexpr auto cmd = "ASR", name = "音量調整用発話要求";
-    static constexpr auto dir  = Dir::Rx;
-    static constexpr auto size = 0;
-    auto                  write(Writer&) const -> void {}
-    auto                  read(Reader&) -> void {}
+    static constexpr auto dir = Dir::Rx;
 };
 
 // ---- destination and lists (spec §8, untested) ----

@@ -45,36 +45,31 @@ auto pyfloat(const double x) -> std::string {
 } // namespace
 
 auto Daemon::rec_open() -> void {
-    if(opts.log_dir.empty()) {
-        if(!opts.log_file.empty() && rec == nullptr) {
-            rec_path = opts.log_file;
-            rec      = fopen(rec_path.data(), "a");
-            rec_t0   = Clock::now();
-            if(rec == nullptr) {
-                LOG_ERROR(logger, "cannot open log {}", rec_path);
-                return;
-            }
-            rec_mark_open();
-        }
+    const auto per_link = !opts.log_dir.empty();
+    if(per_link) {
+        rec_close();
+        rec_no += 1;
+        auto ec = std::error_code();
+        std::filesystem::create_directories(opts.log_dir, ec);
+        const auto now = std::time(nullptr);
+        auto       tm  = std::tm();
+        localtime_r(&now, &tm);
+        rec_path = std::format("{}/drive-{:02}{:02}{:02}-{}.jsonl", opts.log_dir, tm.tm_hour, tm.tm_min, tm.tm_sec, rec_no);
+    } else if(opts.log_file.empty() || rec != nullptr) {
         return;
+    } else {
+        rec_path = opts.log_file;
     }
-    rec_close();
-    rec_no += 1;
-    auto ec = std::error_code();
-    std::filesystem::create_directories(opts.log_dir, ec);
-    const auto now = std::time(nullptr);
-    auto       tm  = std::tm();
-    localtime_r(&now, &tm);
-    rec_path = std::format("{}/drive-{:02}{:02}{:02}-{}.jsonl", opts.log_dir,
-                           tm.tm_hour, tm.tm_min, tm.tm_sec, rec_no);
-    rec      = fopen(rec_path.data(), "a");
-    rec_t0   = Clock::now();
+    rec    = fopen(rec_path.data(), "a");
+    rec_t0 = Clock::now();
     if(rec == nullptr) {
         LOG_ERROR(logger, "cannot open log {}", rec_path);
         return;
     }
-    setvbuf(rec, nullptr, _IOLBF, 0);
-    LOG_INFO(logger, "recording to {}", rec_path);
+    if(per_link) {
+        setvbuf(rec, nullptr, _IOLBF, 0);
+        LOG_INFO(logger, "recording to {}", rec_path);
+    }
     rec_mark_open();
 }
 
@@ -116,7 +111,7 @@ auto Daemon::rec_rx(const ftavn::Frame& f, const ftavn::Bytes& raw) -> void {
     auto line = std::format(
         R"({{"dir": "RX", "hex": "{}", "id": {}, "kind": "{:c}", "seq": {}, "len": {}, "cmd": {}, )",
         ftavn::to_hex(raw), f.id, char(f.kind), f.seq, raw.size(),
-        f.kind == ftavn::Kind::Nack ? std::string("\"NACK\"") : jstr(f.cmd));
+        jstr(f.name()));
     if(f.kind != ftavn::Kind::Nack) {
         line += std::format(R"("dseq": {}, "value": {}, )", f.dseq, f.value);
     }

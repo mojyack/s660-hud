@@ -31,6 +31,13 @@ enum class Mode {
 
 auto mode_name(Mode m) -> const char*;
 
+// a whole file (empty if it cannot be read)
+auto read_bytes(const std::string& path) -> ftavn::Bytes;
+
+// the vehicle-data subscription types, in the order they are sent: RCN VNN VSN ODN (CNR) and CSI (CSR)
+constexpr auto sub_types = std::array<std::string_view, 5>{"RCN", "VNN", "VSN", "ODN", "CSI"};
+auto           is_sub_type(std::string_view t) -> bool;
+
 enum class LinkState {
     Down,      // bound as a phone, waiting for the HU's AOA requests (HU off /
                // booting)

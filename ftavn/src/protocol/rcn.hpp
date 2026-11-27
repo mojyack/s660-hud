@@ -67,13 +67,6 @@ struct Rcn {
 #undef FTAVN_RCN_MEMBER
     Bytes reserved; // off 121, 23 bytes
 
-    // binary_information bit1/bit2: turn signal lever left/right
-    auto turn_left() const -> bool {
-        return binary_information && (*binary_information & 0x02) != 0;
-    }
-    auto turn_right() const -> bool {
-        return binary_information && (*binary_information & 0x04) != 0;
-    }
     // binary_information bit5: the Select button
     auto select() const -> bool {
         return binary_information && (*binary_information & 0x20) != 0;

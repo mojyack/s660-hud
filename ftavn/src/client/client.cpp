@@ -5,6 +5,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "../protocol/bytes.hpp"
 #include "client.hpp"
 
 namespace ftavn {
@@ -84,17 +85,11 @@ auto SocketClient::read_available(std::vector<nlohmann::json>& out) -> bool {
         }
         inbuf.append(buf, size_t(n));
     }
-    auto pos = size_t(0);
-    for(auto nl = inbuf.find('\n'); nl != std::string::npos;
-        nl      = inbuf.find('\n', pos)) {
-        auto j = nlohmann::json::parse(
-            std::string_view(inbuf).substr(pos, nl - pos), nullptr, false);
-        if(!j.is_discarded()) {
+    ftavn::take_lines(inbuf, [&](const std::string_view line) {
+        if(auto j = nlohmann::json::parse(line, nullptr, false); !j.is_discarded()) {
             out.push_back(std::move(j));
         }
-        pos = nl + 1;
-    }
-    inbuf.erase(0, pos);
+    });
     return true;
 }
 } // namespace ftavn

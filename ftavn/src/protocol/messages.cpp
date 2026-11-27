@@ -46,9 +46,7 @@ auto write_fragmented(Writer& w, const Bytes& header, const Bytes& data)
 
 // the data part of a logical payload, after the header; checks the size and the
 // checksum
-auto read_fragmented(Reader& r, const size_t header_rest,
-                     const size_t data_size) -> Bytes {
-    (void)header_rest;
+auto read_fragmented(Reader& r, const size_t data_size) -> Bytes {
     auto data = r.bytes(data_size);
     if(r.ok && r.u32() != sum32(data)) {
         r.ok = false;
@@ -131,7 +129,7 @@ auto Img::read(Reader& r) -> void {
     y               = int(r.u16());
     w               = int(r.u16());
     h               = int(r.u16());
-    data            = read_fragmented(r, 0, size);
+    data            = read_fragmented(r, size);
 }
 
 auto Pnt::write(Writer& w) const -> void {
@@ -201,7 +199,7 @@ auto Snd::read(Reader& r) -> void {
     id = int(r.u8());
     r.skip(3);
     const auto size = r.u32();
-    data            = read_fragmented(r, 0, size);
+    data            = read_fragmented(r, size);
 }
 
 auto Slr::header() const -> Bytes {
@@ -216,7 +214,7 @@ auto Slr::write(Writer& w) const -> void {
 
 auto Slr::read(Reader& r) -> void {
     const auto size = r.u32();
-    data            = read_fragmented(r, 0, size);
+    data            = read_fragmented(r, size);
 }
 
 auto Lmn::write(Writer& w) const -> void {

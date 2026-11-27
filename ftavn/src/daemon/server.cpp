@@ -2,7 +2,6 @@
 // §2)
 #include <cerrno>
 #include <cstring>
-#include <fstream>
 
 #include <coop/io.hpp>
 #include <coop/promise.hpp>
@@ -13,6 +12,7 @@
 #include <unistd.h>
 
 #include "../protocol/messages.hpp"
+#include "../util/cleaner.hpp"
 #include "co.hpp"
 #include "daemon.hpp"
 #include "gadget.hpp"
@@ -23,10 +23,6 @@ constexpr auto max_line = size_t(16 << 20); // a 100 KB JPEG is 200 KB of hex
 constexpr auto max_queued =
     size_t(4 << 20); // per client; RX events beyond this are dropped
 constexpr auto proto_version = 1;
-
-auto kind_str(const ftavn::Kind k) -> std::string {
-    return std::string(1, char(k));
-}
 
 auto result_json(const nlohmann::json& tag, const Result& r) -> nlohmann::json {
     auto j = nlohmann::json{{"re", tag},
@@ -161,13 +157,7 @@ auto Daemon::client_reader(Client* const c) -> coop::Async<void> {
             continue;
         }
         c->inbuf.append(buf.data(), size_t(n));
-        auto pos = size_t(0);
-        for(auto nl = c->inbuf.find('\n'); nl != std::string::npos;
-            nl      = c->inbuf.find('\n', pos)) {
-            handle_line(c, std::string_view(c->inbuf).substr(pos, nl - pos));
-            pos = nl + 1;
-        }
-        c->inbuf.erase(0, pos);
+        ftavn::take_lines(c->inbuf, [&](const std::string_view line) { handle_line(c, line); });
         if(c->inbuf.size() > max_line) {
             queue(c, error_json(nullptr, "line too long").dump(), false);
             c->inbuf.clear();
@@ -237,7 +227,7 @@ auto Daemon::reply(Client* const c, const nlohmann::json& j) -> void {
 auto Daemon::broadcast_frame(const char* const ev, const ftavn::Frame& f)
     -> void {
     const auto tx      = std::string_view(ev) == "tx";
-    const auto cmd     = f.kind == ftavn::Kind::Nack ? std::string("NACK") : f.cmd;
+    const auto cmd     = f.name();
     auto       plain   = std::string(),
                decoded = std::string(); // built once, for whoever wants them
     for(auto& c : clients) {
@@ -249,7 +239,7 @@ auto Daemon::broadcast_frame(const char* const ev, const ftavn::Frame& f)
         if(line.empty()) {
             auto j = nlohmann::json{{"ev", ev},
                                     {"cmd", cmd},
-                                    {"kind", kind_str(f.kind)},
+                                    {"kind", std::string(1, char(f.kind))},
                                     {"id", f.id},
                                     {"t", std::round(now_s() * 1e4) / 1e4}};
             if(f.kind == ftavn::Kind::Nack) {
@@ -260,17 +250,10 @@ auto Daemon::broadcast_frame(const char* const ev, const ftavn::Frame& f)
             }
             j["payload"] = ftavn::to_hex(f.payload);
             if(c.decode) {
-                if(f.kind == ftavn::Kind::Ack || f.kind == ftavn::Kind::Unk) {
-                    j["fields"] =
-                        f.kind == ftavn::Kind::Ack
-                            ? nlohmann::json{{"value",
-                                              f.payload.empty() ? 0 : f.payload[0]}}
-                            : nlohmann::json{
-                                  {"reason", f.payload.empty() ? 0 : f.payload[0]},
-                                  {"cmd", f.payload.size() >= 4
-                                              ? std::string(f.payload.begin() + 1,
-                                                            f.payload.begin() + 4)
-                                              : ""}};
+                if(f.kind == ftavn::Kind::Ack) {
+                    j["fields"] = {{"value", f.reply_value()}};
+                } else if(f.kind == ftavn::Kind::Unk) {
+                    j["fields"] = {{"reason", f.reply_value()}, {"cmd", f.unk_cmd()}};
                 } else if(const auto* const t = ftavn::find_message(f.cmd);
                           t != nullptr &&
                           (f.dseq == ftavn::dseq_single || t->header_size == 0)) {
@@ -354,16 +337,12 @@ auto Daemon::handle_op(Client* const c, nlohmann::json req)
             reply(find_client(no), j);
         }
     };
-    struct Done {
-        Daemon* d;
-        int     no;
-        ~Done() {
-            if(auto* const c = d->find_client(no)) {
-                c->inflight -= 1;
-                d->maybe_close(c);
-            }
+    const auto done = Cleaner{[this, no] {
+        if(auto* const c = find_client(no)) {
+            c->inflight -= 1;
+            maybe_close(c);
         }
-    } done{this, no};
+    }};
     try {
         if(op == "watch") {
             const auto cmds = req.value("cmds", nlohmann::json::array());
@@ -426,9 +405,7 @@ auto Daemon::handle_op(Client* const c, nlohmann::json req)
             auto img = ftavn::Img();
             from_json(req, img);
             if(req.contains("file")) {
-                auto in =
-                    std::ifstream(req["file"].get<std::string>(), std::ios::binary);
-                img.data = ftavn::Bytes(std::istreambuf_iterator<char>(in), {});
+                img.data = read_bytes(req["file"].get<std::string>());
                 if(img.data.empty()) {
                     answer(error_json(tag, "cannot read the file"));
                     co_return;
@@ -457,8 +434,7 @@ auto Daemon::handle_op(Client* const c, nlohmann::json req)
             answer({{"re", tag}, {"result", "sent"}});
         } else if(op == "subscribe" || op == "unsubscribe") {
             const auto type = req.at("type").get<std::string>();
-            if(type != "RCN" && type != "VNN" && type != "VSN" && type != "ODN" &&
-               type != "CSI") {
+            if(!is_sub_type(type)) {
                 answer(error_json(tag, "type: RCN, VNN, VSN, ODN or CSI"));
                 co_return;
             }

@@ -32,6 +32,15 @@ struct Frame {
     uint8_t     dseq  = dseq_single;
     uint32_t    value = 0;
     Bytes       payload;
+
+    // the command, "NACK" for a NACK
+    auto name() const -> std::string { return kind == Kind::Nack ? "NACK" : cmd; }
+    // ACK: the result value, UNK: the reason
+    auto reply_value() const -> int { return payload.empty() ? 0 : payload[0]; }
+    // UNK: the command it names
+    auto unk_cmd() const -> std::string {
+        return payload.size() >= 4 ? std::string(payload.begin() + 1, payload.begin() + 4) : "";
+    }
 };
 
 auto encode_frame(const Frame& f) -> Bytes;
@@ -39,6 +48,8 @@ auto encode_frame(const Frame& f) -> Bytes;
 auto hello_frame() -> Bytes;
 // ACK with result value v (payload [1]v [3]0), replying to frame `id`
 auto ack_frame(uint8_t id, uint8_t v) -> Bytes;
+// UNK with a reason and the command it names (payload [1]reason [3]cmd)
+auto unk_frame(uint8_t id, uint8_t reason, std::string_view cmd) -> Bytes;
 
 // NACK causes (seq of a NACK frame)
 enum class NackCause : uint16_t {

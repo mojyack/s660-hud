@@ -8,6 +8,7 @@
 #include <coop/timer.hpp>
 
 #include "../protocol/messages.hpp"
+#include "../util/cleaner.hpp"
 #include "co.hpp"
 #include "daemon.hpp"
 #include "log.hpp"
@@ -18,6 +19,15 @@ using namespace std::chrono_literals;
 auto clock_valid() -> bool {
     return std::chrono::system_clock::now() >=
            std::chrono::sys_days(std::chrono::year(2026) / 1 / 1);
+}
+
+auto read_bytes(const std::string& path) -> ftavn::Bytes {
+    auto in = std::ifstream(path, std::ios::binary);
+    return ftavn::Bytes(std::istreambuf_iterator<char>(in), {});
+}
+
+auto is_sub_type(const std::string_view t) -> bool {
+    return std::ranges::find(sub_types, t) != sub_types.end();
 }
 
 auto mode_name(const Mode m) -> const char* {
@@ -103,20 +113,14 @@ auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
     const auto id    = alloc_id();
     const auto frame = ftavn::encode_frame(
         {.id = id, .cmd = cmd, .dseq = dseq, .payload = std::move(payload)});
-    auto w      = Waiter();
-    waiters[id] = &w;
-    struct Guard {
-        Daemon* d;
-        uint8_t id;
-        Waiter* w;
-        ~Guard() {
-            if(const auto it = d->waiters.find(id);
-               it != d->waiters.end() && it->second == w) {
-                d->waiters.erase(it);
-            }
+    auto w           = Waiter();
+    waiters[id]      = &w;
+    const auto guard = Cleaner{[&] {
+        if(const auto it = waiters.find(id); it != waiters.end() && it->second == &w) {
+            waiters.erase(it);
         }
-    } guard{this, id, &w};
-    const auto t0 = Clock::now();
+    }};
+    const auto t0    = Clock::now();
     for(auto attempt = 0; attempt <= retries; attempt += 1) {
         co_await rcn_gap(frame.size());
         if(!bulk.is_open()) {
@@ -139,7 +143,7 @@ auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
         switch(f.kind) {
         case ftavn::Kind::Ack:
             res.kind  = Result::Kind::Ack;
-            res.value = f.payload.empty() ? 0 : f.payload[0];
+            res.value = f.reply_value();
             break;
         case ftavn::Kind::Nack:
             res.kind  = Result::Kind::Nack;
@@ -147,10 +151,8 @@ auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
             break;
         default:
             res.kind    = Result::Kind::Unk;
-            res.value   = f.payload.empty() ? 0 : f.payload[0];
-            res.unk_cmd = f.payload.size() >= 4 ? std::string(f.payload.begin() + 1,
-                                                              f.payload.begin() + 4)
-                                                : "";
+            res.value   = f.reply_value();
+            res.unk_cmd = f.unk_cmd();
             break;
         }
         break; // NACK / UNK are not retried (APK)
@@ -167,11 +169,8 @@ auto Daemon::request_fragmented(std::string cmd, ftavn::Bytes logical,
                        // two sequences
         co_await coop::sleep(5ms);
     }
-    frag_busy = true;
-    struct Guard {
-        bool* b;
-        ~Guard() { *b = false; }
-    } guard{&frag_busy};
+    frag_busy        = true;
+    const auto guard = Cleaner{[this] { frag_busy = false; }};
     const auto t0    = Clock::now();
     const auto frags = ftavn::fragment(logical, header_size,
                                        std::min(max_frame, ftavn::max_frame));
@@ -270,8 +269,7 @@ auto Daemon::send_default_image() -> coop::Async<void> {
         LOG_INFO(logger, "IMR: no --image and no client claimed the screen");
         co_return;
     }
-    auto in   = std::ifstream(opts.image_file, std::ios::binary);
-    auto data = ftavn::Bytes(std::istreambuf_iterator<char>(in), {});
+    auto data = read_bytes(opts.image_file);
     if(data.empty()) {
         LOG_WARN(logger, "IMR: cannot read {}", opts.image_file);
         co_return;
@@ -312,18 +310,6 @@ auto Daemon::on_link_up() -> coop::Async<void> {
     co_await apply_subs(true);
 }
 
-namespace {
-constexpr auto sub_types =
-    std::array{"RCN", "VNN", "VSN", "ODN", "CSI"}; // the order they are sent in
-
-auto cnr_type(const std::string_view t) -> int {
-    return t == "RCN" ? 5 : t == "VNN" ? 1
-                        : t == "VSN"   ? 2
-                        : t == "ODN"   ? 4
-                                       : 0;
-}
-} // namespace
-
 // the startup subscriptions plus every client's, the shortest interval per type
 auto Daemon::wanted_subs() const -> std::map<std::string, int> {
     auto       want = std::map<std::string, int>();
@@ -353,15 +339,13 @@ auto Daemon::apply_subs(const bool force) -> coop::Async<void> {
     }
     // also when this task is cancelled mid-request (a link reset cancels
     // on_link_up): a flag left set would block every later subscription
-    struct Guard {
-        Daemon* d;
-        ~Guard() { d->subs_busy = false; }
-    } guard{this};
-    subs_busy = true;
+    const auto guard = Cleaner{[this] { subs_busy = false; }};
+    subs_busy        = true;
     do {
         subs_again      = false;
         const auto want = wanted_subs();
-        for(const auto t : sub_types) {
+        for(const auto name : sub_types) {
+            const auto t  = std::string(name);
             const auto w  = want.find(t);
             const auto s  = sent_subs.find(t);
             const auto on = w != want.end();
@@ -373,7 +357,7 @@ auto Daemon::apply_subs(const bool force) -> coop::Async<void> {
                 continue; // never asked for
             }
             auto r = Result();
-            if(std::string_view(t) == "CSI") {
+            if(t == "CSI") {
                 const auto c =
                     on ? ftavn::Csr{.mode       = 2,
                                     .multiplier = 1,
@@ -383,7 +367,7 @@ auto Daemon::apply_subs(const bool force) -> coop::Async<void> {
             } else {
                 const auto c = ftavn::Cnr{.mode     = on ? 2 : 0,
                                           .interval = on ? w->second : 0,
-                                          .type     = cnr_type(t)};
+                                          .type     = ftavn::cnr_type(t)};
                 r            = co_await request("CNR", ftavn::encode_message(c));
             }
             LOG_INFO(logger, "subscribe {} {}: {}", t,

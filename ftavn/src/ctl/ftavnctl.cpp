@@ -96,9 +96,8 @@ auto decode_log(const std::string& path, const std::vector<std::string>& cmds)
                           .dump());
             continue;
         }
-        const auto& fr = std::get<ftavn::Frame>(f);
-        const auto  cmd =
-            fr.kind == ftavn::Kind::Nack ? std::string("NACK") : fr.cmd;
+        const auto& fr  = std::get<ftavn::Frame>(f);
+        const auto  cmd = fr.name();
         if(!cmds.empty() && std::ranges::find(cmds, cmd) == cmds.end()) {
             continue;
         }

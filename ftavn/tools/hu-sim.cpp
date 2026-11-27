@@ -138,16 +138,11 @@ struct Hu {
         return true;
     }
 
-    auto reply(const uint8_t id, const Kind kind, Bytes payload,
-               const uint16_t seq = seq_none) -> void {
-        if(no_ack) {
-            return;
+    // an ACK / NACK / UNK frame, unless the request crossed an RCN
+    auto reply(const Bytes& frame) -> void {
+        if(!no_ack) {
+            write(frame);
         }
-        write(encode_frame({.id      = id,
-                            .kind    = kind,
-                            .seq     = seq,
-                            .cmd     = kind == Kind::Nack ? "" : "ACK",
-                            .payload = std::move(payload)}));
     }
 
     template <class M>
@@ -208,13 +203,13 @@ struct Hu {
         }
         if(raw_size > max_frame) {
             nacks_sent += 1;
-            reply(f.id, Kind::Nack, {}, 2);
+            reply(nack_frame(f.id, NackCause::Format));
             return;
         }
         if(f.cmd == "ZZZ") {
             hello += 1;
             say("hello -> UNK(201, ZZZ)");
-            reply(0xff, Kind::Unk, {0xc9, 'Z', 'Z', 'Z'});
+            reply(unk_frame(0xff, 201, "ZZZ"));
             if(stall_armed) {
                 stall_armed = false;
                 stall_at    = Clock::now() + std::chrono::duration_cast<Clock::duration>(
@@ -224,8 +219,7 @@ struct Hu {
         }
         const auto* const t = find_message(f.cmd);
         if(t == nullptr || t->dir != Dir::Tx) {
-            reply(f.id, Kind::Unk,
-                  {0xc9, uint8_t(f.cmd[0]), uint8_t(f.cmd[1]), uint8_t(f.cmd[2])});
+            reply(unk_frame(f.id, 201, f.cmd));
             return;
         }
         if(f.cmd == "IMG") {
@@ -233,7 +227,7 @@ struct Hu {
             if(!r) {
                 say("IMG: {} -> NACK(4)", r.error());
                 nacks_sent += 1;
-                reply(f.id, Kind::Nack, {}, 4);
+                reply(nack_frame(f.id, NackCause::Order));
                 return;
             }
             if(*r) {
@@ -250,23 +244,19 @@ struct Hu {
                     }
                 }
             }
-            reply(f.id, Kind::Ack, {0, 0, 0, 0});
+            reply(ack_frame(f.id, 0));
             return;
         }
         const auto psn =
             f.cmd == "PSN" ? decode_message<Psn>(f.payload) : std::nullopt;
-        reply(f.id, Kind::Ack, {uint8_t(psn ? 1 : 0), 0, 0, 0});
+        reply(ack_frame(f.id, psn ? 1 : 0));
         if(!args.quiet || f.cmd != "CON") {
             say("{} {}", f.cmd, t->to_json(f.payload).value_or(nullptr).dump());
         }
         if(f.cmd == "CNR") {
             const auto c    = *decode_message<Cnr>(f.payload);
-            const auto name = c.type == 5   ? "RCN"
-                              : c.type == 1 ? "VNN"
-                              : c.type == 2 ? "VSN"
-                              : c.type == 4 ? "ODN"
-                                            : "";
-            if(*name == 0) {
+            const auto name = std::string(cnr_type_name(c.type));
+            if(name.empty()) {
                 return;
             }
             auto& s = streams[name];
@@ -354,8 +344,7 @@ struct Hu {
             if(d.idVendor != 0x18d1) {
                 continue;
             }
-            const auto acc = d.idProduct >= 0x2d00 && d.idProduct <= 0x2d05;
-            if(accessory_only && !acc) {
+            if(accessory_only && !is_accessory(d)) {
                 continue;
             }
             if(libusb_open(list[i], &h) != 0) {
@@ -366,10 +355,13 @@ struct Hu {
         return h;
     }
 
-    auto is_accessory(libusb_device_handle* const h) -> bool {
+    static auto is_accessory(const libusb_device_descriptor& d) -> bool {
+        return d.idProduct >= 0x2d00 && d.idProduct <= 0x2d05;
+    }
+    static auto is_accessory(libusb_device_handle* const h) -> bool {
         auto d = libusb_device_descriptor();
         libusb_get_device_descriptor(libusb_get_device(h), &d);
-        return d.idProduct >= 0x2d00 && d.idProduct <= 0x2d05;
+        return is_accessory(d);
     }
 
     // AOA as the real HU does it (spec §1.2); true once the accessory is open
