@@ -24,16 +24,21 @@ auto ModuleRouter::preload() -> void {
     }).detach();
 }
 
+auto valhalla_module_symbol(const char* const name, std::string& error) -> void* {
+    const auto handle = dlopen(valhalla_module, RTLD_NOW | RTLD_LOCAL);
+    const auto sym    = handle != nullptr ? dlsym(handle, name) : nullptr;
+    if(sym == nullptr) {
+        error = std::format("cannot load {}: {}", valhalla_module, dlerror());
+        LOG_ERROR(logger, "{}", error);
+    }
+    return sym;
+}
+
 auto ModuleRouter::solve(const RouteRequest& req) -> Route {
     std::call_once(loaded, [this] {
-        const auto handle = dlopen(valhalla_module, RTLD_NOW | RTLD_LOCAL);
-        const auto make   = handle != nullptr ? reinterpret_cast<Router* (*)(const char*)>(dlsym(handle, "sidecar_valhalla_router")) : nullptr;
-        if(make == nullptr) {
-            error = std::format("router: cannot load {}: {}", valhalla_module, dlerror());
-            LOG_ERROR(logger, "{}", error);
-            return;
+        if(const auto make = valhalla_module_symbol("sidecar_valhalla_router", error); make != nullptr) {
+            real.reset(reinterpret_cast<Router* (*)(const char*)>(make)(config.c_str()));
         }
-        real.reset(make(config.c_str()));
     });
     if(real == nullptr) {
         auto route  = Route{};

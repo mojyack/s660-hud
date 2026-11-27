@@ -167,6 +167,30 @@ auto make_error(const RouteRequest& req, std::string msg) -> Route {
 }
 } // namespace
 
+// valhalla.json with Valhalla's logging set up (stdout is the app's: Valhalla
+// logs nothing, NAV_VALHALLA_LOG=1 sends it to stderr). Throws on errors.
+auto valhalla_config(const std::string& path) -> boost::property_tree::ptree {
+    namespace fs = std::filesystem;
+    if(const auto* const env = std::getenv("NAV_VALHALLA_LOG"); env != nullptr && env[0] == '1') {
+        valhalla::midgard::logging::Configure({{"type", "std_err"}, {"color", ""}});
+    } else {
+        valhalla::midgard::logging::Configure({{"type", ""}});
+    }
+    auto cfg = boost::property_tree::ptree();
+    boost::property_tree::read_json(path, cfg);
+    // the generated config holds absolute paths; prefer the files that sit
+    // next to valhalla.json so the data dir can be moved
+    const auto dir = fs::path(path).parent_path();
+    auto       ec  = std::error_code();
+    if(fs::exists(dir / "tiles.tar", ec)) {
+        cfg.put("mjolnir.tile_extract", (dir / "tiles.tar").string());
+    }
+    if(fs::is_directory(dir / "tiles", ec)) {
+        cfg.put("mjolnir.tile_dir", (dir / "tiles").string());
+    }
+    return cfg;
+}
+
 ValhallaRouter::ValhallaRouter(std::string config)
     : config_path(std::move(config)) {}
 
@@ -179,31 +203,12 @@ auto ValhallaRouter::ensure_actor() -> bool {
     if(init_tried) {
         return false;
     }
-    init_tried   = true;
-    namespace fs = std::filesystem;
-    // Valhalla logs INFO/WARN to stdout by default; keep stdout for the app.
-    // NAV_VALHALLA_LOG=1 sends it to stderr instead (debugging).
-    if(const auto* const env = std::getenv("NAV_VALHALLA_LOG"); env != nullptr && env[0] == '1') {
-        valhalla::midgard::logging::Configure({{"type", "std_err"}, {"color", ""}});
-    } else {
-        valhalla::midgard::logging::Configure({{"type", ""}});
-    }
+    init_tried = true;
     try {
         const auto t0  = std::chrono::steady_clock::now();
-        auto       cfg = boost::property_tree::ptree();
-        boost::property_tree::read_json(config_path, cfg);
-        // the generated config holds absolute paths; prefer the files that sit
-        // next to valhalla.json so the data dir can be moved
-        const auto dir = fs::path(config_path).parent_path();
-        auto       ec  = std::error_code();
-        if(fs::exists(dir / "tiles.tar", ec)) {
-            cfg.put("mjolnir.tile_extract", (dir / "tiles.tar").string());
-        }
-        if(fs::is_directory(dir / "tiles", ec)) {
-            cfg.put("mjolnir.tile_dir", (dir / "tiles").string());
-        }
-        actor         = std::make_unique<valhalla::tyr::actor_t>(cfg, true);
-        const auto dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        const auto cfg = valhalla_config(config_path);
+        actor          = std::make_unique<valhalla::tyr::actor_t>(cfg, true);
+        const auto dt  = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         LOG_INFO(logger, "valhalla: loaded {} in {:.2f}s (extract {})", config_path, dt, cfg.get<std::string>("mjolnir.tile_extract", "?"));
         return true;
     } catch(const std::exception& e) {

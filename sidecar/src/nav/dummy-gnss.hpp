@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,13 @@ struct DummyGnss final : PositionSource {
         std::vector<uint8_t>  road_class; // per shape point (may be empty)
         std::vector<Maneuver> maneuvers;  // of `shape` (shape_index into it), for turn slow-downs
     };
+
+    // NAV_GNSS_NOISE=M (m): a GNSS-like error on the reported fix, so the map
+    // matcher has something to do: a smooth bias wandering with sigma M (time
+    // constant 30 s); Fix::accuracy = M
+    double       noise_m = 0;
+    double       bias_e = 0, bias_n = 0;
+    std::mt19937 rng{660};
 
     std::vector<LatLon>                    path;
     std::vector<double>                    cum;       // cumulative length per path point
@@ -81,6 +89,9 @@ struct DummyGnss final : PositionSource {
     }
 
     auto sample(double sim_time) -> Fix override;
+    auto add_noise(Fix& fix, double dt) -> void;
+
+    DummyGnss();
 
     // has the vehicle reached the end of the driven path?
     auto at_end() const -> bool {

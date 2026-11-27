@@ -1,0 +1,1 @@
+option('valhalla_prefix', type: 'string', value: '', description: 'libvalhalla install prefix (default: ../../third_party/prefix)')

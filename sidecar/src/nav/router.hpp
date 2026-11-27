@@ -34,6 +34,9 @@ struct ModuleRouter final : Router {
     auto solve(const RouteRequest& req) -> Route override;
 };
 
+// a symbol of libsidecar-valhalla.so (dlopen on first use); null and `error` on failure
+auto valhalla_module_symbol(const char* name, std::string& error) -> void*;
+
 // A straight-line stand-in: two to a handful of shape points from `from` to `to`,
 // a start/turn/destination maneuver set. Used until libvalhalla is wired in.
 struct StubRouter final : Router {

@@ -87,6 +87,7 @@ executable(
         'src/nav/nav-screen.cpp',
         'src/nav/router.cpp',
         'src/nav/dummy-gnss.cpp',
+        'src/nav/map-matcher.cpp',
         'src/nav/route-tracker.cpp',
         'src/nav/map/renderer.cpp',
         'src/phone/http-server.cpp',
@@ -111,7 +112,7 @@ executable(
 
 shared_module(
     'sidecar-valhalla',
-    files('src/nav/valhalla-router.cpp'),
+    files('src/nav/valhalla-router.cpp', 'src/nav/valhalla-matcher.cpp'),
     dependencies: valhalla_deps,
     install: true,
     install_dir: get_option('bindir'),

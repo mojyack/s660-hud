@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 
 #include "../core/log.hpp"
 #include "router.hpp"
@@ -225,6 +226,26 @@ auto DummyGnss::divert(const Detour& d) -> void {
     diverted = true;
 }
 
+DummyGnss::DummyGnss() {
+    if(const auto* const env = std::getenv("NAV_GNSS_NOISE"); env != nullptr) {
+        noise_m = std::atof(env);
+    }
+}
+
+auto DummyGnss::add_noise(Fix& fix, const double dt) -> void {
+    if(noise_m <= 0) {
+        return;
+    }
+    auto       g = std::normal_distribution(0.0, 1.0);
+    const auto a = std::exp(-dt / 30.0); // Ornstein-Uhlenbeck with sigma noise_m
+    const auto w = noise_m * std::sqrt(1 - a * a);
+    bias_e       = bias_e * a + w * g(rng);
+    bias_n       = bias_n * a + w * g(rng);
+    fix.pos.lat += bias_n / 110540.0;
+    fix.pos.lon += bias_e / (111320.0 * std::cos(fix.pos.lat * geo::deg2rad));
+    fix.accuracy = noise_m;
+}
+
 auto DummyGnss::sample(const double sim_time) -> Fix {
     auto fix  = Fix{};
     fix.time  = sim_time;
@@ -240,8 +261,10 @@ auto DummyGnss::sample(const double sim_time) -> Fix {
         fix.pos     = have_pos ? last_pos : fallback;
         fix.heading = heading;
         fix.speed   = 0;
+        add_noise(fix, dt);
         return fix;
     }
+    const auto dt_all = dt;
 
     const auto total = cum.back();
     // integrate in <= 0.1 s steps (headless x16 frames are 0.53 s)
@@ -277,6 +300,7 @@ auto DummyGnss::sample(const double sim_time) -> Fix {
     fix.pos     = p;
     fix.heading = heading;
     fix.speed   = paused ? 0.0 : v;
+    add_noise(fix, dt_all);
     return fix;
 }
 

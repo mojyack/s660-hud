@@ -2,11 +2,17 @@
 #include <memory>
 #include <string>
 
+#include <boost/property_tree/ptree_fwd.hpp>
+
 #include "router.hpp"
 
 namespace valhalla::tyr {
 class actor_t;
 }
+
+// valhalla.json as a ptree, tile paths re-pointed at files next to it (also
+// used by valhalla-matcher.cpp)
+auto valhalla_config(const std::string& path) -> boost::property_tree::ptree;
 
 // Router backed by libvalhalla (task 02's fork, linked statically). One
 // tyr::actor_t is created lazily on the first solve() (on the router worker
