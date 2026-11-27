@@ -2,17 +2,37 @@
 # car mode, started by /etc/init/2 after the app: everything the first frame does not need.
 # runs at the lowest CPU / I/O priority (/etc/init/2), so it does not slow the app's start-up; the daemons get the normal one back
 exec >/dev/kmsg 2>&1
-# the kernel log (the app logs there too) to /data/log, for reading in normal mode: boot.0.log is this boot,
-# older ones shift up to boot.4.log. streamed, so a power cut at ACC OFF loses only the last seconds (ext4 commit)
-mkdir -p /data/log
-for i in 3 2 1 0; do [ -e /data/log/boot.$i.log ] && mv /data/log/boot.$i.log /data/log/boot.$((i + 1)).log; done
-dmesg -w >/data/log/boot.0.log 2>&1 &
+# the logs (S660_LOG: this boot's log dir, empty when off, /etc/init/2): the kernel log (the app logs there too),
+# then the oldest boots' dirs go while /data has less than S660_LOG_MIN_FREE (/data/sidecar/env, default 2G) free
+ftavnd_log=/dev/kmsg
+ftavnd_rec=
+if [ -n "$S660_LOG" ]; then
+    dmesg -w >$S660_LOG/dmesg.log 2>&1 &
+    ftavnd_log=$S660_LOG/ftavnd.log
+    ftavnd_rec="--log-dir $S660_LOG/drives"
+    min=$([ -f /data/sidecar/env ] && . /data/sidecar/env; echo "${S660_LOG_MIN_FREE:-2G}")
+    v=${min%[GMK]}
+    case $v in *[!0-9]* | '') v=2 min=G ;; esac # a bad value: the default (it must not stop this script or delete everything)
+    case $min in
+    *G) min=$((v * 1024 * 1024)) ;;
+    *M) min=$((v * 1024)) ;;
+    *) min=$v ;;
+    esac
+    for d in $(ls /data/log | grep -x '[0-9]*' | sort -n); do
+        [ /data/log/$d = "$S660_LOG" ] && break
+        free=$(df -Pk /data | awk 'NR == 2 { print $4 }')
+        case $free in *[!0-9]* | '') break ;; esac # df failed: delete nothing
+        [ "$free" -ge "$min" ] && break
+        echo "s660-late: /data low, deleting /data/log/$d"
+        rm -rf /data/log/$d
+    done
+fi
 # pl2303: the USB serial of the test GNSS receiver (NAV_GNSS in /data/sidecar/env). raspberrypi_hwmon: the
-# firmware's under-voltage flag, logged by the kernel ("Undervoltage detected!") into /data/log/boot.0.log
+# firmware's under-voltage flag, logged by the kernel ("Undervoltage detected!") into $S660_LOG/dmesg.log
 modprobe -a libcomposite usb_f_fs brcmfmac pl2303 raspberrypi_hwmon
 mount -t configfs configfs /sys/kernel/config
 if [ -x /opt/s660/ftavnd ]; then
-    FTAVN_LOGLEVEL=info nice -n -19 ionice -c 2 -n 4 /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 --log-dir /data/log/drives &
+    FTAVN_LOGLEVEL=info nice -n -19 ionice -c 2 -n 4 /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 $ftavnd_rec >$ftavnd_log 2>&1 &
 fi
 # the Wi-Fi AP (SSID HU, password in /data/sidecar/ap.conf: sidecar/scripts/ap.sh) for the phone UI and
 # for ssh (192.168.66.1, keys only). brcmfmac loads its firmware asynchronously: wait for the phy

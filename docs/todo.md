@@ -27,7 +27,7 @@
 ## ナビの測位（`nav-roadmap.md` Phase 4）
 - 実 GNSS（2026-11-27、`--gnss`、`src/nav/nmea-gnss.*`）: テスト用の受信機（PL2303 の USB シリアル、4800 baud、NMEA 1 Hz）。
   静止で標準偏差 0.7〜0.8 m（受信機が静止中に位置を止める）。
-  実車の記録の設定済み（Pi 5 の車載モード、`/data/sidecar/env` の `NAV_GNSS`）: GNSS は `/data/log/gnss.log`、RCN は `/data/log/drives/`（ftavnd `--log-dir`）、
+  実車の記録の設定済み（Pi 5 の車載モード、`/data/sidecar/env` の `NAV_GNSS`）: GNSS は `/data/log/N/gnss.log`、RCN は `/data/log/N/drives/`（N は起動ごと、ftavnd `--log-dir`）、
   時刻は両方 CLOCK_MONOTONIC（ftavnd の記録の "open" イベント・gnss.log の "# open" 行）。Zero 2W では USB が HU 用なので受信機をつなげない
   2026-11-27 の走行（Pi 5 の通常モード、7.5 km、`/data/log/gnss.log` と `/data/log/drives/drive-085947-2.jsonl`）: 全区間 fix（衛星 6〜9、HDOP 中央値 1.1）、
   GNSS の速度は RCN の speed と RMS 1.3 km/h（GNSS が約 1 s 遅れ）、受信機の UTC で見た fix 間の移動は速度と 1 m 以内で一致。残り:
@@ -54,7 +54,6 @@
 - 起動時間（Zero 2W、HU、ページキャッシュなし、2026-11-25）: 最初のフレーム 1.5〜1.8 s、HUD の文字 1.6〜1.9 s、HUD のオープニング終了 3.1〜3.4 s
   （最小 Mesa・valhalla のモジュール化・一時的な読み込みを後回し）。`--vehicle-log` はログを init で同期で読むので約 1 s 遅れる（製品には無関係）
 - SD イメージ（`os/`、`docs/os-image.md`）: 新 SD の実機で動いた（カーネルの起動から最初のフレームまで 5.3 s、内訳は os-image.md）。短縮する。HU で確かめる。`start_cd.elf`・fbdev_emulation=0 の効果を確かめる（late の優先度を最低にして 5.52 → 5.02 s、2026-11-27）
-- 車載モードの dmesg の保存（`/etc/s660/late` の `/data/log`、7c6fdf0）は Pi 5 の車載モードを実車で試すための一時的なもの。試し終わったら `git revert 7c6fdf0` して `/etc/s660/late` を入れ直す
 - KMS（`--display kms`、city、PC モニタ）: 720×480（`NAV_DRM_MODE=720x480`）で 60 fps・CPU 1 フレーム約 11 ms。GPU を待つと 16 ms 前後で余裕が無い
   （CPU と GPU が直列: フリップを待ってから次のフレームを描き始める）。モードの大きさで描くと 1280×720・1920×1080 では 30 fps に落ちたので、大きいモードでも 720×480 に描いてプレーンで拡大するようにした（1280×720 で 60 fps）。HU の実機で 60 fps を確かめる
 - この PC モニタは 720×480（60 / 59.94 Hz とも）だとアプリなしの modetest の静止画でもちらつく。HU では起きないか確かめる

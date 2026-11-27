@@ -27,15 +27,22 @@
   2. `/etc/init/2`: `/etc/s660/app`（環境変数と引数を書いたシェルスクリプト。ボードごとの環境変数は `/data/sidecar/env` に書く。
      例: 開発用の PC モニタでは `NAV_DRM_MODE=1280x720`（720×480 だとちらつく）。HU で使うときは消す）を、終了したら 1 秒後に起動し直すループで動かし、
      `/etc/s660/late`（Wi-Fi・ガジェットのモジュール、configfs、ftavnd、Wi-Fi の AP と sshd）を実行する。late は CPU・I/O の優先度を最低にして動かす（`nice -n 19 ionice -c 3`。アプリの起動と CPU・SD を取り合わない。ftavnd と sshd は元の優先度に戻す）。AP は `ap.sh`（`/usr/lib/s660/ap.sh`、SSID `HU`、パスワードは `/data/sidecar/ap.conf`）で、スマホの UI と保守用。つないだら `ssh mojyack@192.168.66.1`（鍵だけ。パスワードではログインできない）。出力は `/dev/kmsg`（`dmesg` でカーネルと同じ時刻軸）
-     late は最初にカーネルのログ（アプリのログも `/dev/kmsg` に出る）を `dmesg -w` で `/data/log/boot.0.log` に書き続ける。
-     前の起動の分は `boot.1.log` 〜 `boot.4.log`。UART のない車内で起きたことを通常モードで読むため
+     ログの保存（下の「ログ」）は init/2 がディレクトリを決め、late が `dmesg -w` と ftavnd の記録を始める
   3. `/etc/init/3`: 終了処理（`/data` のアンマウント）。barebone-init はそのあと電源オフ（`kill -USR2 1` していれば再起動）。
      stage 2 を終わらせるには `kill $(cat /run/s660-stage2.pid)`
 - **時計**: タイムゾーンは JST（`/etc/localtime` → `Asia/Tokyo`、`build-image.sh` が作る）。Zero 2W には RTC がなく、車載モードには NTP もないので、
   システム時計はあてにならない。ナビの時刻（到着予想時刻・到着時刻）は GNSS の RMC の日時を使う（受信機が時刻を出すまでは不明で、到着予想時刻は「計測中」のまま。システム時計はどんな場合も使わない）
 - udev・systemd・initramfs は、1 フレーム目までの経路に入らない。シェルは入る（stage 1・2、`mount`・`modprobe` 各 1 回）
 - udev・systemd・initramfs・シェルは、1 フレーム目までの経路に入らない
-- **車載モードでは SD にログを書かない**（寿命のため）: init・アプリ・late・ftavnd の出力はすべて `/dev/kmsg`（RAM のリングバッファ、`dmesg` で見る。電源断で消える）。`/run` `/tmp` は tmpfs、root は ro。
+- **ログ**（2026-11-28、製品でも既定で on）: UART のない車内で起きたことを通常モードで読むため、起動ごとに `/data/log/N/`（1, 2, …。RTC が無いので番号、
+  前の最大 + 1）へ残す。`/data/sidecar/env` で切り替える:
+  - `S660_LOG=on`（既定）/ `off`: off では `/data/log` に何も書かない（出力は `/dev/kmsg` だけ、ftavnd の `--log-dir` とアプリの `--gnss-log` も付けない）
+  - `S660_LOG_MIN_FREE=2G`（既定。`K` `M` `G` か KiB の数）: late が起動時に、`/data` の空きがこれより少ない間、番号の小さい起動のディレクトリから消す
+    （今の起動の分は消さない。値が読めないときは既定、`df` が失敗したら何も消さない）。走行中は消さない
+  - 中身: `dmesg.log`（カーネル・init・アプリ・late。`dmesg -w`）、`ftavnd.log`（ftavnd の出力）、`drives/`（ftavnd の記録 drive-HHMMSS-N.jsonl）、
+    `gnss.log`（`NAV_GNSS` があるとき、アプリの NMEA）。書き続けるので ACC OFF の電源断で失うのは最後の数秒（ext4 の commit）
+  - 量: 走行 1 時間で約 35 MB（ほとんど RCN の記録。2026-11-27 の 41 分で 21.8 MB）。`/data`（35 GB）で約 900 時間分
+- 車載モードの `/run` `/tmp` は tmpfs、root は ro。ログのほかに
   `/data` に書くのはアプリの状態だけ: `settings.json`（変わったとき。音楽の再生位置で、再生中は 10 秒ごと）、`places.json`（登録地点の編集時）、`music-cache.json`（ライブラリが変わったとき）
 
 ## 使い方
