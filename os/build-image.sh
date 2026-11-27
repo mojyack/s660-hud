@@ -77,6 +77,8 @@ truncate -s ${DATA_MB}M "$W/p3"
 # DATA=DIR: the app's data dir (maps, valhalla tiles), copied to /data/sidecar
 doas rm -rf "$W/data" && mkdir -p "$W/data/sidecar"
 [ -n "${DATA:-}" ] && cp -rL "$DATA"/. "$W/data/sidecar/"
+# the app writes there by temp file + rename: uid 1000 (mojyack, normal mode) needs the dir, car mode runs as root
+doas chown 1000:1000 "$W/data/sidecar"
 # no lazy init: otherwise the first mount at boot took 22 s in QEMU
 doas mkfs.ext4 -q -L s660-data -d "$W/data" -E root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0 "$W/p3"
 doas chown "$(id -u):$(id -g)" "$W/p2" "$W/p3"
