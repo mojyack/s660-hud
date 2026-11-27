@@ -31,13 +31,6 @@ constexpr auto led_off   = Color{12, 17, 28};
 constexpr auto sport_bg0 = Color{26, 10, 16};
 constexpr auto sport_bg1 = Color{5, 2, 4};
 
-auto with_a(Color c, const float a) -> Color {
-    c.a = uint8_t(std::clamp(c.a * a, 0.f, 255.f));
-    return c;
-}
-auto lerp(const float a, const float b, const float k) -> float {
-    return a + (b - a) * k;
-}
 auto clamp01(const float x) -> float {
     return std::clamp(x, 0.f, 1.f);
 }
@@ -47,10 +40,6 @@ auto ease_io(float x) -> float {
 }
 auto ramp(const float t, const float start, const float dur) -> float {
     return ease_out((t - start) / dur);
-}
-// exponential approach (frame-rate independent)
-auto approach(const float cur, const float target, const double dt, const float tau) -> float {
-    return target + (cur - target) * float(std::exp(-dt / tau));
 }
 // brake pressure (kPa) to the gauge (%): square-root scale up to 10 MPa, like the stock display
 // (1 MPa at a third: a normal stop ~1.2 MPa fills a third, a hard stop ~5.5 MPa three quarters)
@@ -90,22 +79,10 @@ struct Ctx {
     }
 };
 
-auto seg(GeomBatch& b, const FPoint p, const FPoint q, const float w, const Color c) -> void {
-    b.line(p, q, w, c);
-    b.disc(p, w / 2, c, 8);
-    b.disc(q, w / 2, c, 8);
-}
-
-// band between radii r0..r1 over angles a0..a1 (degrees, clockwise from +x)
+// band between radii r0..r1 over angles a0..a1 (degrees, clockwise from +x), in pieces of <= step
 auto band(GeomBatch& b, const FPoint c, const float r0, const float r1, const float a0, const float a1, const Color col, const float step = 3) -> void {
-    if(a1 <= a0) {
-        return;
-    }
-    const auto n = int((a1 - a0) / step) + 1;
-    for(auto i = 0; i < n; i += 1) {
-        const auto t0 = (a0 + (a1 - a0) * i / n) * pi_f / 180, t1 = (a0 + (a1 - a0) * (i + 1) / n) * pi_f / 180;
-        b.quad({c.x + r1 * std::cos(t0), c.y + r1 * std::sin(t0)}, {c.x + r1 * std::cos(t1), c.y + r1 * std::sin(t1)},
-               {c.x + r0 * std::cos(t1), c.y + r0 * std::sin(t1)}, {c.x + r0 * std::cos(t0), c.y + r0 * std::sin(t0)}, col);
+    if(a1 > a0) {
+        b.arc(c, r0, r1, a0, a1, col, int((a1 - a0) / step) + 1);
     }
 }
 
@@ -125,14 +102,14 @@ struct Icon {
         return {o.x + x * k, o.y + y * k};
     }
     auto line(const float x0, const float y0, const float x1, const float y1) const -> void {
-        seg(b, p(x0, y0), p(x1, y1), sw * k, c);
+        b.stroke(p(x0, y0), p(x1, y1), sw * k, c);
     }
     auto arc(const float cx, const float cy, const float rad, const float a0, const float a1, const int n = 8) const -> void {
         auto prev = p(cx + rad * std::cos(a0 * pi_f / 180), cy + rad * std::sin(a0 * pi_f / 180));
         for(auto i = 1; i <= n; i += 1) {
             const auto a = (a0 + (a1 - a0) * i / n) * pi_f / 180;
             const auto q = p(cx + rad * std::cos(a), cy + rad * std::sin(a));
-            seg(b, prev, q, sw * k, c);
+            b.stroke(prev, q, sw * k, c);
             prev = q;
         }
     }
@@ -211,9 +188,8 @@ auto icon(GeomBatch& b, const Ico which, const FPoint o, const Color c, const fl
             // cubic 10,8 -> 14,2.4 (ctl 10,5 / 11.5,3)
             auto prev = pt(10, 8);
             for(auto s = 1; s <= 6; s += 1) {
-                const auto t = s / 6.f, u = 1 - t;
-                const auto q = pt(u * u * u * 10 + 3 * u * u * t * 10 + 3 * u * t * t * 11.5f + t * t * t * 14,
-                                  u * u * u * 8 + 3 * u * u * t * 5 + 3 * u * t * t * 3 + t * t * t * 2.4f);
+                const auto bz = cubic_at({10, 8}, {10, 5}, {11.5f, 3}, {14, 2.4f}, s / 6.f);
+                const auto q  = pt(bz.x, bz.y);
                 i.line(prev.x, prev.y, q.x, q.y);
                 prev = q;
             }
@@ -286,24 +262,7 @@ auto make_glow(GLuint& tex) -> void {
             px[y * tw + x] = uint8_t(255 * clamp01(f(lx, 8, 8 + 8.6f) * f(ly, 8, 20)));
         }
     }
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, tw, th, 0, GL_ALPHA, GL_UNSIGNED_BYTE, px.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-}
-
-auto sprite(GeomBatch& b, const float x, const float y, const float w, const float h, const Color col) -> void {
-    const auto fc   = col.fcolor();
-    const auto base = int(b.v.size());
-    b.v.push_back({{x, y}, fc, {0, 0}});
-    b.v.push_back({{x + w, y}, fc, {1, 0}});
-    b.v.push_back({{x + w, y + h}, fc, {1, 1}});
-    b.v.push_back({{x, y + h}, fc, {0, 1}});
-    b.idx.insert(b.idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    Renderer::upload(tex, tw, th, px.data(), GL_ALPHA);
 }
 
 // layout (gen5.py)
@@ -563,7 +522,7 @@ auto HudScreen::render() -> void {
         b.flush(*r);
         for(auto i = 0; i < 40; i += 1) { // halo (pre-blurred sprite)
             if(lvl[i] > .01f) {
-                sprite(b, x + i * (lw + gap) - 8, y - 8, lw + 16, h + 16, with_a(cols[i], lvl[i] * .9f));
+                b.sprite(x + i * (lw + gap) - 8, y - 8, lw + 16, h + 16, with_a(cols[i], lvl[i] * .9f));
             }
         }
         b.flush(*r, glow);

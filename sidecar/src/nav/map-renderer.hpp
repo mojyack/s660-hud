@@ -72,16 +72,18 @@ struct PlaceholderMap final : MapRenderer {
         const auto dlon          = step_m / m_per_deg_lon;
         const auto lat0          = std::floor(view.center.lat / dlat) * dlat;
         const auto lon0          = std::floor(view.center.lon / dlon) * dlon;
+        auto       b             = GeomBatch();
         for(auto i = -n; i <= n; i += 1) {
             // meridian-like line (constant lon) and parallel-like line (constant lat)
             const auto lon = lon0 + i * dlon;
             const auto lat = lat0 + i * dlat;
-            const auto a   = project(view, w, h, LatLon{lat0 - n * dlat, lon});
-            const auto b   = project(view, w, h, LatLon{lat0 + n * dlat, lon});
-            const auto c   = project(view, w, h, LatLon{lat, lon0 - n * dlon});
-            const auto d   = project(view, w, h, LatLon{lat, lon0 + n * dlon});
-            r.line(a.x, a.y, b.x, b.y, 2.f, colors::grid);
-            r.line(c.x, c.y, d.x, d.y, 2.f, colors::grid);
+            const auto p0  = project(view, w, h, LatLon{lat0 - n * dlat, lon});
+            const auto p1  = project(view, w, h, LatLon{lat0 + n * dlat, lon});
+            const auto p2  = project(view, w, h, LatLon{lat, lon0 - n * dlon});
+            const auto p3  = project(view, w, h, LatLon{lat, lon0 + n * dlon});
+            b.line(p0, p1, 2.f, colors::grid);
+            b.line(p2, p3, 2.f, colors::grid);
         }
+        b.flush(r);
     }
 };

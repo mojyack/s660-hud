@@ -1,4 +1,5 @@
 #pragma once
+#include <csignal>
 #include <cstdint>
 #include <future>
 #include <memory>
@@ -24,6 +25,15 @@
 #include "util/fd.hpp"
 #include "vehicle/ftavn-feed.hpp"
 #include "vehicle/session-log.hpp"
+
+// SIGINT / SIGTERM: blocked in every thread (main), read from a signalfd (App::signal_task)
+inline auto quit_signals() -> sigset_t {
+    auto mask = sigset_t();
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGTERM);
+    return mask;
+}
 
 // The application: owns the output (display, renderer, text, sound), the
 // simulation clock, and the screens, and runs the main loop in either
@@ -96,7 +106,6 @@ struct App {
     auto quit() -> void;
     // the screen on the HU: auto = nav while a route is searched / guided, else the HUD
     auto hu_screen() const -> const char*;
-    auto render_placeholder(const char* name) -> void;
     auto screen_key(const std::string& key) -> bool;
     auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;

@@ -21,6 +21,7 @@
 // warns about one that is not on it.
 #include <chrono>
 #include <fstream>
+#include <optional>
 #include <print>
 #include <random>
 
@@ -36,22 +37,73 @@ auto parse_ll(const std::string& s) -> LatLon {
     return {std::stod(s.substr(0, c)), std::stod(s.substr(c + 1))};
 }
 
-auto sim(const char* const config, const LatLon from, const LatLon to, const double noise, const int seeds, const double max_off_pct) -> int {
-    auto       router = ValhallaRouter(config);
-    const auto route  = router.solve(RouteRequest{.from = from, .to = to});
+// the route from -> to, or nullopt (printed)
+auto solve(const char* const config, const LatLon from, const LatLon to) -> std::optional<Route> {
+    auto router = ValhallaRouter(config);
+    auto route  = router.solve(RouteRequest{.from = from, .to = to});
     if(!route.error.empty()) {
         std::println(stderr, "{}", route.error);
-        return 1;
+        return std::nullopt;
     }
-    const auto& shape = route.shape;
-    const auto  cum   = geo::cumulative_lengths(shape);
-    const auto  total = cum.back();
-    auto        turns = std::vector<double>(); // along of turning maneuvers
-    for(const auto& m : route.maneuvers) {
-        if(m.dir != TurnDir::straight && m.dir != TurnDir::none) {
-            turns.push_back(cum[std::min(m.shape_index, shape.size() - 1)]);
+    return route;
+}
+
+// a car driving a route at its speeds (5.6 m/s through turns), seen by a GNSS
+// whose error of `noise` m drifts slowly (Ornstein-Uhlenbeck, 30 s)
+struct SimDrive {
+    const Route&                     route;
+    const std::vector<LatLon>&       shape = route.shape;
+    std::vector<double>              cum   = geo::cumulative_lengths(shape);
+    double                           total = cum.back();
+    std::vector<double>              turns; // along of turning maneuvers
+    std::mt19937                     rng;
+    std::normal_distribution<double> g  = std::normal_distribution(0.0, 1.0);
+    double                           be = 0, bn = 0, s = 0, t = 0;
+
+    SimDrive(const Route& r, const unsigned seed)
+        : route(r),
+          rng(seed) {
+        for(const auto& m : route.maneuvers) {
+            if(m.dir != TurnDir::straight && m.dir != TurnDir::none) {
+                turns.push_back(cum[std::min(m.shape_index, shape.size() - 1)]);
+            }
         }
     }
+
+    // drive on for dt: the fix there
+    auto step(const double dt, const double noise, const double accuracy) -> Fix {
+        auto v = 16.7;
+        for(auto i = size_t(1); i < shape.size(); i += 1) {
+            if(cum[i] > s) {
+                v = std::min(v, double(route.speed_mps[i - 1]));
+                break;
+            }
+        }
+        for(const auto ts : turns) {
+            if(std::abs(ts - s) < 20) {
+                v = 5.6;
+            }
+        }
+        s += v * dt;
+        t += dt;
+        const auto a  = std::exp(-dt / 30.0);
+        const auto w  = noise * std::sqrt(1 - a * a);
+        be            = be * a + w * g(rng);
+        bn            = bn * a + w * g(rng);
+        const auto p  = geo::point_at(shape, cum, std::min(s, total));
+        const auto hd = geo::bearing_deg(geo::point_at(shape, cum, std::max(0.0, s - 4)), geo::point_at(shape, cum, std::min(total, s + 4)));
+        return Fix{.time = t, .pos = geo::shift_en(p, be, bn), .heading = hd, .speed = v, .accuracy = accuracy, .valid = true};
+    }
+};
+
+auto sim(const char* const config, const LatLon from, const LatLon to, const double noise, const int seeds, const double max_off_pct) -> int {
+    const auto route = solve(config, from, to);
+    if(!route) {
+        return 1;
+    }
+    const auto& shape = route->shape;
+    const auto  cum   = geo::cumulative_lengths(shape);
+    const auto  total = cum.back();
     // distance from the route near `s` (a route passing the same place again later does not count)
     const auto off_route = [&](const LatLon p, const double s) {
         auto best = 1e9;
@@ -62,40 +114,18 @@ auto sim(const char* const config, const LatLon from, const LatLon to, const dou
         }
         return best;
     };
-    std::println("route {:.1f} km, {} points, {} turns", total / 1000, shape.size(), turns.size());
+    std::println("route {:.1f} km, {} points, {} turns", total / 1000, shape.size(), SimDrive(*route, 0).turns.size());
     auto ok = true;
     for(auto seed = 1; seed <= seeds; seed += 1) {
-        const auto     m   = std::unique_ptr<Matcher>(sidecar_valhalla_matcher(config));
-        auto           rng = std::mt19937(seed);
-        auto           g   = std::normal_distribution(0.0, 1.0);
-        auto           be = 0.0, bn = 0.0, s = 0.0, t = 0.0;
+        const auto     m     = std::unique_ptr<Matcher>(sidecar_valhalla_matcher(config));
+        auto           drive = SimDrive(*route, unsigned(seed));
         auto           n = 0, off = 0;
         auto           streak = 0.0, worst = 0.0, worst_at = 0.0;
         constexpr auto dt = 0.5;
-        while(s < total) {
-            auto v = 16.7;
-            for(auto i = size_t(1); i < shape.size(); i += 1) {
-                if(cum[i] > s) {
-                    v = std::min(v, double(route.speed_mps[i - 1]));
-                    break;
-                }
-            }
-            for(const auto ts : turns) {
-                if(std::abs(ts - s) < 20) {
-                    v = 5.6;
-                }
-            }
-            s += v * dt;
-            t += dt;
-            const auto a  = std::exp(-dt / 30.0);
-            const auto w  = noise * std::sqrt(1 - a * a);
-            be            = be * a + w * g(rng);
-            bn            = bn * a + w * g(rng);
-            const auto p  = geo::point_at(shape, cum, std::min(s, total));
-            auto       fx = Fix{.time = t, .pos = p, .heading = geo::bearing_deg(geo::point_at(shape, cum, std::max(0.0, s - 4)), geo::point_at(shape, cum, std::min(total, s + 4))), .speed = v, .accuracy = noise, .valid = true};
-            fx.pos.lat += bn / 110540.0;
-            fx.pos.lon += be / (111320.0 * std::cos(fx.pos.lat * geo::deg2rad));
-            const auto r = m->match(fx);
+        while(drive.s < total) {
+            const auto fx = drive.step(dt, noise, noise);
+            const auto s  = drive.s;
+            const auto r  = m->match(fx);
             n += 1;
             if(!r.valid || off_route(r.pos, s) > 10) {
                 off += 1;
@@ -122,15 +152,14 @@ auto enf(const char* const config, const char* const tsv, const LatLon from, con
         std::println(stderr, "{}", err);
         return 1;
     }
-    auto       router = ValhallaRouter(config);
-    const auto route  = router.solve(RouteRequest{.from = from, .to = to});
-    if(!route.error.empty()) {
-        std::println(stderr, "{}", route.error);
+    const auto route = solve(config, from, to);
+    if(!route) {
         return 1;
     }
-    const auto& shape = route.shape;
-    const auto  cum   = geo::cumulative_lengths(shape);
-    const auto  total = cum.back();
+    auto        drive = SimDrive(*route, 1);
+    const auto& shape = route->shape;
+    const auto& cum   = drive.cum;
+    const auto  total = drive.total;
     const auto  hits  = enf_route_hits(db, shape, cum);
     auto        truth = std::vector<uint32_t>(); // warned points on the route
     for(const auto& h : hits) {
@@ -144,19 +173,12 @@ auto enf(const char* const config, const char* const tsv, const LatLon from, con
             std::println("  on route: #{} kind {} at {:.0f} m ({:.6f},{:.6f})", h.idx, int(db.points[h.idx].kind), h.along, db.points[h.idx].pos.lat, db.points[h.idx].pos.lon);
         }
     }
-    auto turns = std::vector<double>();
-    for(const auto& m : route.maneuvers) {
-        if(m.dir != TurnDir::straight && m.dir != TurnDir::none) {
-            turns.push_back(cum[std::min(m.shape_index, shape.size() - 1)]);
-        }
-    }
     const auto m = std::unique_ptr<Matcher>(sidecar_valhalla_matcher(config));
     if(m == nullptr) {
         return 1;
     }
-    auto           rng = std::mt19937(1);
-    auto           g   = std::normal_distribution(0.0, 1.0);
-    auto           be = 0.0, bn = 0.0, s = 0.0, t = 0.0;
+    const auto&    s     = drive.s;
+    const auto&    t     = drive.t;
     auto           wroad = EnfWarner(), wfree = EnfWarner();
     auto           road        = EnfRoad();
     auto           tg          = MatchTargets();
@@ -186,27 +208,7 @@ auto enf(const char* const config, const char* const tsv, const LatLon from, con
         }
     };
     while(s < total) {
-        auto v = 16.7;
-        for(auto i = size_t(1); i < shape.size(); i += 1) {
-            if(cum[i] > s) {
-                v = std::min(v, double(route.speed_mps[i - 1]));
-                break;
-            }
-        }
-        for(const auto ts : turns) {
-            if(std::abs(ts - s) < 20) {
-                v = 5.6;
-            }
-        }
-        s += v * dt;
-        t += dt;
-        const auto a = std::exp(-dt / 30.0);
-        const auto w = noise * std::sqrt(1 - a * a);
-        be           = be * a + w * g(rng);
-        bn           = bn * a + w * g(rng);
-        auto fx      = Fix{.time = t, .pos = geo::point_at(shape, cum, std::min(s, total)), .heading = geo::bearing_deg(geo::point_at(shape, cum, std::max(0.0, s - 4)), geo::point_at(shape, cum, std::min(total, s + 4))), .speed = v, .accuracy = std::max(noise, 5.0), .valid = true};
-        fx.pos.lat += bn / 110540.0;
-        fx.pos.lon += be / (111320.0 * std::cos(fx.pos.lat * geo::deg2rad));
+        const auto fx = drive.step(dt, noise, std::max(noise, 5.0));
         // as NavScreen: post last frame's asks, take the result
         tg.n       = 0;
         tg.limit_m = road.limit_m;

@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 // All coordinates exchanged between components are WGS84 lat/lon in degrees.
@@ -56,35 +57,6 @@ inline auto polyline_length_m(const std::vector<LatLon>& pts) -> double {
     return total;
 }
 
-// point at arc-length `s` meters along the polyline (clamped to the ends).
-// writes the index of the segment start into *seg_index if non-null.
-inline auto point_at_length(const std::vector<LatLon>& pts, const double s, size_t* const seg_index = nullptr) -> LatLon {
-    if(pts.empty()) {
-        return LatLon{};
-    }
-    if(pts.size() == 1 || s <= 0) {
-        if(seg_index != nullptr) {
-            *seg_index = 0;
-        }
-        return pts.front();
-    }
-    auto acc = 0.0;
-    for(auto i = 1u; i < pts.size(); i += 1) {
-        const auto seg = distance_m(pts[i - 1], pts[i]);
-        if(acc + seg >= s) {
-            const auto t = seg > 0 ? (s - acc) / seg : 0.0;
-            if(seg_index != nullptr) {
-                *seg_index = i - 1;
-            }
-            return lerp(pts[i - 1], pts[i], t);
-        }
-        acc += seg;
-    }
-    if(seg_index != nullptr) {
-        *seg_index = pts.size() - 2;
-    }
-    return pts.back();
-}
 // signed smallest difference b - a of two bearings, degrees in (-180, 180]
 // (positive = b is clockwise of a, i.e. a right turn)
 inline auto angle_diff_deg(const double a, const double b) -> double {
@@ -97,20 +69,36 @@ inline auto angle_diff_deg(const double a, const double b) -> double {
     return d;
 }
 
-// the point `dist_m` meters from p in direction `bearing` (deg), local flat-earth
-// approximation (fine for the few hundred meters it is used for)
+// local flat-earth approximation (fine over a few hundred meters): meters per
+// degree of latitude, and of longitude at the equator (times cos(lat))
+constexpr auto m_per_deg_lat = 110540.0;
+constexpr auto m_per_deg_lon = 111320.0;
+
+// the {east, north} meters from `from` to `to`
+inline auto delta_en(const LatLon to, const LatLon from) -> std::pair<double, double> {
+    return {(to.lon - from.lon) * m_per_deg_lon * std::cos(from.lat * deg2rad), (to.lat - from.lat) * m_per_deg_lat};
+}
+
+// p moved by e meters east and n meters north
+inline auto shift_en(LatLon p, const double e, const double n) -> LatLon {
+    p.lat += n / m_per_deg_lat;
+    p.lon += e / (m_per_deg_lon * std::cos(p.lat * deg2rad));
+    return p;
+}
+
+// the point `dist_m` meters from p in direction `bearing` (deg)
 inline auto offset(const LatLon p, const double bearing, const double dist_m) -> LatLon {
     const auto rad = bearing * deg2rad;
     const auto dn  = dist_m * std::cos(rad);
     const auto de  = dist_m * std::sin(rad);
-    return LatLon{p.lat + dn / 110540.0, p.lon + de / (111320.0 * std::cos(p.lat * deg2rad))};
+    return LatLon{p.lat + dn / m_per_deg_lat, p.lon + de / (m_per_deg_lon * std::cos(p.lat * deg2rad))};
 }
 
 // distance (m) from p to segment a-b, local flat-earth approximation around a;
 // writes the fraction t in [0,1] of the closest point along a-b into *t_out
 inline auto segment_distance_m(const LatLon p, const LatLon a, const LatLon b, double* const t_out = nullptr) -> double {
-    const auto mx   = std::cos(a.lat * deg2rad) * 111320.0;
-    const auto my   = 110540.0;
+    const auto mx   = std::cos(a.lat * deg2rad) * m_per_deg_lon;
+    const auto my   = m_per_deg_lat;
     const auto bx   = (b.lon - a.lon) * mx;
     const auto by   = (b.lat - a.lat) * my;
     const auto px   = (p.lon - a.lon) * mx;

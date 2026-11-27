@@ -27,6 +27,15 @@ struct Album {
 struct Library {
     std::vector<Track> tracks; // album by album, albums in path order (artist dir, then date-prefixed album dir)
     std::vector<Album> albums;
+
+    // the track's artist, else its album's
+    auto artist(const Track& t) const -> const std::string& {
+        return t.artist.empty() ? albums[size_t(t.album)].artist : t.artist;
+    }
+    // "artist — album"
+    auto byline(const Track& t) const -> std::string {
+        return artist(t) + " — " + albums[size_t(t.album)].name;
+    }
 };
 
 // walk `root` and read every .ogg's tags and length (~8 ms per file on the

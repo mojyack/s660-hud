@@ -82,6 +82,17 @@ auto write_file_atomic(const std::string& path, const std::string& text) -> bool
     return true;
 }
 
+// a whole file, nullopt if it cannot be read
+auto read_file(const std::filesystem::path& path) -> std::optional<std::string> {
+    auto in = std::ifstream(path, std::ios::binary);
+    if(!in) {
+        return std::nullopt;
+    }
+    auto ss = std::ostringstream();
+    ss << in.rdbuf();
+    return ss.str();
+}
+
 auto content_type(const std::string& path) -> const char* {
     const auto ext = std::filesystem::path(path).extension();
     return ext == ".html"   ? "text/html; charset=utf-8"
@@ -265,7 +276,7 @@ auto PhoneApi::music_state() const -> json {
         j["track"]     = {
             {"id", t - lib.tracks.data()},
             {"title", t->title},
-            {"artist", t->artist.empty() ? al.artist : t->artist},
+            {"artist", app->library.artist(*t)},
             {"album", t->album},
             {"album_name", al.name},
             {"album_artist", al.artist},
@@ -324,13 +335,11 @@ auto PhoneApi::handle_music(const HttpRequest& req, const json& body) -> std::op
         if(id < 0 || id >= int(app->library.albums.size())) {
             return err(404, "no such album");
         }
-        auto in = std::ifstream(app->library.albums[size_t(id)].dir + "/cover.jpg", std::ios::binary);
-        if(!in) {
+        auto jpg = read_file(app->library.albums[size_t(id)].dir + "/cover.jpg");
+        if(!jpg) {
             return err(404, "no cover");
         }
-        auto ss = std::ostringstream();
-        ss << in.rdbuf();
-        return HttpResponse{200, "image/jpeg", ss.str(), "max-age=86400"}; // the URL changes with the album's directory
+        return HttpResponse{200, "image/jpeg", std::move(*jpg), "max-age=86400"}; // the URL changes with the album's directory
     }
     if(m == "POST" && p == "/music/play") {
         const auto t = body.contains("track") && body["track"].is_number_integer() ? body["track"].get<int>() : -1;
@@ -365,13 +374,11 @@ auto PhoneApi::static_file(const std::string& path) const -> HttpResponse {
     if(!safe) {
         return err(404, "not found");
     }
-    auto in = std::ifstream(std::filesystem::path(www_dir) / rel, std::ios::binary);
-    if(!in) {
+    auto body = read_file(std::filesystem::path(www_dir) / rel);
+    if(!body) {
         return err(404, "not found");
     }
-    auto ss = std::ostringstream();
-    ss << in.rdbuf();
-    return {200, content_type(rel), ss.str()};
+    return {200, content_type(rel), std::move(*body)};
 }
 
 auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {

@@ -7,7 +7,7 @@
 #include "geo.hpp"
 
 // EKF of the car's pose from the RCN (10 Hz, docs/protocol-spec.md §7) and the GNSS fixes
-// (docs/nav-roadmap.md Phase 4, nav-decisions #38). Replaces DeadReckoning (fixed constants).
+// (docs/nav-roadmap.md Phase 4, nav-decisions #38).
 // - state: east / north (m, from `origin`), heading (rad, clockwise from north), the yaw_rate
 //   bias (rad/s, while moving), the speed scale (true speed / speed_meter) and the yaw scale.
 // - predict (push(), each RCN sample): the heading turns by yaw scale x yaw_rate - bias and

@@ -73,7 +73,7 @@ auto StubRouter::solve(const RouteRequest& req) -> Route {
     // turn direction from the change of bearing at the corner
     const auto b_in  = geo::bearing_deg(req.from, corner);
     const auto b_out = geo::bearing_deg(corner, req.to);
-    auto       turn  = std::fmod(b_out - b_in + 540.0, 360.0) - 180.0; // -180..180, + = right
+    const auto turn  = geo::angle_diff_deg(b_in, b_out); // + = right
     const auto dir   = std::abs(turn) < 20 ? TurnDir::straight : turn > 0 ? TurnDir::right
                                                                           : TurnDir::left;
     const auto leg1  = geo::distance_m(req.from, corner);

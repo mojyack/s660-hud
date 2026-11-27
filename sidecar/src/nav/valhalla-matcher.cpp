@@ -35,13 +35,8 @@
 #include <valhalla/sif/autocost.h>
 #pragma GCC diagnostic pop
 
-#undef LOG_ERROR
-#undef LOG_WARN
-#undef LOG_INFO
-#undef LOG_DEBUG
-#undef LOG_TRACE
-#include "../core/log.hpp"
 #include "map-matcher.hpp"
+#include "valhalla-log.hpp"
 #include "valhalla-router.hpp"
 
 namespace {
@@ -131,10 +126,10 @@ struct ValhallaMatcher final : Matcher {
         }
     }
 
-    auto candidates(const Fix& fix, std::vector<State>& out) -> void {
-        out.clear();
-        const auto radius = std::clamp(3 * fix.accuracy, 50.0, 100.0);
-        const auto locs   = query->Query({fix.pos.lon, fix.pos.lat}, valhalla::Location::kVia, float(radius * radius), cost);
+    // f(state, edge, tile) for every directed edge within radius_m of p, at the point nearest p
+    template <class F>
+    auto query_states(const LatLon p, const double radius_m, const F& f) -> void {
+        const auto locs = query->Query({p.lon, p.lat}, valhalla::Location::kVia, float(radius_m * radius_m), cost);
         for(const auto& loc : locs) {
             for(const auto& pe : loc.correlation().edges()) {
                 auto       tile = vb::graph_tile_ptr();
@@ -150,10 +145,17 @@ struct ValhallaMatcher final : Matcher {
                 s.pt      = {pe.ll().lat(), pe.ll().lng()};
                 s.dist    = std::sqrt(pe.distance());
                 s.bearing = bearing_at(de, tile, s.frac);
-                emission(fix, s, de, tile);
-                out.push_back(s);
+                f(s, de, tile);
             }
         }
+    }
+
+    auto candidates(const Fix& fix, std::vector<State>& out) -> void {
+        out.clear();
+        query_states(fix.pos, std::clamp(3 * fix.accuracy, 50.0, 100.0), [&](State& s, const vb::DirectedEdge* const de, const vb::graph_tile_ptr& tile) {
+            emission(fix, s, de, tile);
+            out.push_back(s);
+        });
         std::ranges::sort(out, {}, &State::emit);
         if(out.size() > max_states) {
             out.resize(max_states);
@@ -253,29 +255,13 @@ struct ValhallaMatcher final : Matcher {
             r.targets[i]       = TargetDist{.id = t.v[i].id};
             r.n_targets        = i + 1;
             const auto pos     = t.v[i].pos;
-            const auto locs    = query->Query({pos.lon, pos.lat}, valhalla::Location::kVia, float(MatchTargets::snap_m * MatchTargets::snap_m), cost);
             const auto from_n  = tstates.size();
             auto       nearest = 1e18;
-            for(const auto& loc : locs) {
-                for(const auto& pe : loc.correlation().edges()) {
-                    auto       tile = vb::graph_tile_ptr();
-                    const auto id   = vb::GraphId(pe.graph_id());
-                    const auto de   = reader->directededge(id, tile);
-                    if(de == nullptr) {
-                        continue;
-                    }
-                    auto s    = State{};
-                    s.edge    = id;
-                    s.frac    = pe.percent_along();
-                    s.len     = de->length();
-                    s.pt      = {pe.ll().lat(), pe.ll().lng()};
-                    s.dist    = std::sqrt(pe.distance());
-                    s.bearing = bearing_at(de, tile, s.frac);
-                    nearest   = std::min(nearest, s.dist);
-                    tstates.push_back(s);
-                    towner.push_back(i);
-                }
-            }
+            query_states(pos, MatchTargets::snap_m, [&](const State& s, auto, auto&) {
+                nearest = std::min(nearest, s.dist);
+                tstates.push_back(s);
+                towner.push_back(i);
+            });
             for(auto j = from_n; j < tstates.size();) {
                 if(tstates[j].dist > nearest + target_tol_m) {
                     tstates.erase(tstates.begin() + std::ptrdiff_t(j));

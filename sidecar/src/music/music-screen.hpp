@@ -66,6 +66,17 @@ struct MusicScreen {
     auto render() -> void;
 
   private:
+    // f(view, opacity, shift) for what a track change shows: the old view leaving
+    // (shift 0 -> -1) and the new one coming (1 -> 0); at rest only cur
+    template <class F>
+    auto each_view(const F& f) const -> void {
+        if(const auto ke = chg.value(); chg.t < 1) {
+            f(prev, 1 - ke, -ke);
+            f(cur, ke, 1 - ke);
+        } else {
+            f(cur, 1.f, 0.f);
+        }
+    }
     auto make_view() -> View;
     auto start_change(View v, bool album) -> void;
     auto draw_bg(int s, float a) -> void;

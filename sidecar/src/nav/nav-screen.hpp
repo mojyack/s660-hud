@@ -46,8 +46,7 @@ struct SmoothZoom {
             mpp = target;
             return;
         }
-        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / tau);
-        mpp          = std::exp(std::log(mpp) + (std::log(target) - std::log(mpp)) * k);
+        mpp = std::exp(approach(std::log(mpp), std::log(target), dt, tau));
     }
 
     auto current() const -> double {
@@ -69,14 +68,7 @@ struct SmoothHeading {
             init = true;
             return;
         }
-        auto d = std::fmod(target - deg, 360.0);
-        if(d > 180) {
-            d -= 360;
-        } else if(d <= -180) {
-            d += 360;
-        }
-        const auto k = 1.0 - std::exp(-std::max(0.0, dt) / tau);
-        deg          = std::fmod(deg + d * k + 360.0, 360.0);
+        deg = std::fmod(approach(deg, deg + geo::angle_diff_deg(deg, target), dt, tau) + 360.0, 360.0);
     }
 };
 

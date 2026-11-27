@@ -30,8 +30,6 @@ struct ScreenPt {
     float y = 0;
 };
 
-constexpr auto merc_max = 20037508.342789244; // R * pi, the mercator world edge
-
 inline auto to_merc(const LatLon ll) -> MercPt {
     const auto lat = std::clamp(ll.lat, -85.05112878, 85.05112878);
     const auto x   = geo::earth_radius_m * (ll.lon * geo::deg2rad);
@@ -80,13 +78,6 @@ struct ViewTransform {
         return ScreenPt{anchorx + float(right / mpp), anchory - float(up / mpp)};
     }
 
-    auto project_i(const int32_t relx, const int32_t rely, const double ox, const double oy,
-                   const double unit) const -> ScreenPt {
-        // relx/rely are stored coordinates (decimeters relative to tile origin);
-        // ox/oy is the origin in mercator meters, unit = meters per stored unit.
-        return project(MercPt{ox + relx * unit, oy + rely * unit});
-    }
-
     // Inverse of project(): screen pixel -> mercator meters. Used to compute the
     // visible mercator rectangle for culling.
     auto unproject(const float sx, const float sy) const -> MercPt {
@@ -103,10 +94,6 @@ struct ViewTransform {
 // transform (accounts for rotation by taking the bbox of the four corners).
 struct MercRect {
     double minx = 0, miny = 0, maxx = 0, maxy = 0;
-
-    auto intersects(const double bminx, const double bminy, const double bmaxx, const double bmaxy) const -> bool {
-        return !(bmaxx < minx || bminx > maxx || bmaxy < miny || bminy > maxy);
-    }
 };
 
 inline auto visible_rect(const ViewTransform& t, const float w, const float h, const float margin) -> MercRect {

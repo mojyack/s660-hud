@@ -6,6 +6,16 @@
 // UI motion helpers (AGENTS.md "HU UI: animate every change"). Advance them
 // by real frame time so fast-forward / pause don't change the motion.
 
+inline auto lerp(const float a, const float b, const float t) -> float {
+    return a + (b - a) * t;
+}
+
+// exponential approach of cur toward target with time constant tau (frame-rate independent)
+template <class T>
+inline auto approach(const T cur, const T target, const double dt, const double tau) -> T {
+    return target + (cur - target) * T(std::exp(-std::max(0.0, dt) / tau));
+}
+
 inline auto ease_out(const float x) -> float {
     const auto y = 1 - std::clamp(x, 0.f, 1.f);
     return 1 - y * y * y;
@@ -81,5 +91,25 @@ struct Crossfade {
     auto reset(const T& v) -> void {
         cur = v;
         k.snap(1);
+    }
+    // the content of something that comes and goes: while `shown` it follows v
+    // (from the first frame on when it was `hidden`, i.e. fully gone), and it
+    // keeps the last content while it goes
+    auto follow(const T& v, const bool shown, const bool changed, const bool hidden, const double dt) -> void {
+        if(shown && hidden) {
+            reset(v);
+        } else if(shown) {
+            update(v, changed, dt);
+        } else {
+            k.step(true, dt);
+        }
+    }
+    // f(content, opacity): the previous content while it fades out, then the current one
+    template <class F>
+    auto draw(const F& f) const -> void {
+        if(out() > 0) {
+            f(prev, out());
+        }
+        f(cur, in());
     }
 };

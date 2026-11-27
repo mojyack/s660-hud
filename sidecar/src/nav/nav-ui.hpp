@@ -135,8 +135,8 @@ struct Ui {
     auto draw_band_content(const Renderer& r, TextCache& text, const UiState& s, float cy, float alpha) -> void;
     auto draw_enlarge_panel(const Renderer& r, TextCache& text, int w, int h, const std::function<void(FRect)>& draw_panel_map) -> void;
     auto draw_panel_content(const Renderer& r, TextCache& text, const UiState& s, int w, int h, float dx) -> void;
-    auto draw_status(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
-    auto draw_notices(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
+    auto draw_status(const Renderer& r, TextCache& text, int w) -> void;
+    auto draw_notices(const Renderer& r, TextCache& text, int w) -> void;
     auto draw_enf_tile(const Renderer& r, TextCache& text, int w, int h) -> void;
     auto draw_enf_content(const Renderer& r, TextCache& text, const UiState::Enf& e, FRect box) -> void;
 };

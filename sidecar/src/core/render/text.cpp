@@ -55,6 +55,7 @@ auto TextCache::open(const char* const regular, const char* const bold, const st
             ensure(FT_New_Face(ft, specs[i].path, 0, &f.face) == 0, "font {}", specs[i].path);
         }
         ensure(FT_Set_Pixel_Sizes(f.face, 0, specs[i].px) == 0);
+        f.px          = specs[i].px;
         const auto& m = f.face->size->metrics;
         f.ascent      = int((m.ascender + 63) >> 6);
         f.height      = f.ascent + int((-m.descender + 63) >> 6);
@@ -64,14 +65,7 @@ auto TextCache::open(const char* const regular, const char* const bold, const st
 
 auto TextCache::init_gl(const Renderer& r) -> bool {
     renderer = &r;
-    glGenTextures(1, &atlas);
-    glBindTexture(GL_TEXTURE_2D, atlas);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, atlas_size, atlas_size, 0, GL_ALPHA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    Renderer::upload(atlas, atlas_size, atlas_size, nullptr, GL_ALPHA);
     clear_atlas();
     return true;
 }
@@ -189,7 +183,7 @@ auto TextCache::width(const FontSize size, const std::string_view s) -> int {
 
 auto TextCache::ink_rows(const FontSize size, const std::string_view s) -> std::pair<int, int> {
     width(size, s); // every glyph in the atlas
-    const auto asc = fonts[size_t(size)].ascent;
+    const auto asc = ascent(size);
     auto       top = INT_MAX, bottom = INT_MIN;
     for(auto i = size_t(0); i < s.size();) {
         const auto& g = *glyph(size, next_cp(s, i));
@@ -198,12 +192,7 @@ auto TextCache::ink_rows(const FontSize size, const std::string_view s) -> std::
             bottom = std::max(bottom, asc - g.top + g.h);
         }
     }
-    return top <= bottom ? std::pair{top, bottom} : std::pair{0, fonts[size_t(size)].height};
-}
-
-auto TextCache::measure(const FontSize size, const std::string_view s, int* const w, int* const h) -> void {
-    *w = width(size, s);
-    *h = fonts[size_t(size)].height;
+    return top <= bottom ? std::pair{top, bottom} : std::pair{0, height(size)};
 }
 
 auto TextCache::fit(const FontSize size, const std::string& s, const int max_w) -> std::string {
@@ -227,11 +216,8 @@ auto TextCache::draw(const FontSize size, const std::string_view s, const float 
     const auto w    = width(size, s); // also makes sure every glyph is in the atlas
     const auto dx   = align == Align::center ? w / 2.f : align == Align::right ? float(w)
                                                                                : 0.f;
-    const auto fc   = c.fcolor();
     auto       pen  = x - dx;
-    const auto base = y + float(fonts[size_t(size)].ascent);
-    auto       v    = std::vector<Vertex>();
-    auto       idx  = std::vector<int>();
+    const auto base = y + float(ascent(size));
     for(auto i = size_t(0); i < s.size();) {
         const auto& g = *glyph(size, next_cp(s, i));
         if(g.w > 0) {
@@ -242,54 +228,31 @@ auto TextCache::draw(const FontSize size, const std::string_view s, const float 
             const auto oy = subpx ? y - std::round(y) : 0.f;
             const auto e  = subpx ? .5f : 0.f;
             const auto et = e / float(atlas_size);
-            const auto x0 = std::round(pen - ox) + ox + g.left - e;
-            const auto y0 = std::round(base - oy) + oy - g.top - e;
-            const auto x1 = x0 + g.w + e * 2;
-            const auto y1 = y0 + g.h + e * 2;
-            const auto n  = int(v.size());
-            v.push_back({{x0, y0}, fc, {g.u0 - et, g.v0 - et}});
-            v.push_back({{x1, y0}, fc, {g.u1 + et, g.v0 - et}});
-            v.push_back({{x1, y1}, fc, {g.u1 + et, g.v1 + et}});
-            v.push_back({{x0, y1}, fc, {g.u0 - et, g.v1 + et}});
-            idx.insert(idx.end(), {n, n + 1, n + 2, n, n + 2, n + 3});
+            batch.sprite(std::round(pen - ox) + ox + g.left - e, std::round(base - oy) + oy - g.top - e, g.w + e * 2, g.h + e * 2, c,
+                         g.u0 - et, g.v0 - et, g.u1 + et, g.v1 + et);
         }
         pen += g.advance;
     }
-    renderer->geometry(v.data(), int(v.size()), idx.data(), int(idx.size()), atlas);
+    batch.flush(*renderer, atlas);
 }
 
 auto TextCache::draw_scaled(const FontSize size, const std::string_view s, const float x, const float base_y, const float scale, const Align align, const Color c) -> void {
     if(scale == 1) {
-        draw(size, s, x, base_y - float(fonts[size_t(size)].ascent), align, c);
+        draw(size, s, x, base_y - float(ascent(size)), align, c);
         return;
     }
     const auto w   = width(size, s) * scale;
     const auto dx  = align == Align::center ? w / 2.f : align == Align::right ? w
                                                                               : 0.f;
-    const auto fc  = c.fcolor();
     auto       pen = x - dx;
-    Vertex     v[4 * 8];
-    int        idx[6 * 8];
-    auto       nv = 0, ni = 0;
     for(auto i = size_t(0); i < s.size();) {
         const auto& g = *glyph(size, next_cp(s, i));
-        if(g.w > 0 && nv < 4 * 8) {
-            const auto x0 = pen + g.left * scale;
-            const auto y0 = base_y - g.top * scale;
-            const auto x1 = x0 + g.w * scale;
-            const auto y1 = y0 + g.h * scale;
-            v[nv]         = {{x0, y0}, fc, {g.u0, g.v0}};
-            v[nv + 1]     = {{x1, y0}, fc, {g.u1, g.v0}};
-            v[nv + 2]     = {{x1, y1}, fc, {g.u1, g.v1}};
-            v[nv + 3]     = {{x0, y1}, fc, {g.u0, g.v1}};
-            for(const auto k : {0, 1, 2, 0, 2, 3}) {
-                idx[ni++] = nv + k;
-            }
-            nv += 4;
+        if(g.w > 0) {
+            batch.sprite(pen + g.left * scale, base_y - g.top * scale, g.w * scale, g.h * scale, c, g.u0, g.v0, g.u1, g.v1);
         }
         pen += g.advance * scale;
     }
-    renderer->geometry(v, nv, idx, ni, atlas);
+    batch.flush(*renderer, atlas);
 }
 
 auto TextCache::draw_ink_centered(const FontSize size, const std::string_view s, const float cx, const float cy, const Color c) -> void {
@@ -321,6 +284,6 @@ auto TextCache::draw_centered(const FontSize size, const std::string_view s, con
     const auto fx = subpx ? cx - std::round(cx) : 0.f;
     const auto fy = subpx ? cy - std::round(cy) : 0.f;
     const auto x  = std::round(cx - fx - g->w / 2.f) - g->left + fx;
-    const auto y  = std::round(cy - fy - g->h / 2.f) + g->top - fonts[size_t(size)].ascent + fy;
+    const auto y  = std::round(cy - fy - g->h / 2.f) + g->top - ascent(size) + fy;
     draw(size, s.substr(0, i), x, y, Align::left, c, subpx);
 }

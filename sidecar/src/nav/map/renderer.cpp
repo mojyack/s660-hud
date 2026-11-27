@@ -478,10 +478,8 @@ static auto box_hits_polyline(const B& box, const std::vector<FPoint>& pl, const
 // wide, ASCII ~0.6 em; line box ~1.45 em (Noto Sans CJK). Used only for the
 // collision test of labels never measured, so no glyphs are rasterized for
 // candidates that end up hidden.
-static auto estimate_text(const FontSize f, const char* s, int& w, int& h) -> void {
-    static constexpr float px[] = {13, 15, 20, 28, 36};
-    const auto             em   = px[size_t(f)];
-    auto                   ems  = 0.f;
+static auto estimate_text(const float em, const char* s, int& w, int& h) -> void {
+    auto ems = 0.f;
     for(const auto* p = reinterpret_cast<const unsigned char*>(s); *p != 0; p += 1) {
         if(*p < 0x80) {
             ems += 0.6f;
@@ -583,7 +581,7 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
             tw = it->second.w;
             th = it->second.h;
         } else {
-            estimate_text(st.font, c.str, tw, th);
+            estimate_text(float(text->px(st.font)), c.str, tw, th);
         }
         if(tw <= 0) {
             continue;
@@ -643,7 +641,8 @@ auto TileMap::place_labels(const int level, const double mpp) -> void {
                 continue; // shaped in a later frame
             }
             budget -= 1;
-            text->measure(st.font, c.str, &tw, &th); // rasterizes + uploads its glyphs now
+            tw = text->width(st.font, c.str); // rasterizes + uploads its glyphs now
+            th = text->height(st.font);
             if(sizes.size() >= 65536) {
                 sizes.clear(); // bound the memo
             }

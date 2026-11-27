@@ -1,3 +1,4 @@
+#include <array>
 #include <cstring>
 
 #include <png.h>
@@ -93,12 +94,7 @@ auto Renderer::init(const int lw, const int lh) -> bool {
     glEnableVertexAttribArray(2);
 
     const auto px = uint8_t(255);
-    glGenTextures(1, &white);
-    glBindTexture(GL_TEXTURE_2D, white);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 1, 1, 0, GL_ALPHA, GL_UNSIGNED_BYTE, &px);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    upload(white, 1, 1, &px, GL_ALPHA);
 
     // aa_rect: opaque 2x2 inside a transparent ring, filtered: sampled at the
     // texel centres it gives the 1px ramps of a box-filtered edge
@@ -106,13 +102,7 @@ auto Renderer::init(const int lw, const int lh) -> bool {
     for(auto i = 0; i < 16; i += 1) {
         aa_px[size_t(i)] = (i % 4 == 1 || i % 4 == 2) && (i / 4 == 1 || i / 4 == 2) ? 255 : 0;
     }
-    glGenTextures(1, &aa_tex);
-    glBindTexture(GL_TEXTURE_2D, aa_tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 4, 4, 0, GL_ALPHA, GL_UNSIGNED_BYTE, aa_px.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    upload(aa_tex, 4, 4, aa_px.data(), GL_ALPHA);
 
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -206,7 +196,7 @@ auto Renderer::geometry(const Vertex* const v, const int nv, const int* const id
     }
 }
 
-auto Renderer::upload_rgb(GLuint& tex, const int w, const int h, const uint8_t* const px, const GLenum format) const -> void {
+auto Renderer::upload(GLuint& tex, const int w, const int h, const uint8_t* const px, const GLenum format) -> void {
     if(tex == 0) {
         glGenTextures(1, &tex);
         glBindTexture(GL_TEXTURE_2D, tex);

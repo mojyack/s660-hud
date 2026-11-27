@@ -11,15 +11,14 @@ constexpr auto track = Color{40, 52, 70}; // the spent part of a gauge
 
 auto text_top(const TextCache& text, const FontSize f, const float cy) -> float {
     // the font box centred on cy, nudged to the visual centre of CJK text
-    return std::round(cy - text.fonts[size_t(f)].height / 2.f + 1);
+    return std::round(cy - text.height(f) / 2.f + 1);
 }
 
-auto draw_icon(GeomBatch& b, const Renderer& r, TextCache& text, const Toast& t, const float cx, const float cy, const float rad, const float a) -> void {
-    auto ink = colors::bg1;
-    ink.a    = uint8_t(255 * a);
-    b.disc({cx, cy}, rad, t.accent, 28);
+auto draw_icon(GeomBatch& b, const Renderer& r, TextCache& text, const Toast::Icon icon, const Color accent, const float cx, const float cy, const float rad, const float a) -> void {
+    const auto ink = with_a(colors::bg1, a);
+    b.disc({cx, cy}, rad, accent, 28);
     b.flush(r);
-    if(t.icon == Toast::Icon::check) {
+    if(icon == Toast::Icon::check) {
         const auto k = rad / 10;
         b.line({cx - 4.5f * k, cy + 0.5f * k}, {cx - 1.2f * k, cy + 4 * k}, 2.6f * k, ink);
         b.line({cx - 1.2f * k, cy + 4 * k}, {cx + 5 * k, cy - 3.5f * k}, 2.6f * k, ink);
@@ -47,9 +46,7 @@ auto Toasts::remaining() -> std::optional<float> {
     return float(std::min(1.0, left));
 }
 
-auto Toasts::draw(const Renderer& r, TextCache& text, const int w, const int h) -> void {
-    (void)w;
-    (void)h;
+auto Toasts::draw(const Renderer& r, TextCache& text) -> void {
     const auto left = remaining();
     if(!left) {
         return;
@@ -65,17 +62,11 @@ auto Toasts::draw(const Renderer& r, TextCache& text, const int w, const int h) 
     const auto bx = 8 - (bw + 8) * (1 - in);
     const auto by = 8 + 8 * (1 - out);
     const auto a  = out; // opacity
-    const auto fa = [&](Color c) {
-        c.a = uint8_t(c.a * a);
-        return c;
-    };
-    r.fill_rect(bx, by, bw, bh, fa(bg));
-    r.fill_rect(bx, by, 4, bh, fa(track));
-    r.fill_rect(bx, by + bh * (1 - *left), 4, bh * *left, fa(t.accent));
-    auto ti   = t;
-    ti.accent = fa(t.accent);
-    draw_icon(batch, r, text, ti, bx + 28, by + bh / 2, 13, a);
+    r.fill_rect(bx, by, bw, bh, with_a(bg, a));
+    r.fill_rect(bx, by, 4, bh, with_a(track, a));
+    r.fill_rect(bx, by + bh * (1 - *left), 4, bh * *left, with_a(t.accent, a));
+    draw_icon(batch, r, text, t.icon, with_a(t.accent, a), bx + 28, by + bh / 2, 13, a);
     const auto tx = bx + 50;
-    text.draw(FontSize::sm, text.fit(FontSize::sm, t.title, int(bw - 60)), tx, text_top(text, FontSize::sm, by + 17), Align::left, fa(colors::txt));
-    text.draw(FontSize::xs, text.fit(FontSize::xs, t.sub, int(bw - 60)), tx, text_top(text, FontSize::xs, by + 36), Align::left, fa(colors::sub));
+    text.draw(FontSize::sm, text.fit(FontSize::sm, t.title, int(bw - 60)), tx, text_top(text, FontSize::sm, by + 17), Align::left, with_a(colors::txt, a));
+    text.draw(FontSize::xs, text.fit(FontSize::xs, t.sub, int(bw - 60)), tx, text_top(text, FontSize::xs, by + 36), Align::left, with_a(colors::sub, a));
 }

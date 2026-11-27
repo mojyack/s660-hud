@@ -3,13 +3,12 @@
 //   poseval GNSS_LOG DRIVE_JSONL [KEY=VALUE]...
 // GNSS_LOG: a --gnss-log file (/data/log/gnss.log), DRIVE_JSONL: the ftavnd log of the same
 // drive (both on CLOCK_MONOTONIC: the "open: monotonic" event, the gnss.log line times).
-// Filters: the straight line from the last fix, DeadReckoning (src/nav/dead-reckoning.hpp,
-// as NmeaGnss used it) and PoseEkf (src/nav/pose-ekf.hpp). The fix's time is its RMC time on
-// the receiver's clock (NmeaGnss: the smallest receive - RMC offset of the last 32 lines);
+// Filters: the straight line from the last fix and PoseEkf (src/nav/pose-ekf.hpp). The
+// fix's time is its RMC time on the receiver's clock (NmeaGnss: the smallest receive - RMC offset of the last 32 lines);
 // the filters take a fix when its line arrived, with the RCN received before it.
 // Prints:
 // - fix: the prediction of each fix (moving, > 1 m/s) from the ones before it
-//   (DeadReckoning / straight: at the fix's time, the EKF: at its time - lag_pos_s)
+//   (straight: at the fix's time, the EKF: at its time - lag_pos_s)
 // - outage: from every 10th moving fix, no GNSS for 30 / 60 s, then the error against the fix
 //   there (error percentiles, and the EKF's sigma)
 // KEY=VALUE: PoseEkf::Tuning members, pos_m (fix sigma = HDOP x this, default sigma_per_hdop),
@@ -24,7 +23,6 @@
 #include <string>
 #include <vector>
 
-#include "../../src/nav/dead-reckoning.hpp"
 #include "../../src/nav/nmea-gnss.hpp"
 #include "../../src/nav/pose-ekf.hpp"
 #include "../../src/vehicle/session-log.hpp"
@@ -51,12 +49,11 @@ auto summary(const char* const name, const std::vector<double>& v) -> void {
     std::println("  {:<22} n {:4}  median {:6.2f}  p90 {:6.2f}  max {:6.2f} m", name, v.size(), percentile(v, 0.5), percentile(v, 0.9), percentile(v, 1.0));
 }
 
-// NmeaGnss's straight-line / DeadReckoning prediction (predict()) from the last fix
-struct Legacy {
-    DeadReckoning dr;
-    LatLon        pos;
-    double        t = -1, speed = 0, heading = 0;
-    bool          have = false;
+// NmeaGnss's straight-line prediction (predict() without RCN) from the last fix
+struct Straight {
+    LatLon pos;
+    double t = -1, speed = 0, heading = 0;
+    bool   have = false;
 
     auto take(const PoseEkf::Obs& o) -> void {
         have  = true;
@@ -66,17 +63,8 @@ struct Legacy {
         if(o.speed > 1.0 && o.course >= 0) {
             heading = o.course;
         }
-        dr.anchor(o.t);
-        if(o.speed > 1.0) {
-            dr.correct(o.t, heading);
-        }
     }
-    auto at(const double now, const bool use_dr) const -> LatLon {
-        if(use_dr) {
-            if(const auto d = dr.since(now); d && dr.heading(now)) {
-                return geo::offset(geo::offset(pos, 90, d->first), 0, d->second);
-            }
-        }
+    auto at(const double now) const -> LatLon {
         return speed > 1.0 ? geo::offset(pos, heading, speed * std::clamp(now - t, 0.0, 2.0)) : pos;
     }
 };
@@ -105,7 +93,8 @@ auto main(const int argc, const char* const* const argv) -> int {
         continue;              \
     }
         T(lag_pos_s)
-        T(lag_course_s) T(q_heading_deg) T(q_speed) T(q_side_m) T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(gate_chi2) T(min_course_v) T(min_scale_v);
+        T(lag_course_s)
+        T(q_heading_deg) T(q_speed) T(q_side_m) T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(gate_chi2) T(min_course_v) T(min_scale_v);
 #undef T
         if(k == "pos_m") {
             pos_m = std::stod(v);
@@ -209,30 +198,27 @@ auto main(const int argc, const char* const* const argv) -> int {
     if(!std::isnan(init_gain)) {
         ekf.gain = init_gain;
     }
-    auto leg     = Legacy();
+    auto leg     = Straight();
     auto t_first = -1.0;
 
     struct Start {
         size_t  index; // the fix event
         PoseEkf ekf;
-        Legacy  leg;
     };
     auto starts = std::vector<Start>();
-    auto e_line = std::vector<double>(), e_dr = std::vector<double>(), e_ekf = std::vector<double>();
-    auto j_dr = std::vector<double>(), j_ekf = std::vector<double>();
+    auto e_line = std::vector<double>(), e_ekf = std::vector<double>();
+    auto j_ekf  = std::vector<double>();
     auto out    = csv.empty() ? nullptr : std::fopen(csv.c_str(), "w");
     auto moving = 0;
     for(auto i = size_t(0); i < events.size(); i += 1) {
         const auto& e = events[i];
         if(!e.is_fix) {
-            leg.dr.push(e.t, e.yaw, e.kmh);
             ekf.push(e.t, e.yaw, wheels && e.still ? 0 : e.kmh);
             continue;
         }
         const auto& o = e.fix;
         if(o.speed > 1.0 && leg.have) {
-            e_line.push_back(geo::distance_m(leg.at(o.t, false), o.pos));
-            e_dr.push_back(geo::distance_m(leg.at(o.t, true), o.pos));
+            e_line.push_back(geo::distance_m(leg.at(o.t), o.pos));
             if(const auto s = ekf.at(o.t - ekf.tune.lag_pos_s)) {
                 const auto err = geo::distance_m(ekf.to_latlon(s->e, s->n), o.pos);
                 e_ekf.push_back(err);
@@ -240,13 +226,11 @@ auto main(const int argc, const char* const* const argv) -> int {
         }
         // the step the fix makes in the drawn position (NmeaGnss fades it out over 0.3 s)
         const auto moving_fix = o.speed > 1.0 && leg.have;
-        const auto before_dr  = leg.at(e.t, true);
         const auto before_k   = ekf.at(e.t);
         const auto before_ll  = before_k ? std::optional(ekf.to_latlon(before_k->e, before_k->n)) : std::nullopt;
         leg.take(o);
         ekf.observe(o);
         if(moving_fix) {
-            j_dr.push_back(geo::distance_m(before_dr, leg.at(e.t, true)));
             if(const auto a = ekf.at(e.t); a && before_ll) {
                 j_ekf.push_back(geo::distance_m(*before_ll, ekf.to_latlon(a->e, a->n)));
             }
@@ -260,9 +244,9 @@ auto main(const int argc, const char* const* const argv) -> int {
         if(t_first < 0) {
             t_first = o.t;
         }
-        if(o.speed > 3.0 && ekf.fixed && leg.dr.fixed && o.t >= t_first + from) {
+        if(o.speed > 3.0 && ekf.fixed && o.t >= t_first + from) {
             if(moving % 10 == 0) {
-                starts.push_back({i, ekf, leg});
+                starts.push_back({i, ekf});
             }
             moving += 1;
         }
@@ -272,25 +256,20 @@ auto main(const int argc, const char* const* const argv) -> int {
     }
     std::println("fix-to-fix prediction (moving fixes):");
     summary("straight", e_line);
-    summary("DeadReckoning", e_dr);
     summary("PoseEkf", e_ekf);
     std::println("step of the drawn position at a fix (moving):");
-    summary("DeadReckoning", j_dr);
     summary("PoseEkf", j_ekf);
     std::println("  EKF position fixes not taken (gate): {}, position resets {}", ekf.gated, ekf.resets);
 
     for(const auto len : {10.0, 30.0, 60.0}) {
-        auto al_dr = std::vector<double>(), ac_dr = std::vector<double>(), al_ekf = std::vector<double>(), ac_ekf = std::vector<double>();
-        auto o_dr = std::vector<double>(), o_ekf = std::vector<double>(), sig = std::vector<double>(), ratio = std::vector<double>();
+        auto al_ekf = std::vector<double>(), ac_ekf = std::vector<double>();
+        auto o_ekf = std::vector<double>(), sig = std::vector<double>(), ratio = std::vector<double>();
         for(const auto& s : starts) {
-            auto       k   = s.ekf;
-            auto       l   = s.leg;
-            const auto t0  = events[s.index].fix.t;
-            auto       hit = false;
+            auto       k  = s.ekf;
+            const auto t0 = events[s.index].fix.t;
             for(auto i = s.index + 1; i < events.size(); i += 1) {
                 const auto& e = events[i];
                 if(!e.is_fix) {
-                    l.dr.push(e.t, e.yaw, e.kmh);
                     k.push(e.t, e.yaw, wheels && e.still ? 0 : e.kmh);
                     continue;
                 }
@@ -299,37 +278,28 @@ auto main(const int argc, const char* const* const argv) -> int {
                 }
                 const auto& o  = e.fix;
                 const auto  pk = k.at(o.t - k.tune.lag_pos_s);
-                if(!pk || !l.dr.heading(o.t)) {
+                if(!pk) {
                     break; // the RCN stopped
                 }
-                const auto pd = l.at(o.t, true);
-                const auto pe = k.to_latlon(pk->e, pk->n);
-                o_dr.push_back(geo::distance_m(pd, o.pos));
+                const auto pe  = k.to_latlon(pk->e, pk->n);
                 const auto err = geo::distance_m(pe, o.pos);
                 // along / across the course there (+: ahead / right)
-                const auto split = [&](const LatLon p, std::vector<double>& al, std::vector<double>& ac) {
-                    const auto d = geo::distance_m(o.pos, p);
-                    const auto b = (geo::bearing_deg(o.pos, p) - o.course) * geo::deg2rad;
-                    al.push_back(d * std::cos(b));
-                    ac.push_back(d * std::sin(b));
-                };
                 if(o.course >= 0) {
-                    split(pd, al_dr, ac_dr);
-                    split(pe, al_ekf, ac_ekf);
+                    const auto d = geo::distance_m(o.pos, pe);
+                    const auto b = (geo::bearing_deg(o.pos, pe) - o.course) * geo::deg2rad;
+                    al_ekf.push_back(d * std::cos(b));
+                    ac_ekf.push_back(d * std::sin(b));
                 }
                 o_ekf.push_back(err);
                 sig.push_back(pk->sigma);
                 ratio.push_back(err / pk->sigma);
                 if(std::getenv("POSEVAL_CASES") != nullptr) {
-                    std::println(stderr, "{:.0f} s from {:.1f}: dr {:.1f} ekf {:.1f} sigma {:.1f} along/across dr {:.1f} {:.1f} ekf {:.1f} {:.1f}", len, t0, o_dr.back(), err, pk->sigma, al_dr.empty() ? NAN : al_dr.back(), ac_dr.empty() ? NAN : ac_dr.back(), al_ekf.empty() ? NAN : al_ekf.back(), ac_ekf.empty() ? NAN : ac_ekf.back());
+                    std::println(stderr, "{:.0f} s from {:.1f}: ekf {:.1f} sigma {:.1f} along/across {:.1f} {:.1f}", len, t0, err, pk->sigma, al_ekf.empty() ? NAN : al_ekf.back(), ac_ekf.empty() ? NAN : ac_ekf.back());
                 }
-                hit = true;
                 break;
             }
-            (void)hit;
         }
         std::println("outage {:.0f} s:", len);
-        summary("DeadReckoning", o_dr);
         summary("PoseEkf", o_ekf);
         summary("PoseEkf sigma", sig);
         const auto signed_summary = [](const char* const name, const std::vector<double>& v) {
@@ -339,10 +309,8 @@ auto main(const int argc, const char* const* const argv) -> int {
             }
             std::println("  {:<22} p10 {:6.2f}  median {:6.2f}  p90 {:6.2f}  |median| {:5.2f}  |p90| {:5.2f}", name, percentile(v, 0.1), percentile(v, 0.5), percentile(v, 0.9), percentile(a, 0.5), percentile(a, 0.9));
         };
-        signed_summary("DR along (+ahead)", al_dr);
-        signed_summary("DR across (+right)", ac_dr);
-        signed_summary("EKF along", al_ekf);
-        signed_summary("EKF across", ac_ekf);
+        signed_summary("EKF along (+ahead)", al_ekf);
+        signed_summary("EKF across (+right)", ac_ekf);
         std::println("  {:<22} median {:.2f}  p90 {:.2f}", "error / sigma", percentile(ratio, 0.5), percentile(ratio, 0.9));
     }
     if(ekf.count > 0) {

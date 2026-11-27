@@ -14,13 +14,7 @@
 #include <valhalla/tyr/actor.h>
 #pragma GCC diagnostic pop
 
-// valhalla/midgard/logging.h defines its own LOG_* macros; use cutil's
-#undef LOG_ERROR
-#undef LOG_WARN
-#undef LOG_INFO
-#undef LOG_DEBUG
-#undef LOG_TRACE
-#include "../core/log.hpp"
+#include "valhalla-log.hpp"
 
 namespace {
 // decode a Valhalla polyline6 string into lat/lon

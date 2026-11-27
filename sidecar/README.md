@@ -50,7 +50,7 @@ sidecar/
     mapview/             .nmap を 1 枚の PNG に描く確認ツール（--bench で描画時間）
     routecmp/            同じ 2 点を探索条件ごとに比べる表を出すツール
     mmtest/              オンライン map matching（src/nav/valhalla-matcher.cpp）に軌跡を流す確認ツール
-    poseval/             走行の GNSS + RCN の記録で測位（PoseEkf・DeadReckoning・直線）を比べるツール
+    poseval/             走行の GNSS + RCN の記録で測位（PoseEkf・直線）を比べるツール
     verify/              β1 の総合検証で使ったスクリプト（run.sh, check-log.py）
   valhalla/            Valhalla のフォーク: upstream-commit、patches/、build.sh、build-tiles.sh、
                        valhalla.json.in、default-speeds-japan.json、test/

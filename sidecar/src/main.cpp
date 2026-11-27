@@ -16,10 +16,7 @@ auto main(const int argc, char** const argv) -> int {
 
     // SIGINT / SIGTERM go to App's signalfd: block them before any thread
     // starts (threads inherit the mask)
-    auto mask = sigset_t();
-    sigemptyset(&mask);
-    sigaddset(&mask, SIGINT);
-    sigaddset(&mask, SIGTERM);
+    const auto mask = quit_signals();
     pthread_sigmask(SIG_BLOCK, &mask, nullptr);
 
     const auto opts = parse_args(argc, argv);

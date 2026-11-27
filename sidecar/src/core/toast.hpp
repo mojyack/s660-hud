@@ -33,5 +33,5 @@ struct Toasts {
     auto show(Toast t) -> void;
     // remaining fraction 1..0, or nullopt when none is shown
     auto remaining() -> std::optional<float>;
-    auto draw(const Renderer& r, TextCache& text, int w, int h) -> void;
+    auto draw(const Renderer& r, TextCache& text) -> void;
 };

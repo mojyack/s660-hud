@@ -15,11 +15,6 @@ constexpr auto pill_bg   = Color{2, 3, 8, 115}; // #020308 at .45
 constexpr auto title_x0 = 24.f, title_w = 432.f; // title area (scrolls when wider)
 constexpr auto sw        = 2.4f;               // icon stroke
 
-auto with_a(Color c, const float a) -> Color {
-    c.a = uint8_t(std::clamp(c.a * a, 0.f, 255.f));
-    return c;
-}
-
 auto fmt_time(const double s) -> std::string {
     const auto n = int(std::max(0.0, s));
     return std::format("{}:{:02}", n / 60, n % 60);
@@ -37,10 +32,7 @@ auto mq_offset(const int tw, const double pos) -> float {
 
 // --- 20x20 icons, stroked with round caps and joins, at origin o ---
 auto seg(GeomBatch& b, const FPoint o, const FPoint p, const FPoint q, const Color c, const float w = sw) -> void {
-    const auto a = FPoint{o.x + p.x, o.y + p.y}, z = FPoint{o.x + q.x, o.y + q.y};
-    b.line(a, z, w, c);
-    b.disc(a, w / 2, c, 8);
-    b.disc(z, w / 2, c, 8);
+    b.stroke({o.x + p.x, o.y + p.y}, {o.x + q.x, o.y + q.y}, w, c);
 }
 
 auto path(GeomBatch& b, const FPoint o, const std::initializer_list<FPoint> pts, const Color c) -> void {
@@ -52,9 +44,7 @@ auto path(GeomBatch& b, const FPoint o, const std::initializer_list<FPoint> pts,
 auto cubic(GeomBatch& b, const FPoint o, const FPoint p0, const FPoint p1, const FPoint p2, const FPoint p3, const Color c) -> void {
     auto prev = p0;
     for(auto i = 1; i <= 8; i += 1) {
-        const auto t = i / 8.f, u = 1 - t;
-        const auto p = FPoint{u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
-                              u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y};
+        const auto p = cubic_at(p0, p1, p2, p3, i / 8.f);
         seg(b, o, prev, p, c);
         prev = p;
     }
@@ -159,7 +149,7 @@ auto MusicScreen::make_view() -> View {
     v.no            = int(v.t - lib.tracks.data()) - v.al->first + 1;
     v.total         = v.al->count;
     v.tw            = text->width(FontSize::lg, v.t->title);
-    v.sub           = text->fit(FontSize::sm, (v.t->artist.empty() ? v.al->artist : v.t->artist) + " — " + v.al->name, 440);
+    v.sub           = text->fit(FontSize::sm, lib.byline(*v.t), 440);
     v.len           = fmt_time(v.t->duration);
     v.num           = std::to_string(v.no);
     v.tot           = "/ " + std::to_string(v.total);
@@ -193,8 +183,8 @@ auto MusicScreen::update(const double dt, const bool shown) -> void {
             slot ^= 1;
             has[slot] = c.ok;
             if(c.ok) {
-                r->upload_rgb(art[slot], Cover::art_size, Cover::art_size, c.art.data());
-                r->upload_rgb(bg[slot], Cover::bg_w, Cover::bg_h, c.bg.data());
+                Renderer::upload(art[slot], Cover::art_size, Cover::art_size, c.art.data());
+                Renderer::upload(bg[slot], Cover::bg_w, Cover::bg_h, c.bg.data());
             }
             start_change(std::move(pending_view), true);
         }
@@ -262,13 +252,13 @@ auto MusicScreen::draw_texts(const View& v, const float a, const float dy) -> vo
     if(a <= 0.003f || v.t == nullptr) {
         return;
     }
-    const auto top = 182 + dy - text->fonts[size_t(FontSize::lg)].ascent;
+    const auto top = 182 + dy - text->ascent(FontSize::lg);
     if(v.tw <= title_w) {
         text->draw(FontSize::lg, v.t->title, canvas_w / 2.f, top, Align::center, with_a(colors::txt, a));
     } else {
         // scrolling: clipped to the title area, the outer 4% on each side fade
         // out in steps (one clip per step: no extra pass, no mask texture)
-        const auto cy = int(std::floor(top)) - 2, ch = text->fonts[size_t(FontSize::lg)].height + 4;
+        const auto cy = int(std::floor(top)) - 2, ch = text->height(FontSize::lg) + 4;
         const auto draw_in = [&](const int x0, const int x1, const float k) {
             const auto rc = Rect{x0, cy, x1 - x0, ch};
             r->clip(&rc);
@@ -291,7 +281,7 @@ auto MusicScreen::draw_texts(const View& v, const float a, const float dy) -> vo
         draw_in(x0 + edge(n), x1 - edge(n), 1);
         r->clip(nullptr);
     }
-    text->draw(FontSize::sm, v.sub, canvas_w / 2.f, 208 + dy - text->fonts[size_t(FontSize::sm)].ascent, Align::center, with_a(colors::txt, .8f * a));
+    text->draw(FontSize::sm, v.sub, canvas_w / 2.f, 208 + dy - text->ascent(FontSize::sm), Align::center, with_a(colors::txt, .8f * a));
 }
 
 auto MusicScreen::draw_pills() -> void {
@@ -326,15 +316,10 @@ auto MusicScreen::draw_pills() -> void {
             return;
         }
         const auto nw = text->width(FontSize::mdb, v.num);
-        text->draw(FontSize::mdb, v.num, 42, 29 + dy - text->fonts[size_t(FontSize::mdb)].ascent, Align::left, with_a(colors::txt, a));
-        text->draw(FontSize::sm, v.tot, 42.f + nw + 4, 29 + dy - text->fonts[size_t(FontSize::sm)].ascent, Align::left, with_a(colors::sub, a));
+        text->draw(FontSize::mdb, v.num, 42, 29 + dy - text->ascent(FontSize::mdb), Align::left, with_a(colors::txt, a));
+        text->draw(FontSize::sm, v.tot, 42.f + nw + 4, 29 + dy - text->ascent(FontSize::sm), Align::left, with_a(colors::sub, a));
     };
-    if(changing) {
-        num(prev, 1 - ke, -10 * ke);
-        num(cur, ke, 10 * (1 - ke));
-    } else {
-        num(cur, 1, 0);
-    }
+    each_view([&](const View& v, const float a, const float shift) { num(v, a, 10 * shift); });
     r->clip(nullptr);
 }
 
@@ -342,13 +327,9 @@ auto MusicScreen::draw_pills() -> void {
 auto MusicScreen::draw_empty(const float a) -> void {
     r->vgrad(0, 0, canvas_w, canvas_h, with_a(colors::bg0, a), with_a(colors::bg1, a));
     const auto cx = canvas_w / 2.f;
-    text->draw_centered(FontSize::xl, "♪", cx, 56 + text->fonts[size_t(FontSize::xl)].height / 2.f, with_a(colors::off, a));
+    text->draw_centered(FontSize::xl, "♪", cx, 56 + text->height(FontSize::xl) / 2.f, with_a(colors::off, a));
     for(const auto& [c, size, y, col] : {std::tuple{&empty_t, FontSize::md, 140.f, colors::txt}, {&empty_h, FontSize::xs, 172.f, colors::sub}}) {
-        const auto top = y - text->fonts[size_t(size)].ascent;
-        if(c->out() > 0.003f) {
-            text->draw(size, c->prev, cx, top, Align::center, with_a(col, a * c->out()));
-        }
-        text->draw(size, c->cur, cx, top, Align::center, with_a(col, a * c->in()));
+        c->draw([&](const std::string& m, const float k) { text->draw(size, m, cx, y - text->ascent(size), Align::center, with_a(col, a * k)); });
     }
 }
 
@@ -388,12 +369,7 @@ auto MusicScreen::render_player() -> void {
         batch.flush(*r);
     }
 
-    if(changing) {
-        draw_texts(prev, 1 - ke, -6 * ke);
-        draw_texts(cur, ke, 6 * (1 - ke));
-    } else {
-        draw_texts(cur, 1, 0);
-    }
+    each_view([&](const View& v, const float a, const float shift) { draw_texts(v, a, 6 * shift); });
 
     // position: jumps to the new track's position on a change (a running-back bar looked odd)
     const auto p = cur.t->duration > 0 ? float(std::clamp(cur.pos / cur.t->duration, 0.0, 1.0)) : 0.f;
@@ -402,25 +378,16 @@ auto MusicScreen::render_player() -> void {
         batch.round_rect(60, 226, w, 4, std::min(2.f, w / 2), mix(colors::txt, colors::sub, pause_k.value()));
     }
     batch.flush(*r);
-    const auto xs_top = 231.f - text->fonts[size_t(FontSize::xs)].ascent;
+    const auto xs_top = 231.f - text->ascent(FontSize::xs);
     const auto times  = [&](const View& v, const float a) {
         if(a > 0.003f) {
             text->draw(FontSize::xs, fmt_time(v.pos), 52, xs_top, Align::right, with_a(colors::txt, a));
             text->draw(FontSize::xs, v.len, 428, xs_top, Align::left, with_a(colors::txt, a));
         }
     };
-    if(changing) {
-        times(prev, 1 - ke);
-        times(cur, ke);
-    } else {
-        times(cur, 1);
-    }
+    each_view([&](const View& v, const float a, float) { times(v, a); });
 
     draw_pills();
 
-    const auto ny = 258.f - text->fonts[size_t(FontSize::xs)].ascent;
-    if(next.out() > 0.003f) {
-        text->draw(FontSize::xs, next.prev, canvas_w / 2.f, ny, Align::center, with_a(colors::txt, .7f * next.out()));
-    }
-    text->draw(FontSize::xs, next.cur, canvas_w / 2.f, ny, Align::center, with_a(colors::txt, .7f * next.in()));
+    next.draw([&](const std::string& n, const float a) { text->draw(FontSize::xs, n, canvas_w / 2.f, 258.f - text->ascent(FontSize::xs), Align::center, with_a(colors::txt, .7f * a)); });
 }

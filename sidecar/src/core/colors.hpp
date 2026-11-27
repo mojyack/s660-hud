@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 
 #include "geom.hpp"
@@ -17,6 +18,12 @@ inline auto mix(const Color a, const Color b, const float t) -> Color {
         return uint8_t(x + (y - x) * t);
     };
     return Color{l(a.r, b.r), l(a.g, b.g), l(a.b, b.b), l(a.a, b.a)};
+}
+
+// c with its opacity multiplied by a (fades)
+inline auto with_a(Color c, const float a) -> Color {
+    c.a = uint8_t(std::clamp(c.a * a, 0.f, 255.f));
+    return c;
 }
 
 namespace colors {

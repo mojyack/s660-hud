@@ -332,10 +332,11 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
         // the course is noise when slow (f.heading is the last one then)
         ekf.observe({fix_t, f.pos, f.accuracy / hdop_m * PoseEkf::sigma_per_hdop, f.speed, f.speed > 1.0 ? f.heading : -1});
         if(old) {
-            const auto nw = predict(now, true).pos;
-            blend_e       = blend_e * k + (old->lon - nw.lon) * 111320.0 * std::cos(nw.lat * geo::deg2rad);
-            blend_n       = blend_n * k + (old->lat - nw.lat) * 110540.0;
-            blend_t       = now;
+            const auto nw       = predict(now, true).pos;
+            const auto [de, dn] = geo::delta_en(*old, nw);
+            blend_e             = blend_e * k + de;
+            blend_n             = blend_n * k + dn;
+            blend_t             = now;
         }
     }
     if(!taken) {

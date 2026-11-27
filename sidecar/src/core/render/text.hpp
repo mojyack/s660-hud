@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cmath>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,6 +50,7 @@ struct TextCache {
     };
     struct Font {
         FT_Face face   = nullptr;
+        int     px     = 0; // nominal size
         int     ascent = 0; // px above the baseline
         int     height = 0; // ascent + descent: the text box height
     };
@@ -61,6 +63,7 @@ struct TextCache {
     std::unordered_map<uint64_t, Glyph>       glyphs; // (size << 32 | codepoint)
     GLuint                                    atlas = 0;
     int                                       pen_x = 0, pen_y = 0, row_h = 0; // shelf packer
+    GeomBatch                                 batch;
 
     // hud: the HUD's font file in memory (must outlive the cache)
     auto init(const Renderer& r, const char* regular, const char* bold, std::span<const unsigned char> hud) -> bool; // open() + init_gl()
@@ -74,8 +77,6 @@ struct TextCache {
     auto glyph(FontSize size, char32_t cp) -> const Glyph*;
     auto clear_atlas() -> void;
 
-    // pixel size of a string (height: the font's text box)
-    auto measure(FontSize size, std::string_view s, int* w, int* h) -> void;
     // `s` as is if it is at most `max_w` px wide, else cut at a character
     // boundary with "…" appended
     auto fit(FontSize size, const std::string& s, int max_w) -> std::string;
@@ -91,6 +92,17 @@ struct TextCache {
     auto draw_scaled(FontSize size, std::string_view s, float x, float base_y, float scale, Align align, Color c) -> void;
     auto ascent(const FontSize size) const -> int {
         return fonts[size_t(size)].ascent;
+    }
+    auto height(const FontSize size) const -> int {
+        return fonts[size_t(size)].height;
+    }
+    auto px(const FontSize size) const -> int {
+        return fonts[size_t(size)].px;
+    }
+    // the top y that centres `size` on cy (the text box is 1.45 em tall, the
+    // glyphs' visual centre ~0.74 em below its top: Noto CJK)
+    auto center_top(const FontSize size, const float cy) const -> float {
+        return std::round(cy - px(size) * 0.74f);
     }
     // draw `s` with its ink box (not the advance / line box) centred on (cx, cy)
     // (numerals in a round sign)

@@ -241,8 +241,7 @@ auto DummyGnss::add_noise(Fix& fix, const double dt) -> void {
     const auto w = noise_m * std::sqrt(1 - a * a);
     bias_e       = bias_e * a + w * g(rng);
     bias_n       = bias_n * a + w * g(rng);
-    fix.pos.lat += bias_n / 110540.0;
-    fix.pos.lon += bias_e / (111320.0 * std::cos(fix.pos.lat * geo::deg2rad));
+    fix.pos      = geo::shift_en(fix.pos, bias_e, bias_n);
     fix.accuracy = noise_m;
 }
 

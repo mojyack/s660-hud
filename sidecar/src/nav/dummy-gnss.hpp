@@ -84,10 +84,6 @@ struct DummyGnss final : PositionSource {
         v        = 0;
     }
 
-    auto route_length() const -> double {
-        return cum.empty() ? 0.0 : cum.back();
-    }
-
     auto sample(double sim_time) -> Fix override;
     auto add_noise(Fix& fix, double dt) -> void;
 

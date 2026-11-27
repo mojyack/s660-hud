@@ -33,13 +33,10 @@ auto fmt_clock(const double seconds_of_day) -> std::string {
 }
 
 namespace {
-// nominal pixel size of each FontSize (TextCache::init)
-constexpr float font_px[] = {13, 15, 20, 28, 36, 20, 12, 16};
-
-// TextCache draws from the top of the line box (Noto CJK: 1.45 em tall, the
-// glyphs' visual centre ~0.74 em below the top): top y that centres `f` on cy
-auto text_top(const FontSize f, const float cy) -> float {
-    return std::round(cy - font_px[size_t(f)] * 0.74f);
+// Valhalla's turn_degree (0..359, clockwise) as -179..180 (+ = right)
+auto signed_degree(const int turn_degree) -> int {
+    const auto d = ((turn_degree % 360) + 360) % 360;
+    return d > 180 ? d - 360 : d;
 }
 
 auto dir_angle_deg(const TurnDir dir) -> double {
@@ -74,10 +71,7 @@ auto is_right(const TurnDir d) -> bool {
 // exit angle of a turn (deg, 0 = straight on, + = right): Valhalla's
 // turn_degree when it agrees with the direction class, else the class's nominal angle
 auto turn_angle(const TurnDir dir, const int turn_degree) -> double {
-    auto td = double(((turn_degree % 360) + 360) % 360);
-    if(td > 180) {
-        td -= 360;
-    }
+    const auto td      = double(signed_degree(turn_degree));
     const auto nominal = dir_angle_deg(dir);
     if(dir == TurnDir::straight || dir == TurnDir::none) {
         return std::abs(td) < 30 ? td : 0.0;
@@ -187,14 +181,10 @@ auto draw_maneuver_icon(GeomBatch& b, const float cx, const float cy, const floa
     switch(type) {
     case ManeuverType::roundabout: {
         // left-hand traffic: clockwise on screen, entering at the bottom
-        ip.shaft        = std::max(3.f, 11 * u);
-        const auto c    = FPoint{0, -6};
-        const auto R    = 24.f;
-        auto       tdeg = float(((turn_degree % 360) + 360) % 360);
-        if(tdeg > 180) {
-            tdeg -= 360;
-        }
-        const auto th = tdeg * pi_f / 180.f;
+        ip.shaft      = std::max(3.f, 11 * u);
+        const auto c  = FPoint{0, -6};
+        const auto R  = 24.f;
+        const auto th = float(signed_degree(turn_degree)) * pi_f / 180.f;
         // exit heading th (0 = up, + = right) -> screen angle of the exit point
         auto alpha = std::atan2(-std::cos(th), std::sin(th)) * 180.f / pi_f;
         while(alpha <= 90 + 20) {
@@ -245,8 +235,7 @@ auto draw_maneuver_icon(GeomBatch& b, const float cx, const float cy, const floa
     default: {
         if(dir == TurnDir::uturn) {
             // U-turn, to the right unless Valhalla says left (turn_degree 181..359)
-            const auto td = ((turn_degree % 360) + 360) % 360;
-            const auto sx = (td > 180 && td < 360) ? -1.f : 1.f;
+            const auto sx = signed_degree(turn_degree) < 0 ? -1.f : 1.f;
             auto       s  = Stroke{};
             s.pts.push_back({-sx * 18, 46});
             auto arc = std::vector<FPoint>();
@@ -302,12 +291,12 @@ auto draw_maneuver_icon(GeomBatch& b, const float cx, const float cy, const floa
 
 auto draw_shield(const Renderer& r, TextCache& text, const FontSize f, const std::string& ref, const float x, const float cy, const bool expressway) -> float {
     const auto tw = float(text.width(f, ref));
-    const auto h  = font_px[size_t(f)] + 4;
+    const auto h  = float(text.px(f) + 4);
     const auto w  = std::max(h, tw + 10);
     const auto bg = expressway ? Color{24, 110, 62} : Color{36, 78, 170};
     r.fill_rect(x, cy - h / 2, w, h, colors::txt);
     r.fill_rect(x + 2, cy - h / 2 + 2, w - 4, h - 4, bg);
-    text.draw(f, ref, x + w / 2, text_top(f, cy), Align::center, colors::txt);
+    text.draw(f, ref, x + w / 2, text.center_top(f, cy), Align::center, colors::txt);
     return w;
 }
 
@@ -326,16 +315,10 @@ auto turns_left(const UiState& s) -> bool {
     switch(s.next_type) {
     case ManeuverType::exit:
         return is_left(s.next_dir) || s.next_dir == TurnDir::none || s.next_dir == TurnDir::straight;
-    case ManeuverType::roundabout: {
-        const auto td = ((s.next_turn_degree % 360) + 360) % 360;
-        return td > 180;
-    }
+    case ManeuverType::roundabout:
+        return signed_degree(s.next_turn_degree) < 0;
     case ManeuverType::turn:
-        if(s.next_dir == TurnDir::uturn) {
-            const auto td = ((s.next_turn_degree % 360) + 360) % 360;
-            return td > 180 && td < 360;
-        }
-        return is_left(s.next_dir);
+        return s.next_dir == TurnDir::uturn ? signed_degree(s.next_turn_degree) < 0 : is_left(s.next_dir);
     default:
         return is_left(s.next_dir);
     }
@@ -460,10 +443,6 @@ auto panel_differs(const UiState& a, const UiState& b) -> bool {
            a.next_road != b.next_road || a.next_ref != b.next_ref || a.next_toward != b.next_toward ||
            (a.route_id == b.route_id && a.next_index != b.next_index);
 }
-
-auto lerp(const float a, const float b, const float t) -> float {
-    return a + (b - a) * t;
-}
 } // namespace
 
 auto Ui::update(const UiState& s, double dt) -> void {
@@ -474,13 +453,7 @@ auto Ui::update(const UiState& s, double dt) -> void {
     // enlarge panel: the content follows the state while open, crossfades to
     // the next point, and stays as it was while the panel slides out
     const auto open = panel_open(s);
-    if(open && panel.t == 0) {
-        panel_s.reset(s);
-    } else if(open) {
-        panel_s.update(s, panel_differs(panel_s.cur, s), dt);
-    } else {
-        panel_s.k.step(true, dt);
-    }
+    panel_s.follow(s, open, open && panel_differs(panel_s.cur, s), panel.t == 0, dt);
     panel.step(open, dt);
 
     band_s.update(s, band_differs(band_s.cur, s), dt);
@@ -499,23 +472,11 @@ auto Ui::update(const UiState& s, double dt) -> void {
 
     // the notice keeps its last text while it fades out
     const auto n = notice_for(s);
-    if(n.msg != nullptr && notice.t == 0) {
-        notice_s.reset(n);
-    } else if(n.msg != nullptr) {
-        notice_s.update(n, n.msg != notice_s.cur.msg, dt);
-    } else {
-        notice_s.k.step(true, dt);
-    }
+    notice_s.follow(n, n.msg != nullptr, n.msg != notice_s.cur.msg, notice.t == 0, dt);
     notice.step(n.msg != nullptr, dt);
 
     // enforcement tile: the content keeps its last state while it slides out
-    if(s.enf.active && enf.t == 0) {
-        enf_s.reset(s.enf);
-    } else if(s.enf.active) {
-        enf_s.update(s.enf, s.enf.idx != enf_s.cur.idx, dt);
-    } else {
-        enf_s.k.step(true, dt);
-    }
+    enf_s.follow(s.enf, s.enf.active, s.enf.idx != enf_s.cur.idx, enf.t == 0, dt);
     enf.dur = s.enf.active ? 0.3f : 0.25f;
     enf.step(s.enf.active, dt);
     enf_over.step(s.enf.active && s.enf.over, dt);
@@ -532,13 +493,7 @@ auto Ui::update(const UiState& s, double dt) -> void {
     const bool        on[]     = {true, s.use_tolls, s.winding, s.wide, true, true};
     for(auto i = size_t(0); i < chips.size(); i += 1) {
         auto& c = chips[i];
-        if(c.shown.t == 0) {
-            c.label.reset(labels[i]);
-        } else if(shown[i]) {
-            c.label.update(labels[i], c.label.cur != labels[i], dt);
-        } else {
-            c.label.k.step(true, dt);
-        }
+        c.label.follow(labels[i], shown[i], c.label.cur != labels[i], c.shown.t == 0, dt);
         c.shown.step(shown[i], dt);
         c.on.step(on[i], dt);
     }
@@ -550,16 +505,14 @@ auto Ui::draw(const Renderer& r, TextCache& text, const UiState& s, const int w,
         draw_enlarge_panel(r, text, w, h, draw_panel_map);
     }
     draw_info_band(r, text, s, w, h);
-    draw_status(r, text, s, w, h);
-    draw_notices(r, text, s, w, h);
+    draw_status(r, text, w);
+    draw_notices(r, text, w);
     if(enf.t > 0) {
         draw_enf_tile(r, text, w, h);
     }
 }
 
-auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
-    (void)s;
-    (void)h;
+auto Ui::draw_notices(const Renderer& r, TextCache& text, const int w) -> void {
     // one pill under the status strip, centred over the live map: drops in
     // fading, rises fading out; a new text crossfades and the pill resizes
     if(notice.t == 0) {
@@ -576,7 +529,7 @@ auto Ui::draw_notices(const Renderer& r, TextCache& text, const UiState& s, cons
     const auto  bw   = std::round(tw + 20);
     const auto  bh   = 24.f;
     const auto  by   = std::round(status_h + 4 - 8 * (1 - v));
-    const auto  ty   = text_top(FontSize::sm, by + bh / 2 - 1);
+    const auto  ty   = text.center_top(FontSize::sm, by + bh / 2 - 1);
     r.set_alpha(v);
     r.fill_rect(cx - bw / 2, by, bw, bh, colors::band_bg);
     r.fill_rect(cx - bw / 2, by + bh - 2, bw, 2, mix(prev.col, cur.col, k));
@@ -596,49 +549,46 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
     r.fill_rect(0, by, float(w), 2, colors::dim);
 
     // the arrow / mode crossfades when it changes (the numbers just count)
-    if(band_s.out() > 0) {
-        draw_band_content(r, text, band_s.prev, cy, band_s.out());
-    }
-    draw_band_content(r, text, band_s.cur, cy, band_s.in());
+    band_s.draw([&](const UiState& b, const float a) { draw_band_content(r, text, b, cy, a); });
     r.set_alpha(1);
 
     // right: speed
     auto spd = std::array<char, 16>();
     std::snprintf(spd.data(), spd.size(), "%d", int(std::round(s.speed_mps * 3.6)));
     // red while over the limit of the warned point
-    text.draw(FontSize::lg, spd.data(), w - 40.f, text_top(FontSize::lg, cy), Align::right, mix(colors::txt, colors::red, enf_over.value()));
-    text.draw(FontSize::xs, "km/h", w - 4.f, text_top(FontSize::xs, cy + 3), Align::right, colors::sub);
+    text.draw(FontSize::lg, spd.data(), w - 40.f, text.center_top(FontSize::lg, cy), Align::right, mix(colors::txt, colors::red, enf_over.value()));
+    text.draw(FontSize::xs, "km/h", w - 4.f, text.center_top(FontSize::xs, cy + 3), Align::right, colors::sub);
 }
 
 auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s, const float cy, const float alpha) -> void {
     r.set_alpha(alpha);
     // label (xs) followed by a value (md) on the same visual centre line
     const auto label = [&](const float x, const std::string& l) {
-        text.draw(FontSize::xs, l, x, text_top(FontSize::xs, cy + 2), Align::left, colors::sub);
+        text.draw(FontSize::xs, l, x, text.center_top(FontSize::xs, cy + 2), Align::left, colors::sub);
         return x + text.width(FontSize::xs, l) + 4;
     };
     const auto pair = [&](const float x, const std::string& l, const std::string& value) {
-        text.draw(FontSize::md, value, label(x, l), text_top(FontSize::md, cy), Align::left, colors::txt);
+        text.draw(FontSize::md, value, label(x, l), text.center_top(FontSize::md, cy), Align::left, colors::txt);
     };
 
     if(!s.has_route) {
         const auto* const msg = s.positioning ? "測位中…" : s.routing ? "探索中…"
                                                                       : "ルートなし";
-        text.draw(FontSize::sm, msg, 10, text_top(FontSize::sm, cy), Align::left, colors::sub);
+        text.draw(FontSize::sm, msg, 10, text.center_top(FontSize::sm, cy), Align::left, colors::sub);
     } else if(s.arrived) {
-        text.draw(FontSize::sm, "目的地に到着", 10, text_top(FontSize::sm, cy), Align::left, colors::green);
+        text.draw(FontSize::sm, "目的地に到着", 10, text.center_top(FontSize::sm, cy), Align::left, colors::green);
     } else {
         // left: next maneuver icon + distance
         // (off the route the next maneuver's distance means nothing: greyed out)
         draw_maneuver_icon(batch, 16, cy, 26, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route);
         batch.flush(r);
-        text.draw(FontSize::md, s.off_route ? std::string("--") : fmt_distance(s.dist_to_next_m), 34, text_top(FontSize::md, cy), Align::left,
+        text.draw(FontSize::md, s.off_route ? std::string("--") : fmt_distance(s.dist_to_next_m), 34, text.center_top(FontSize::md, cy), Align::left,
                   s.off_route ? colors::sub : colors::txt);
         // centre: remaining distance + ETA
         pair(128, "残り", fmt_distance(s.remaining_m));
         // the ETA crossfades between "計測中" and the clock (which then just counts)
         const auto vx = label(248, "到着");
-        const auto vy = text_top(FontSize::md, cy);
+        const auto vy = text.center_top(FontSize::md, cy);
         for(const auto measuring : {true, false}) {
             const auto a = (measuring == eta_s.cur ? eta_s.in() : 0.f) + (measuring == eta_s.prev && eta_s.prev != eta_s.cur ? eta_s.out() : 0.f);
             if(a <= 0) {
@@ -646,7 +596,7 @@ auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s,
             }
             r.set_alpha(alpha * a);
             if(measuring) {
-                text.draw(FontSize::sm, "計測中", vx, text_top(FontSize::sm, cy), Align::left, colors::sub);
+                text.draw(FontSize::sm, "計測中", vx, text.center_top(FontSize::sm, cy), Align::left, colors::sub);
             } else {
                 text.draw(FontSize::md, fmt_clock(s.eta_clock_sec >= 0 ? s.eta_clock_sec : eta_last), vx, vy, Align::left, colors::txt);
             }
@@ -684,18 +634,15 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const int w, con
         r.set_alpha(a);
         r.fill_rect(ab.x + dx, ab.y, ab.w, ab.h, colors::band_bg);
     };
-    const auto out   = panel_s.out();
     const auto moved = panel_arrow_rect(panel_s.prev, w, h).x != panel_arrow_rect(panel_s.cur, w, h).x;
     if(panel_s.k.t < 1 && moved) {
         box(panel_s.prev, 1 - panel_s.k.value());
     }
     box(panel_s.cur, panel_s.k.t < 1 && moved ? panel_s.k.value() : 1.f);
-    if(out > 0) {
-        r.set_alpha(out);
-        draw_panel_content(r, text, panel_s.prev, w, h, dx);
-    }
-    r.set_alpha(panel_s.in());
-    draw_panel_content(r, text, panel_s.cur, w, h, dx);
+    panel_s.draw([&](const UiState& ps, const float a) {
+        r.set_alpha(a);
+        draw_panel_content(r, text, ps, w, h, dx);
+    });
     r.set_alpha(1);
 
     // divider between the panel and the live map on the right
@@ -717,15 +664,14 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
         auto tg = panel_tag_rect(s, w, h);
         tg.x += dx;
         r.fill_rect(tg.x, tg.y, tg.w, tg.h, colors::band_bg);
-        text.draw(FontSize::xs, "高速", tg.x + tg.w / 2, text_top(FontSize::xs, tg.y + tg.h / 2), Align::center, colors::orange);
+        text.draw(FontSize::xs, "高速", tg.x + tg.w / 2, text.center_top(FontSize::xs, tg.y + tg.h / 2), Align::center, colors::orange);
     }
 
     // row 1: countdown distance + bar
     const auto tx   = p.x + 8;
-    const auto tmax = int(p.w - 16);
     const auto r1   = m.y + m.h + 19;
     const auto dist = fmt_distance(s.dist_to_next_m);
-    text.draw(FontSize::lg, dist, tx, text_top(FontSize::lg, r1), Align::left, colors::txt);
+    text.draw(FontSize::lg, dist, tx, text.center_top(FontSize::lg, r1), Align::left, colors::txt);
     {
         // countdown bar: full at the panel threshold (300 m / 1 km), empties at the point
         const auto full = s.next_is_highway ? 1000.0 : 300.0;
@@ -755,7 +701,7 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
         if(text.width(f, name) > avail && f != FontSize::xs) {
             f = f == FontSize::md ? FontSize::sm : FontSize::xs;
         }
-        text.draw(f, text.fit(f, name, avail), x, text_top(f, cy), Align::left, col);
+        text.draw(f, text.fit(f, name, avail), x, text.center_top(f, cy), Align::left, col);
     };
     if(s.next_type == ManeuverType::destination) {
         name_line(r2, "", "目的地", FontSize::md, colors::txt);
@@ -778,12 +724,9 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
         // nothing named: say what to do
         name_line(r2, "", maneuver_phrase(s), FontSize::md, colors::txt);
     }
-    (void)tmax;
 }
 
-auto Ui::draw_status(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
-    (void)s;
-    (void)h;
+auto Ui::draw_status(const Renderer& r, TextCache& text, const int w) -> void {
     // top-right: heading mode, search conditions, fast-forward, pause. A chip
     // that comes or goes fades while the strip resizes; a new label
     // crossfades; on / off fades the colour and draws / retracts the strike.
@@ -815,12 +758,10 @@ auto Ui::draw_status(const Renderer& r, TextCache& text, const UiState& s, const
         const auto on  = c.on.value();
         const auto col = mix(colors::off, i >= 4 ? colors::orange : colors::cyan, on);
         const auto lx  = std::round(x);
-        if(c.label.out() > 0) {
-            r.set_alpha(sv * c.label.out());
-            text.draw(FontSize::xs, c.label.prev, lx, y, Align::left, col);
-        }
-        r.set_alpha(sv * c.label.in());
-        text.draw(FontSize::xs, c.label.cur, lx, y, Align::left, col);
+        c.label.draw([&](const std::string& l, const float a) {
+            r.set_alpha(sv * a);
+            text.draw(FontSize::xs, l, lx, y, Align::left, col);
+        });
         if(on < 1) {
             // off: struck through, so "off" doesn't rely on the colour alone
             r.set_alpha(sv);
@@ -1036,10 +977,10 @@ auto Ui::draw_enf_content(const Renderer& r, TextCache& text, const UiState::Enf
         const auto f = e.limit_kmh >= 100 ? FontSize::smb : FontSize::mdb;
         text.draw_ink_centered(f, num.data(), cx, sy, colors::sign_blue);
     } else {
-        text.draw(FontSize::xs, enf_name(e.kind), cx, text_top(FontSize::xs, sy), Align::center, col);
+        text.draw(FontSize::xs, enf_name(e.kind), cx, text.center_top(FontSize::xs, sy), Align::center, col);
     }
     // remaining distance and its gauge (full at the start, empty at the point)
-    text.draw(FontSize::mdb, fmt_distance(e.dist_m), cx, text_top(FontSize::mdb, box.y + 81), Align::center, colors::txt);
+    text.draw(FontSize::mdb, fmt_distance(e.dist_m), cx, text.center_top(FontSize::mdb, box.y + 81), Align::center, colors::txt);
     batch.rect(box.x + 8, box.y + box.h - 5, box.w - 16, 2, colors::dim);
     batch.rect(box.x + 8, box.y + box.h - 5, (box.w - 16) * std::clamp(e.frac, 0.f, 1.f), 2, col);
     batch.flush(r);

@@ -307,17 +307,12 @@ auto NavScreen::handle_key(const std::string& key) -> bool {
     if(key == "H") {
         north_up = !north_up;
         LOG_INFO(logger, "key H: {}", north_up ? "north-up" : "heading-up");
-    } else if(key == "1") {
-        options.use_tolls = !options.use_tolls;
-        LOG_INFO(logger, "key 1: use_tolls={}", options.use_tolls);
-        request_route(last_fix.pos, moving_heading());
-    } else if(key == "2") {
-        options.winding = !options.winding;
-        LOG_INFO(logger, "key 2: winding={}", options.winding);
-        request_route(last_fix.pos, moving_heading());
-    } else if(key == "3") {
-        options.wide = !options.wide;
-        LOG_INFO(logger, "key 3: wide={}", options.wide);
+    } else if(key == "1" || key == "2" || key == "3") {
+        const auto [flag, name] = key == "1"   ? std::pair{&options.use_tolls, "use_tolls"}
+                                  : key == "2" ? std::pair{&options.winding, "winding"}
+                                               : std::pair{&options.wide, "wide"};
+        *flag                   = !*flag;
+        LOG_INFO(logger, "key {}: {}={}", key, name, *flag);
         request_route(last_fix.pos, moving_heading());
     } else if(key == "D") {
         deviate();
@@ -525,32 +520,30 @@ auto NavScreen::draw_route(const MapView& view, const int w, const int h, const 
     const auto ahead = emphasis ? colors::route_hi : colors::route;
     for(const auto pass : {0, 1}) {
         const auto wd = pass == 0 ? wfill + 4 * grow : wfill;
+        // a segment with a round join at its start
+        const auto seg = [&](const FPoint a, const FPoint b, const Color c) {
+            geom.line(a, b, wd, c);
+            geom.disc(a, wd / 2, c, 10);
+        };
         for(auto i = size_t(1); i < route_px.size(); i += 1) {
             auto a = route_px[i - 1];
             auto b = route_px[i];
             if(off(a, b)) {
                 continue;
             }
-            if(pass == 0) {
-                geom.line(a, b, wd, colors::route_casing);
-                geom.disc(a, wd / 2, colors::route_casing, 10);
-                continue;
-            }
             const auto c0 = route_cum[i - 1];
             const auto c1 = route_cum[i];
-            if(c1 <= along_m) {
-                geom.line(a, b, wd, colors::route_passed);
-                geom.disc(a, wd / 2, colors::route_passed, 10);
+            if(pass == 0) {
+                seg(a, b, colors::route_casing);
+            } else if(c1 <= along_m) {
+                seg(a, b, colors::route_passed);
             } else if(c0 >= along_m) {
-                geom.line(a, b, wd, ahead);
-                geom.disc(a, wd / 2, ahead, 10);
+                seg(a, b, ahead);
             } else {
                 const auto t = float((along_m - c0) / std::max(1e-6, c1 - c0));
                 const auto m = FPoint{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
-                geom.line(a, m, wd, colors::route_passed);
-                geom.disc(a, wd / 2, colors::route_passed, 10);
-                geom.line(m, b, wd, ahead);
-                geom.disc(m, wd / 2, ahead, 10);
+                seg(a, m, colors::route_passed);
+                seg(m, b, ahead);
             }
         }
         const auto last = route_px.back();
@@ -733,22 +726,16 @@ auto NavScreen::update(const double real_dt) -> void {
     // where the car is drawn (and the map / phone / searches see it): on the
     // route while following it, else on the matched road, else the raw fix
     {
-        const auto ns = [](const LatLon to, const LatLon from) { return (to.lat - from.lat) * 110540.0; };
-        const auto ew = [](const LatLon to, const LatLon from) { return (to.lon - from.lon) * 111320.0 * std::cos(from.lat * geo::deg2rad); };
         if(tracker.has && track.off_route_m <= RouteTracker::off_dist_m) {
-            match_tn = ns(track.snapped, last_fix.pos);
-            match_te = ew(track.snapped, last_fix.pos);
+            std::tie(match_te, match_tn) = geo::delta_en(track.snapped, last_fix.pos);
         } else if(match.valid && match.dist_m <= 60) {
-            match_tn = ns(match.pos, match.fix_pos);
-            match_te = ew(match.pos, match.fix_pos);
+            std::tie(match_te, match_tn) = geo::delta_en(match.pos, match.fix_pos);
         } else {
             match_tn = match_te = 0;
         }
-        const auto k = 1.0 - std::exp(-std::max(0.0, real_dt) / 0.3);
-        match_e += (match_te - match_e) * k;
-        match_n += (match_tn - match_n) * k;
-        last_fix.pos.lat += match_n / 110540.0;
-        last_fix.pos.lon += match_e / (111320.0 * std::cos(last_fix.pos.lat * geo::deg2rad));
+        match_e      = approach(match_e, match_te, real_dt, 0.3);
+        match_n      = approach(match_n, match_tn, real_dt, 0.3);
+        last_fix.pos = geo::shift_en(last_fix.pos, match_e, match_n);
     }
     // the held search, from the first fix (keeping its direction once moving)
     if(wait_fix && last_fix.valid) {
@@ -1050,22 +1037,13 @@ auto NavScreen::draw_enf_icons(const MapView& view) -> void {
     // move smoothly with the map, and together (like the map labels)
     if(enf_sheet == 0) {
         const auto px = enf_icon_sheet();
-        renderer->upload_rgb(enf_sheet, enf_cell * enf_kinds, enf_cell, px.data(), GL_RGBA);
+        Renderer::upload(enf_sheet, enf_cell * enf_kinds, enf_cell, px.data(), GL_RGBA);
     }
     renderer->set_alpha(enf_icons.value());
-    const auto white_f = FColor{1, 1, 1, 1};
     for(const auto& v : enf_vis) {
-        const auto kind = enf_db->points[v.idx].kind;
-        const auto x    = v.at.x - enf_cell / 2.f;
-        const auto y    = v.at.y - enf_cell / 2.f;
-        const auto u0   = float(int(kind) - 1) / enf_kinds;
-        const auto u1   = float(int(kind)) / enf_kinds;
-        geom.v.push_back({{x, y}, white_f, {u0, 0}});
-        geom.v.push_back({{x + enf_cell, y}, white_f, {u1, 0}});
-        geom.v.push_back({{x + enf_cell, y + enf_cell}, white_f, {u1, 1}});
-        geom.v.push_back({{x, y + enf_cell}, white_f, {u0, 1}});
-        const auto n = int(geom.v.size()) - 4;
-        geom.idx.insert(geom.idx.end(), {n, n + 1, n + 2, n, n + 2, n + 3});
+        const auto kind = int(enf_db->points[v.idx].kind);
+        geom.sprite(v.at.x - enf_cell / 2.f, v.at.y - enf_cell / 2.f, enf_cell, enf_cell, {255, 255, 255}, float(kind - 1) / enf_kinds, 0,
+                    float(kind) / enf_kinds, 1);
     }
     geom.flush(*renderer, enf_sheet, true);
     for(const auto& v : enf_vis) {

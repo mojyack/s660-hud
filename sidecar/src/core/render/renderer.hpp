@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -40,12 +39,12 @@ struct Renderer {
     // start a frame on an out_w x out_h framebuffer: stretch the canvas to it,
     // or fit it keeping the aspect ratio (centered, black around)
     auto begin_frame(int out_w, int out_h, bool stretch) -> void;
-    // rgb: tex is an RGB image (upload_rgb), tinted by the vertex color
+    // rgb: tex is an RGB image (upload), tinted by the vertex color
     auto geometry(const Vertex* v, int nv, const int* idx, int ni, GLuint tex = 0, bool rgb = false) const -> void;
     // (re)fill an RGB (or `format`) texture (created on first use), linear filtering, clamped
-    auto upload_rgb(GLuint& tex, int w, int h, const uint8_t* px, GLenum format = GL_RGB) const -> void;
-    auto clip(const Rect* rect) const -> void;
-    auto set_alpha(float a) const -> void;
+    static auto upload(GLuint& tex, int w, int h, const uint8_t* px, GLenum format = GL_RGB) -> void;
+    auto        clip(const Rect* rect) const -> void;
+    auto        set_alpha(float a) const -> void;
     // filled rect with box-filtered (antialiased) edges: moves smoothly at
     // fractional px, like text drawn with subpx (map labels)
     auto aa_rect(float x, float y, float w, float h, Color c) const -> void;
@@ -60,62 +59,17 @@ struct Renderer {
         fill_rect(0, 0, float(logical_w), float(logical_h), c);
     }
 
-    // filled quad with a vertical two-color gradient (c0 on p0/p1, c1 on p2/p3)
-    auto quad(const FPoint p[4], const Color c0, const Color c1) const -> void {
-        auto       v  = std::array<Vertex, 4>();
-        const auto f0 = c0.fcolor();
-        const auto f1 = c1.fcolor();
-        for(auto i = 0; i < 4; i += 1) {
-            v[i] = Vertex{p[i], i < 2 ? f0 : f1, {0, 0}};
-        }
-        static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
-        geometry(v.data(), 4, idx, 6);
-    }
-
     auto fill_rect(const float x, const float y, const float w, const float h, const Color c) const -> void {
         vgrad(x, y, w, h, c, c);
     }
 
+    // filled rect with a vertical two-color gradient
     auto vgrad(const float x, const float y, const float w, const float h, const Color top, const Color bot) const -> void {
-        const FPoint p[4] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
-        quad(p, top, bot);
-    }
-
-    // thick line as a quad, width `w` in logical px
-    auto line(const float x0, const float y0, const float x1, const float y1, const float w, const Color c) const -> void {
-        const auto dx = x1 - x0;
-        const auto dy = y1 - y0;
-        const auto l  = std::sqrt(dx * dx + dy * dy);
-        if(l <= 0) {
-            return;
-        }
-        const auto   nx   = -dy / l * w / 2;
-        const auto   ny   = dx / l * w / 2;
-        const FPoint p[4] = {{x0 + nx, y0 + ny}, {x1 + nx, y1 + ny}, {x1 - nx, y1 - ny}, {x0 - nx, y0 - ny}};
-        quad(p, c, c);
-    }
-
-    // filled triangle (used for arrow heads, own-car marker)
-    auto triangle(const FPoint a, const FPoint b, const FPoint c, const Color col) const -> void {
-        const auto           fc     = col.fcolor();
-        Vertex               v[3]   = {{a, fc, {0, 0}}, {b, fc, {0, 0}}, {c, fc, {0, 0}}};
-        static constexpr int idx[3] = {0, 1, 2};
-        geometry(v, 3, idx, 3);
-    }
-
-    // ring segment, angles in degrees, clockwise from +x (screen coords)
-    auto arc(const float cx, const float cy, const float r0, const float r1, const float a0, const float a1, const Color c) const -> void {
-        const auto n = int(std::fabs(a1 - a0) / 6.f) + 1;
-        for(auto i = 0; i < n; i += 1) {
-            const auto   t0   = (a0 + (a1 - a0) * i / n) * pi_f / 180.f;
-            const auto   t1   = (a0 + (a1 - a0) * (i + 1) / n) * pi_f / 180.f;
-            const FPoint p[4] = {
-                {cx + r1 * std::cos(t0), cy + r1 * std::sin(t0)},
-                {cx + r1 * std::cos(t1), cy + r1 * std::sin(t1)},
-                {cx + r0 * std::cos(t1), cy + r0 * std::sin(t1)},
-                {cx + r0 * std::cos(t0), cy + r0 * std::sin(t0)}};
-            quad(p, c, c);
-        }
+        const auto           t      = top.fcolor();
+        const auto           b      = bot.fcolor();
+        const Vertex         v[4]   = {{{x, y}, t, {0, 0}}, {{x + w, y}, t, {0, 0}}, {{x + w, y + h}, b, {0, 0}}, {{x, y + h}, b, {0, 0}}};
+        static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
+        geometry(v, 4, idx, 6);
     }
 };
 
@@ -126,10 +80,6 @@ struct Renderer {
 struct GeomBatch {
     std::vector<Vertex> v;
     std::vector<int>    idx;
-
-    auto empty() const -> bool {
-        return v.empty();
-    }
 
     auto tri(const FPoint a, const FPoint b, const FPoint c, const Color col) -> void {
         const auto fc   = col.fcolor();
@@ -167,6 +117,25 @@ struct GeomBatch {
         quad({a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}, col);
     }
 
+    // textured quad: uv (u0, v0) at (x, y) .. (u1, v1) at (x + w, y + h)
+    auto sprite(const float x, const float y, const float w, const float h, const Color col, const float u0 = 0, const float v0 = 0,
+                const float u1 = 1, const float v1 = 1) -> void {
+        const auto fc   = col.fcolor();
+        const auto base = int(v.size());
+        v.push_back({{x, y}, fc, {u0, v0}});
+        v.push_back({{x + w, y}, fc, {u1, v0}});
+        v.push_back({{x + w, y + h}, fc, {u1, v1}});
+        v.push_back({{x, y + h}, fc, {u0, v1}});
+        idx.insert(idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    }
+
+    // thick segment with round caps
+    auto stroke(const FPoint a, const FPoint b, const float w, const Color col) -> void {
+        line(a, b, w, col);
+        disc(a, w / 2, col, 8);
+        disc(b, w / 2, col, 8);
+    }
+
     auto disc(const FPoint c, const float r, const Color col, int segs = 0) -> void {
         if(segs <= 0) {
             segs = r > 6 ? 20 : r > 3 ? 12
@@ -184,14 +153,19 @@ struct GeomBatch {
         }
     }
 
+    // band between radii r0 < r1 over angles a0..a1 (degrees, clockwise from +x), in n pieces
+    auto arc(const FPoint c, const float r0, const float r1, const float a0, const float a1, const Color col, const int n) -> void {
+        for(auto i = 0; i < n; i += 1) {
+            const auto t0 = (a0 + (a1 - a0) * i / n) * pi_f / 180;
+            const auto t1 = (a0 + (a1 - a0) * (i + 1) / n) * pi_f / 180;
+            quad({c.x + r1 * std::cos(t0), c.y + r1 * std::sin(t0)}, {c.x + r1 * std::cos(t1), c.y + r1 * std::sin(t1)},
+                 {c.x + r0 * std::cos(t1), c.y + r0 * std::sin(t1)}, {c.x + r0 * std::cos(t0), c.y + r0 * std::sin(t0)}, col);
+        }
+    }
+
     // ring between radii r0 < r1
     auto ring(const FPoint c, const float r0, const float r1, const Color col, const int segs = 24) -> void {
-        for(auto i = 0; i < segs; i += 1) {
-            const auto a0 = i * 2 * pi_f / segs;
-            const auto a1 = (i + 1) * 2 * pi_f / segs;
-            quad({c.x + r1 * std::cos(a0), c.y + r1 * std::sin(a0)}, {c.x + r1 * std::cos(a1), c.y + r1 * std::sin(a1)},
-                 {c.x + r0 * std::cos(a1), c.y + r0 * std::sin(a1)}, {c.x + r0 * std::cos(a0), c.y + r0 * std::sin(a0)}, col);
-        }
+        arc(c, r0, r1, 0, 360, col, segs);
     }
 
     // polyline with round joins and caps

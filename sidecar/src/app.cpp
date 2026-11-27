@@ -56,55 +56,33 @@ auto resolve_data_dir(const std::string& dir) -> std::string {
 }
 
 // linux input key code (KEY_*, US layout) -> the key names --script uses
-auto key_name(const uint32_t code) -> std::string {
-    switch(code) {
-    case KEY_H:
-        return "H";
-    case KEY_1:
-        return "1";
-    case KEY_2:
-        return "2";
-    case KEY_3:
-        return "3";
-    case KEY_F:
-        return "F";
-    case KEY_P:
-        return "P";
-    case KEY_D:
-        return "D";
-    case KEY_S:
-        return "S";
-    case KEY_Q:
-        return "Q";
-    case KEY_F1:
-        return "F1";
-    case KEY_F2:
-        return "F2";
-    case KEY_F3:
-        return "F3";
-    case KEY_F4:
-        return "F4";
-    case KEY_N:
-        return "N";
-    case KEY_B:
-        return "B";
-    case KEY_K:
-        return "K";
-    case KEY_G:
-        return "G";
-    case KEY_U:
-        return "U";
-    case KEY_R:
-        return "R";
-    case KEY_V:
-        return "V";
-    case KEY_O:
-        return "O";
-    case KEY_ESC:
-        return "Esc";
-    default:
-        return "";
-    }
+auto key_name(const uint32_t code) -> std::string_view {
+    static constexpr auto keys = std::to_array<std::pair<uint32_t, std::string_view>>({
+        {KEY_H, "H"},
+        {KEY_1, "1"},
+        {KEY_2, "2"},
+        {KEY_3, "3"},
+        {KEY_F, "F"},
+        {KEY_P, "P"},
+        {KEY_D, "D"},
+        {KEY_S, "S"},
+        {KEY_Q, "Q"},
+        {KEY_F1, "F1"},
+        {KEY_F2, "F2"},
+        {KEY_F3, "F3"},
+        {KEY_F4, "F4"},
+        {KEY_N, "N"},
+        {KEY_B, "B"},
+        {KEY_K, "K"},
+        {KEY_G, "G"},
+        {KEY_U, "U"},
+        {KEY_R, "R"},
+        {KEY_V, "V"},
+        {KEY_O, "O"},
+        {KEY_ESC, "Esc"},
+    });
+    const auto            it   = std::ranges::find(keys, code, &std::pair<uint32_t, std::string_view>::first);
+    return it != keys.end() ? it->second : "";
 }
 } // namespace
 
@@ -231,7 +209,7 @@ auto App::create_display() -> bool {
     stretch         = opts.display != "wayland";
     display->on_key = [this](const uint32_t code) {
         if(const auto name = key_name(code); !name.empty()) {
-            handle_key(name);
+            handle_key(std::string(name));
         }
     };
     display->on_close = [this] { quit(); };
@@ -246,14 +224,6 @@ auto App::hu_screen() const -> const char* {
     return r == "guiding" || r == "searching" || r == "positioning" ? "nav" : "hud";
 }
 
-// a screen that is not written yet
-auto App::render_placeholder(const char* const name) -> void {
-    (void)name;
-    renderer->clear(colors::bg1);
-    text.draw(FontSize::lg, name, canvas_w / 2.f, canvas_h / 2.f - 34, Align::center, colors::txt);
-    text.draw(FontSize::sm, "（未実装）", canvas_w / 2.f, canvas_h / 2.f + 6, Align::center, colors::off);
-}
-
 auto App::quit() -> void {
     running = false;
     display->presented.notify(); // the render loop may be waiting for a frame
@@ -261,11 +231,8 @@ auto App::quit() -> void {
 
 // SIGINT / SIGTERM (blocked in every thread by main) arrive on a signalfd
 auto App::signal_task() -> coop::Async<void> {
-    auto mask = sigset_t();
-    sigemptyset(&mask);
-    sigaddset(&mask, SIGINT);
-    sigaddset(&mask, SIGTERM);
-    signal_fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
+    const auto mask = quit_signals();
+    signal_fd       = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
     if(signal_fd.as_handle() < 0) {
         LOG_WARN(logger, "signalfd: {}", strerror(errno));
         co_return;
@@ -421,8 +388,7 @@ auto App::update_music(const double real_dt) -> void {
     if(const auto* const t = player.track(); t != toast_track) {
         toast_track = t;
         if(t != nullptr && shown_screen != "music") {
-            const auto& al = library.albums[size_t(t->album)];
-            toasts.show(Toast{.title = t->title, .sub = (t->artist.empty() ? al.artist : t->artist) + " — " + al.name, .icon = Toast::Icon::note, .accent = colors::cyan});
+            toasts.show(Toast{.title = t->title, .sub = library.byline(*t), .icon = Toast::Icon::note, .accent = colors::cyan});
         }
     }
 }
@@ -587,18 +553,14 @@ auto App::frame(const double real_dt) -> void {
         nav.render();
     } else if(shown_screen == "music") {
         music.render();
-    } else if(shown_screen == "hud") {
-        hud.render();
     } else {
-        render_placeholder(shown_screen.c_str());
+        hud.render();
     }
     if(screen_dip.t > 0) {
-        auto c = colors::bg1;
-        c.a    = uint8_t(255 * screen_dip.value());
-        renderer->fill_rect(0, 0, canvas_w, canvas_h, c);
+        renderer->fill_rect(0, 0, canvas_w, canvas_h, with_a(colors::bg1, screen_dip.value()));
     }
     toasts.now += real_dt;
-    toasts.draw(*renderer, text, canvas_w, canvas_h);
+    toasts.draw(*renderer, text);
     stat_map_ns += nav.prof_map_ns;
     stat_map_max_ns = std::max(stat_map_max_ns, nav.prof_map_ns);
 

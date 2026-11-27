@@ -41,7 +41,7 @@ struct Xy {
 };
 
 auto to_xy(const LatLon p, const double lat0) -> Xy {
-    return {p.lon * 111320.0 * std::cos(lat0 * geo::deg2rad), p.lat * 110540.0};
+    return {p.lon * geo::m_per_deg_lon * std::cos(lat0 * geo::deg2rad), p.lat * geo::m_per_deg_lat};
 }
 
 auto seg_dist(const Xy p, const Xy a, const Xy b) -> double {
@@ -107,7 +107,7 @@ auto turniness(const std::vector<LatLon>& pts) -> double {
         }
         const auto hd = geo::bearing_deg(pts[anchor], pts[i]);
         if(prev_hd) {
-            total_turn += std::abs(std::fmod(hd - *prev_hd + 540.0, 360.0) - 180.0);
+            total_turn += std::abs(geo::angle_diff_deg(*prev_hd, hd));
         }
         prev_hd = hd;
         total_len += len;
