@@ -74,8 +74,9 @@ ftavn/
 ### 3.4 見張り（drive_logger.sh の仕事）
 | 状況 | 動作 |
 |---|---|
+| HU 側から始まった link の hello に応答が来た（ftavnd の起動後の最初の link、こちらの再列挙から 5 s 以上たって HU が AOA を始めた link = HU の電源断・起動の後、AOA START なしの ENABLE = HU が自分でバスをリセットした後。hello の連打の後もこれ） | 要求を何も出さずにすぐ再列挙する（HU 側から始まった最初の link は止まり、こちらから再列挙した link は止まらない。spec §1.2）。続けては 1 回だけ: その次の link はどこから始まっても使い、止まれば下の見張りに任せる。ログ（INFO）と記録に `re-enumerating unused: <理由>`、status の `first_resets` に回数。捨てた link も `--log-dir` では短い 1 ファイルになる（そのまま、2026-11-28 ユーザー）。開発中に HU が点いたまま ftavnd を起動し直したときも 1 回入る（約 1.8 s。ユーザーが OK） |
 | RCN を購読しているのに 3 s 来ない | CON を送る。応答があれば購読を出し直す（5 s に 1 回まで）。なければ下と同じ |
-| link up から 10 s の間に、何も受信しないまま 1 s（購読の要求中は除く） | CON を 1 回だけ送り、応答がなければすぐ再列挙（HU が自分でリセットした後の最初の link は、しばらくして止まる。spec §1.2） |
+| link up から 10 s の間に、何も受信しないまま 1 s（購読の要求中は除く） | CON を 1 回だけ送り、応答がなければすぐ再列挙（上の再列挙の後の link が万一止まったとき。こちらの再列挙から 5 s 以内に HU が電源断から戻った link もここで見つかる） |
 | 何も受信しないまま 5 s | CON を送る（キープアライブではなく生存確認。CON は ✅ ACK0） |
 | 見張りの CON に応答があり、購読がある | 購読を出し直す（CON は HU の購読を消す。spec §3） |
 | CON に 4 回応答がない / 書き込みが 2 s 終わらない / bulk の読み込みが 5 s 失敗し続ける | HU が消えた（電源断）とみなし、down に戻して再列挙。HU が起動すれば AOA から始まる |
@@ -186,6 +187,12 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
   CON には ACK するが CNR の購読（RCN・VNN・VSN・ODN）を消す（spec §3）。`--stall-link SEC` で、起動（hu-sim の開始・電源断の後）後の最初の link が
   hello から SEC 秒で黙り、次の要求を読んで ACK せず、それ以上読まない（spec §1.2）。こちらが再列挙すれば次の link は正常。
   確認（2026-11-26、x86、`--subscribe RCN:100 --stall-link 2`）: 黙ってから 1 s で CON → 応答なし → 再列挙、約 2.4 s で RCN が戻る。
+  確認（2026-11-28、Pi 5、最初の link をすぐ再列挙、`--subscribe RCN:100`）: `--stall-link 2` で最初の link は hello の応答の 13 ms 後に CNR を出さずに再列挙、
+  次の link の RCN の購読の ACK は最初の link up の 1.8 s 後（同じ試験で前の ftavnd は 5.8 s: hu-sim は CNR に ACK してから 2 s で黙るので RCN の見張りで見つかる。
+  実車は CNR で止まる）、stalls=0。`--stall-link` なしでも 1 回だけ再列挙し、その後 26 s 1 本の link のまま（RCN 273、未 ACK 0）。
+  `--off-at 15 --off-for 15 --stall-link 2`: こちらの再列挙の 8.7 s 後に AOA → その link も再列挙 → 次で RCN（stalls=0）。
+  `--off-for 8` では HU が再列挙の 1.6 s 後に戻るので「こちらの link」とみなし、止まって見張りの CON で再列挙した（実車では Pi も ACC から電源を取るので起きない）。
+  hu-sim は固まった HU（hello の連打）と HU が自分でバスをリセットする動き（AOA START なしの ENABLE）を再現できず、その経路は未確認。sidecar（Wayland）まで RCN が届いた
   正常な link に ftavnctl で CON → RCN が止まり、ftavnd が 1.1 s で出し直す
   hu-sim は RCN が ACK 待ちの間か、次の RCN の 3 ms 前以内に着いた要求を処理するが ACK しない（spec §2.4、summary の `crossed RCN`）。
   ftavnd は RCN が流れている間、要求を次の RCN まで待たせる（`rcn_gap`）。確認（2026-11-26、x86、`--subscribe RCN:100`）:
@@ -196,7 +203,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 | | コマンド |
 |---|---|
 | 実機のバイト列で確認（単体試験で、実車ログのフレームと一致・解読） | TX: PDI, PSN, CNR, CSR, CTN, ACK, hello / RX: CDI, CSI, VNN, ODN, CSN, IMR, CTR, ADR, RCN, UNK, NACK |
-| ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、CON で消えた購読の出し直し、起動後の最初の止まる link の再列挙、アプリまでの RCN |
+| ループバックで確認（hu-sim との送受信） | TX: hello, PDI, PSN, CDR, CNR（開始・停止）, CSR, CTN, CON, IMG（分割 65535 / 1024 B、153 KB）, LTN（Shift-JIS）, 知らないコマンド（→ UNK）, 自動 ACK（CSN=1） / RX: UNK(ZZZ), ACK, ADR, CSN, CDI, IMR, CTR, RCN, CSI。流れ: phone モードの手順、IMR→IMG、CTR→CTN、購読の和と停止、RCN の再購読、HU の電源断→再列挙→再接続、CON で消えた購読の出し直し、起動後の最初の止まる link の再列挙（止まるのを待たずに、2026-11-28）、アプリまでの RCN |
 | 未試験（APK のレイアウトどおりに型を作り、単体で往復のみ） | SND, SCK, PLY, SER, BEP, SSR, SSN, SEN, ASR, SLR, LMN, LEN, LNN, HW1, PNT, AKR / GTN, ODR, VNN, VSN, ODN（実車では session.py で確認済み。ftavnd では未通し） |
 | ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が自分でリセットした後の止まる link の検出と再列挙（約 2.5〜3 s、4 回）、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。2026-11-27（Pi 5、走行 7.5 km）: エンジンをかけた状態で 1 本の link が 41.7 分切れず（RCN 24966 件、間隔は最大 0.116 s）、sidecar が RCN を受けて HUD を表示。HU の起動後の最初の link が止まり（CNR の書き込みが 3 s でタイムアウト）、再列挙で戻った（bind から RCN の購読の ACK まで約 5.5 s）。HU の電源の入り切りは試さない: Pi も ACC から電源を取るので、IG OFF・クランキングでは HU と Pi が一緒に落ち、通常の起動と同じになる。残りは §9 と todo.md |
 

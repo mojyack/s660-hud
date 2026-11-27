@@ -56,7 +56,8 @@ HU が送る AOA 制御要求:
     hello に答えないときだけ送る。ftavnd はこれを自動でやる（ftavn-daemon.md §3.2）
 - **HU が自分でリセットした後の最初の link は止まる**（2026-11-25、HU が自分でリセットした後の link は 10 回以上すべて、こちらから再列挙した link は一度も止まらなかった）: hello には答えるが、
   0〜6 s 後に要求を 1 つ読んで ACK を返さず、そのまま読まなくなる。HU の起動直後の最初の link も同じ（11-25 の朝に 1 回、11-27 に 1 回: HU が起動を終えて待っていたところへ bind → hello に答え、CNR を読んで ACK なし、書き込みが 3 s でタイムアウト）。こちらから再列挙すれば次の link は正常。
-  ftavnd は link up から 10 s の間、1 s 黙ったら CON で確かめ、応答がなければすぐ再列挙する（ftavn-daemon.md §3.4）。
+  ftavnd は HU 側から始まった link（起動後の最初、HU の電源断・自分でのリセットの後）を、hello に応答が来たら要求を出さずにすぐ再列挙する（2026-11-28）。
+  その後の link が万一止まったときのため、link up から 10 s の間、1 s 黙ったら CON で確かめ、応答がなければすぐ再列挙する（ftavn-daemon.md §3.4）。
   ※ これまで「link up 直後の CNR は無視されることがある」としていたもの（drive_logger.sh の 1 s 待ち）はこれだったと思われる
 - キープアライブは不要: APK に周期送信は無い（HU からの AKR に応えるだけ。AKR は未観測）。RCN だけ受けて ACK を返す状態で 12 分切れなかった。
 - HU 側からの USB リセット（`transport endpoint shutdown`）は high-speed でたまに起きる（11-22 に t=136s, 11-24 に t=124s）。full-speed（`GADGET_MAX_SPEED=full-speed`）では 12 分・7,277 RCN で切断も 0.1 s を超える遅れも無し。シフトレバーを USB ケーブルに当てても切れなかった。high-speed でケーブルが動いて切れるのが原因と推定（未確定）。

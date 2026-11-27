@@ -313,6 +313,7 @@ auto Daemon::status_json() const -> nlohmann::json {
         {"uptime", std::round(now_s())},
         {"link_ups", link_ups},
         {"resets", resets},
+        {"first_resets", first_resets},
         {"rx_frames", rx_frames},
         {"tx_frames", tx_frames},
         {"rcn_hz", rcn_hz()},

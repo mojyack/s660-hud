@@ -19,6 +19,9 @@ constexpr auto aoa_str      = std::array{"manufacturer", "model", "description",
 // back-to-back hellos that make a wedged HU reset itself (it stopped reading
 // after 27 and 63 frames in the tests)
 constexpr auto hello_burst = 64;
+// a live HU starts AOA about 1 s after we re-bind as a phone. later than this,
+// it was off or booting: its first link stops like after a boot (spec §1.2)
+constexpr auto own_reset_window = std::chrono::seconds(5);
 } // namespace
 
 auto link_name(const LinkState s) -> const char* {
@@ -118,6 +121,17 @@ auto Daemon::handle_setup(const usb_ctrlrequest& s) -> void {
         }
         LOG_INFO(logger, "AOA START ({}) -> re-enumerating as accessory", all);
         rec_event(std::format("AOA START {}", all));
+        // is the coming link one we started (spec §1.2)?
+        const auto now = Clock::now();
+        next_link_ours = own_reset_at && now - *own_reset_at < own_reset_window;
+        link_origin    = next_link_ours ? ""
+                         : own_reset_at
+                             ? std::format("the HU started AOA {:.1f} s after our reset (it was off or booting)",
+                                           std::chrono::duration<double>(now - *own_reset_at).count())
+                         : resets == 0 && link_ups == 0
+                             ? "first link since ftavnd started"
+                             : "the HU restarted its USB side";
+        own_reset_at.reset();
         runner->push_task(reenumerate(true, "AOA START"));
     } else {
         LOG_WARN(logger,
@@ -147,6 +161,9 @@ auto Daemon::reenumerate(const bool as_accessory, const char* const why)
     co_await coop::sleep(std::chrono::milliseconds(200));
     if(!gadget::bind(opts.udc)) {
         LOG_ERROR(logger, "re-bind to {} failed", opts.udc);
+    }
+    if(!as_accessory) {
+        own_reset_at = Clock::now();
     }
     reset_pending = false;
 }
@@ -179,6 +196,13 @@ auto Daemon::on_enable() -> void {
     }
     stop_link();
     bulk.close();
+    // only the first enabled period after AOA START: a later one comes from the
+    // HU resetting the bus by itself (after a hello burst, for one)
+    link_ours = next_link_ours;
+    if(!next_link_ours && link_origin.empty()) {
+        link_origin = "the HU reset the bus";
+    }
+    next_link_ours = false;
     runner->push_task(bulk_session(), &link_tasks);
 }
 
@@ -235,6 +259,23 @@ auto Daemon::bulk_session() -> coop::Async<void> {
     if(link != LinkState::Up) {
         co_return;
     }
+    // re-enumerate the HU's first link before it stops, once: if the link after
+    // that stops too, the watchdog finds it (no loop of re-enumerations)
+    if(!link_ours && !last_discarded && !opts.no_usb) {
+        last_discarded = true;
+        first_resets += 1;
+        sent_subs.clear(); // nothing asked on this link: no watchdog probe on it
+        LOG_INFO(logger, "re-enumerating at once, without using the link: {}",
+                 link_origin);
+        rec_event(std::format("re-enumerating unused: {}", link_origin));
+        if(!reset_pending) {
+            reset_pending = true;
+            runner->push_task(reenumerate(false, "the HU's first link"));
+        }
+        co_return;
+    }
+    last_discarded = false;
+    link_origin.clear();
     co_await on_link_up();
 }
 
