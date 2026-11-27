@@ -25,7 +25,6 @@
 - `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
 
 ## HUD
-- CVT の SPORT ボタンも RCN の bit5 になるかは未確認
 
 ## ナビの測位（`nav-roadmap.md` Phase 4）
 - オンライン map matching（2026-11-27、`nav-roadmap.md` Phase 4）: 自車の描画（経路外・経路なし）に使い始めた。描画の動き（経路のスナップ・道路への移り）を実機の HU で見て OK をもらう
