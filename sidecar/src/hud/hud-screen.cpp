@@ -583,8 +583,15 @@ auto HudScreen::render() -> void {
             return;
         }
         auto boost = v.boost;
-        if(!leaving && bw > 0) {
-            boost = lerp(boost, bmax, bw);
+        if(!leaving) {
+            // the sweep starts at the bottom of the scale (waiting there while the ring is drawn),
+            // goes up to the top with the LEDs and comes back to the value
+            if(bw > 0) {
+                boost = sweep_u < .4f ? lerp(bmin, bmax, ease_io(sweep_u / .4f)) : sweep_u < .5f ? bmax
+                                                                                                 : lerp(bmax, boost, ease_io((sweep_u - .5f) / .5f));
+            } else if(tb && sweep_u <= 0) {
+                boost = bmin;
+            }
         }
         const auto reveal = leaving ? 1.f : build(tb, .05f, .4f);
         const auto ra     = am * (leaving ? 1.f : build(tb, 0, .15f));
@@ -620,7 +627,7 @@ auto HudScreen::render() -> void {
             }
         }
         // readout
-        if(const auto rda = am * (leaving ? 1.f : build(tb, .55f, .25f)); rda > .003f) {
+        if(const auto rda = am * (leaving ? 1.f : build(tb, .15f, .2f)); rda > .003f) {
             const auto bc = boost_col(boost);
             icon(b, Ico::turbo, {ring_c.x - 16 * sc, ring_c.y - 84 * sc}, with_a(bc, rda), 1.6f * sc);
             std::snprintf(buf.data(), buf.size(), "%+d", int(std::lround(boost)));
