@@ -7,4 +7,9 @@ export NAV_ALSA_DEVICE="plug:\"hdmi:CARD=$card,DEV=0\""
 # per-board settings, editable in normal mode (the root is ro in car mode): e.g. NAV_DRM_MODE=1280x720
 # for a PC monitor (the HU's 720x480 flickers on the dev monitor). delete the file for the HU
 [ -f /data/sidecar/env ] && set -a && . /data/sidecar/env && set +a
-exec /opt/s660/sidecar --display kms --data /data/sidecar --www /opt/s660/ui/phone --vehicle-socket --music /srv/music
+# a GNSS receiver (NMEA) when /data/sidecar/env names it: NAV_GNSS=/dev/ttyUSB0 NAV_GNSS_BAUD=4800 (its USB serial
+# driver comes up in /etc/s660/late: the app waits for the device). its lines go to /data/log/gnss.log (appended;
+# the monotonic clock of ftavnd's RCN logs in /data/log/drives)
+set --
+[ -n "${NAV_GNSS:-}" ] && set -- --gnss "$NAV_GNSS" --gnss-baud "${NAV_GNSS_BAUD:-9600}" --gnss-log /data/log/gnss.log && mkdir -p /data/log
+exec /opt/s660/sidecar --display kms --data /data/sidecar --www /opt/s660/ui/phone --vehicle-socket --music /srv/music "$@"

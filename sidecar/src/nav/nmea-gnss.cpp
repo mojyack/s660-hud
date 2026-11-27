@@ -102,32 +102,63 @@ auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate> {
 }
 
 auto NmeaGnss::start(std::string dev, const int b, const std::string& log_path) -> bool {
-    device        = std::move(dev);
-    baud          = b;
-    const auto fd = open(device.c_str(), O_RDONLY | O_NOCTTY | O_CLOEXEC);
-    if(fd < 0) {
-        LOG_ERROR(logger, "gnss: cannot open {}: {}", device, strerror(errno));
-        return false;
-    }
-    auto tio = termios{};
-    tcgetattr(fd, &tio);
-    cfmakeraw(&tio);
-    cfsetspeed(&tio, speed_constant(baud));
-    tio.c_cflag |= CLOCAL | CREAD;
-    tcsetattr(fd, TCSANOW, &tio);
+    device = std::move(dev);
+    baud   = b;
     if(!log_path.empty()) {
         log = std::fopen(log_path.c_str(), "a");
         if(log == nullptr) {
             LOG_WARN(logger, "gnss: cannot write {}", log_path);
+        } else {
+            // a header per run: the monotonic clock of the lines is that of ftavnd's
+            // RCN logs (their "open" event), boot_id tells the boots apart
+            auto       id = std::array<char, 64>();
+            const auto f  = std::fopen("/proc/sys/kernel/random/boot_id", "r");
+            if(f == nullptr || std::fgets(id.data(), id.size(), f) == nullptr) {
+                id[0] = '\0';
+            }
+            if(f != nullptr) {
+                std::fclose(f);
+            }
+            std::fprintf(log, "%.3f # open %s at %d baud, boot_id %s", double(ticks_ns()) / 1e9, device.c_str(), baud, id.data());
+            std::fflush(log);
         }
     }
     fix.pos = fallback;
     LOG_INFO(logger, "gnss: {} at {} baud", device, baud);
-    thread = std::thread([this, fd] { run(fd); });
+    thread = std::thread([this] { run(); });
     return true;
 }
 
-auto NmeaGnss::run(const int fd) -> void {
+// open the port (again) until it works: in car mode its USB serial driver is
+// loaded after the app starts (/etc/s660/late), and a cable can come loose
+auto NmeaGnss::run() -> void {
+    auto warned = false;
+    while(!quit) {
+        const auto fd = open(device.c_str(), O_RDONLY | O_NOCTTY | O_CLOEXEC);
+        if(fd < 0) {
+            if(!warned) {
+                LOG_WARN(logger, "gnss: cannot open {}: {}; retrying", device, strerror(errno));
+                warned = true;
+            }
+            for(auto i = 0; i < 10 && !quit; i += 1) {
+                usleep(100'000);
+            }
+            continue;
+        }
+        auto tio = termios{};
+        tcgetattr(fd, &tio);
+        cfmakeraw(&tio);
+        cfsetspeed(&tio, speed_constant(baud));
+        tio.c_cflag |= CLOCAL | CREAD;
+        tcsetattr(fd, TCSANOW, &tio);
+        LOG_INFO(logger, "gnss: {} open", device);
+        warned = false;
+        read_port(fd);
+        close(fd);
+    }
+}
+
+auto NmeaGnss::read_port(const int fd) -> void {
     auto buf     = std::string();
     auto had_fix = false;
     auto hdop    = 0.0;
@@ -139,8 +170,10 @@ auto NmeaGnss::run(const int fd) -> void {
         }
         const auto n = read(fd, chunk.data(), chunk.size());
         if(n <= 0) {
-            LOG_ERROR(logger, "gnss: {} read failed; no more fixes", device);
-            break;
+            LOG_ERROR(logger, "gnss: {} read failed", device);
+            const auto lock = std::lock_guard(mutex);
+            fix.valid       = false;
+            return;
         }
         buf.append(chunk.data(), size_t(n));
         for(auto nl = buf.find('\n'); nl != buf.npos; nl = buf.find('\n')) {
@@ -179,7 +212,6 @@ auto NmeaGnss::run(const int fd) -> void {
             buf.clear(); // not NMEA (wrong baud rate)
         }
     }
-    close(fd);
 }
 
 auto NmeaGnss::place(const LatLon p) -> void {

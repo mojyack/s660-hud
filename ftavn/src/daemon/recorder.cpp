@@ -3,6 +3,7 @@
 // "kind": "D", "seq": .., "len": .., "cmd": "RCN", "dseq": .., "value": ..,
 // "payload": .., "t": ..}; TX: {"dir": "TX", "note": "req CNR", "hex": .., "t":
 // ..}
+#include <array>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -51,7 +52,9 @@ auto Daemon::rec_open() -> void {
             rec_t0   = Clock::now();
             if(rec == nullptr) {
                 LOG_ERROR(logger, "cannot open log {}", rec_path);
+                return;
             }
+            rec_mark_open();
         }
         return;
     }
@@ -72,6 +75,25 @@ auto Daemon::rec_open() -> void {
     }
     setvbuf(rec, nullptr, _IOLBF, 0);
     LOG_INFO(logger, "recording to {}", rec_path);
+    rec_mark_open();
+}
+
+// t = 0 on the monotonic clock (CLOCK_MONOTONIC: steady_clock) and the boot, so
+// other logs of the same boot line up (the app's --gnss-log has the same clock)
+auto Daemon::rec_mark_open() -> void {
+    auto id = std::string();
+    if(const auto f = fopen("/proc/sys/kernel/random/boot_id", "r"); f != nullptr) {
+        auto buf = std::array<char, 64>();
+        if(fgets(buf.data(), buf.size(), f) != nullptr) {
+            id = buf.data();
+            while(!id.empty() && id.back() == '\n') {
+                id.pop_back();
+            }
+        }
+        fclose(f);
+    }
+    const auto mono = std::chrono::duration<double>(rec_t0.time_since_epoch()).count();
+    rec_event(std::format("open: monotonic {:.4f} boot_id {}", mono, id));
 }
 
 auto Daemon::rec_close() -> void {

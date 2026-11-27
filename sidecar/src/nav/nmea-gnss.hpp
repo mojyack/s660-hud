@@ -25,7 +25,7 @@ struct NmeaUpdate {
 auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate>;
 
 // GNSS receiver on a serial port (--gnss DEV, --gnss-baud N), read on its own
-// thread. sample() returns the newest fix: RMC gives position / speed /
+// thread (opened again until it works: the device may appear later). sample() returns the newest fix: RMC gives position / speed /
 // course, GGA the HDOP (accuracy = HDOP * hdop_m). Without a fix it reports the
 // fallback position (place()) at rest, valid = false.
 // Between fixes (1 Hz) the position is carried on with the fix's speed and
@@ -48,6 +48,7 @@ struct NmeaGnss final : PositionSource {
     auto start(std::string device, int baud, const std::string& log_path) -> bool;
     auto place(LatLon p) -> void;
     auto sample(double sim_time) -> Fix override;
-    auto run(int fd) -> void;
+    auto run() -> void;
+    auto read_port(int fd) -> void;
     ~NmeaGnss() override;
 };

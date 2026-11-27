@@ -96,6 +96,8 @@ proto/session.py と同じ形式（`app --vehicle-log` と `proto/hud/rcn_feed.p
 ```
 - `--log-dir DIR`: bulk を開くたび（HU の接続ごと）に `drive-HHMMSS-N.jsonl`（ローカル時刻、N は起動からの通し番号）。`t` はファイルを開いてからの秒
 - `--log FILE`: 1 つのファイルに追記
+- どちらも、開いたときに `{"event": "open: monotonic <s> boot_id <id>", "t": 0}` を書く（`t` = 0 の CLOCK_MONOTONIC と起動の ID）。
+  アプリの `--gnss-log` も同じ時計なので、同じ起動の RCN と GNSS を並べられる（車載モードの時計は 1970 年から始まる）
 
 ## 4. ソケット
 `/run/ftavn.sock`、0666。1 行 1 JSON オブジェクト（UTF-8、`\n` 区切り）。1 行 16 MB まで。つないだ直後に

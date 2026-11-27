@@ -45,7 +45,10 @@
   - 取締り地点の並行道路の誤報（`MatchResult::way_id` / `edge_id` が使える）
 - 実 GNSS（2026-11-27、`--gnss`、`src/nav/nmea-gnss.*`）: テスト用の受信機（PL2303 の USB シリアル、4800 baud、NMEA 1 Hz）で動くようにした。室内で fix はまだ取れていない
   （偽の NMEA を pty に流して、現在地が動くのは確認した）。屋外で `--gnss-log` で記録し、揺らぎを実測する。精度は HDOP × 4 m の仮の値。
-  fix の間は直線で進めているだけ（EKF で置き換える）。車載モードでは `pl2303` / `usbserial` を `/usr/lib/s660/modroot` に入れる必要がある
+  fix の間は直線で進めているだけ（EKF で置き換える）。
+  2026-11-27: 静止で標準偏差 0.7〜0.8 m（受信機が静止中に位置を止める）。
+  実車の記録の設定済み（Pi 5 の車載モード、`/data/sidecar/env` の `NAV_GNSS`）: GNSS は `/data/log/gnss.log`、RCN は `/data/log/drives/`（ftavnd `--log-dir`）、
+  時刻は両方 CLOCK_MONOTONIC（ftavnd の記録の "open" イベント・gnss.log の "# open" 行）。Zero 2W では USB が HU 用なので受信機をつなげない
 - 推測航法の前後誤差: 曲がった瞬間（ヨー・操舵のピーク、ウインカー）を交差点に合わせる補正を map matching に入れる（drive-121905-1 で 196 号の左折時に約 130 m 先行した）
 - yaw バイアスは走行中に推定する（停車中の値 −0.03 deg/s と走行中の −0.165 deg/s が違う）
 
