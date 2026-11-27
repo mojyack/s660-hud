@@ -28,7 +28,7 @@ async function loadLibrary() {
 // car state: replaced by every GET /state (see apply())
 const S = {
     conn: true, // served by the car, so connected until a /state fails
-    route: "none",       // none / searching / guiding / error
+    route: "none",       // none / positioning / searching / guiding / error
     dest: null,          // {name, addr, lat, lon, remain_m, dur_s, eta_sod, toll_m}
     hu: "auto", huEff: "hud",
     orient: "head",

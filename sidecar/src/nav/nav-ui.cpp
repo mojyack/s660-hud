@@ -423,6 +423,8 @@ namespace {
 auto notice_for(const UiState& s) -> Ui::Notice {
     if(!s.error.empty()) {
         return {"経路が見つかりません", colors::orange};
+    } else if(s.positioning) {
+        return {"測位中…", colors::cyan};
     } else if(s.rerouting) {
         return {"再探索中…", colors::cyan};
     } else if(s.routing) {
@@ -437,8 +439,13 @@ auto notice_for(const UiState& s) -> Ui::Notice {
 
 // what the info band shows apart from the live numbers: a change crossfades
 auto band_differs(const UiState& a, const UiState& b) -> bool {
-    const auto mode = [](const UiState& u) { return !u.has_route ? (u.routing ? 1 : 0) : u.arrived ? 2
-                                                                                                   : 3; };
+    const auto mode = [](const UiState& u) {
+        if(!u.has_route) {
+            return u.positioning ? 4 : u.routing ? 1
+                                                 : 0;
+        }
+        return u.arrived ? 2 : 3;
+    };
     if(mode(a) != mode(b)) {
         return true;
     }
@@ -615,7 +622,9 @@ auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s,
     };
 
     if(!s.has_route) {
-        text.draw(FontSize::sm, s.routing ? "探索中…" : "ルートなし", 10, text_top(FontSize::sm, cy), Align::left, colors::sub);
+        const auto* const msg = s.positioning ? "測位中…" : s.routing ? "探索中…"
+                                                                      : "ルートなし";
+        text.draw(FontSize::sm, msg, 10, text_top(FontSize::sm, cy), Align::left, colors::sub);
     } else if(s.arrived) {
         text.draw(FontSize::sm, "目的地に到着", 10, text_top(FontSize::sm, cy), Align::left, colors::green);
     } else {

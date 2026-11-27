@@ -148,6 +148,19 @@ auto NavScreen::request_route(const LatLon from, const std::optional<double> hea
     if(!have_dest) {
         return;
     }
+    // the real GNSS without a fix (before the first one, or dead reckoning ran
+    // out) stands at a guessed position: search from the next fix instead
+    if(real_gnss && !last_fix.valid) {
+        req_id += 1; // drops a search still running
+        pending_req.reset();
+        routing = false;
+        if(!wait_fix) {
+            LOG_INFO(logger, "route request held until a GNSS fix");
+        }
+        wait_fix = true;
+        return;
+    }
+    wait_fix = false;
     req_id += 1;
     pending_req = RouteRequest{from, dest, options, heading, req_id}; // supersedes a not-yet-started one
     route_requested.notify();
@@ -257,6 +270,7 @@ auto NavScreen::reroute() -> void {
 auto NavScreen::cancel_route() -> void {
     have_dest = false;
     routing   = false;
+    wait_fix  = false;
     req_id += 1; // drops a search still running
     pending_req.reset();
     route_error.clear();
@@ -282,6 +296,7 @@ auto NavScreen::drop_route() -> void {
 
 auto NavScreen::route_state() const -> const char* {
     return !have_dest             ? "none"
+           : wait_fix             ? "positioning"
            : routing              ? "searching"
            : !route_error.empty() ? "error"
                                   : "guiding";
@@ -380,9 +395,10 @@ auto NavScreen::junction_for(const size_t maneuver) -> const std::string& {
 }
 
 auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
-    auto s      = UiState{};
-    s.has_route = tracker.has;
-    s.routing   = routing;
+    auto s        = UiState{};
+    s.has_route   = tracker.has;
+    s.routing     = routing;
+    s.positioning = wait_fix;
     if(!route_error.empty() && real_time - route_error_at < 6.0) {
         s.error = route_error;
     }
@@ -733,6 +749,11 @@ auto NavScreen::update(const double real_dt) -> void {
         match_n += (match_tn - match_n) * k;
         last_fix.pos.lat += match_n / 110540.0;
         last_fix.pos.lon += match_e / (111320.0 * std::cos(last_fix.pos.lat * geo::deg2rad));
+    }
+    // the held search, from the first fix (keeping its direction once moving)
+    if(wait_fix && last_fix.valid) {
+        LOG_INFO(logger, "gnss fix at {:.5f},{:.5f}: the held route request goes", last_fix.pos.lat, last_fix.pos.lon);
+        request_route(last_fix.pos, last_fix.speed > 1.0 ? std::optional(last_fix.heading) : std::nullopt);
     }
     for(const auto& e : events) {
         log_guidance(e);

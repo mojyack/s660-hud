@@ -129,7 +129,7 @@
 ### API
 | | |
 |---|---|
-| `GET /state` | `route`（none / searching / guiding / error）、`dest`（name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m）、`cond`、`orient`（head / north）、`zoom`（−2〜2）、`hu`、`hu_eff`、`share`（name, addr, lat, lon, approx, age_s, dist_m）、`places`（id, name, addr, lat, lon, dist_m）、`pos` |
+| `GET /state` | `route`（none / positioning（実 GNSS の fix 待ち） / searching / guiding / error）、`dest`（name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m）、`cond`、`orient`（head / north）、`zoom`（−2〜2）、`hu`、`hu_eff`、`share`（name, addr, lat, lon, approx, age_s, dist_m）、`places`（id, name, addr, lat, lon, dist_m）、`pos` |
 | `POST /share {url, name?, addr?, fallback_lat?, fallback_lon?}` | 座標は URL から（`q=lat,lon` → `geocode` の最後 → `daddr` → `@` → `ll`）、無ければ fallback（`approx: true`）。名前・住所は省略すると URL の `q=` / `daddr=` の文字列から取る（〒を除き、最初の語（+「1階」など）が住所、残りが名前）。返事は文（`text/plain`）: 「ナビに送りました: 名前」か、失敗の理由 |
 | `POST /share/address {url}` | URL の文字列から取り出した住所（テキスト、半角の数字、店名・階なし）。無ければダミーの住所。ショートカットが住所から座標を推定するため |
 | `DELETE /share` | 共有を破棄 |

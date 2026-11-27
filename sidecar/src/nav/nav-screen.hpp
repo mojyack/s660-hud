@@ -121,6 +121,7 @@ struct NavScreen {
     std::string                 dest_name; // from the phone ("" = unknown)
     bool                        have_dest    = false;
     bool                        routing      = false;
+    bool                        wait_fix     = false; // --gnss: a search is held until the receiver has a (or DR) fix
     bool                        stopping     = false;
     uint64_t                    route_req_ns = 0; // wall time of the last request (headless waits for it, max 30 s)
     uint64_t                    req_id       = 0;
@@ -214,7 +215,7 @@ struct NavScreen {
     auto place(LatLon p) -> void;
     auto reroute() -> void;
     auto cancel_route() -> void;
-    auto route_state() const -> const char*; // none / searching / guiding / error
+    auto route_state() const -> const char*; // none / positioning / searching / guiding / error
 
     auto moving_heading() -> std::optional<double>;
     auto open_map() -> void;

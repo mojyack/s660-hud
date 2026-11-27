@@ -185,7 +185,7 @@ html.disc .conn .ng { display: inline; }
 
 /* route-state visibility: html.r-<state> shows .r-<state> blocks */
 .rs { display: none; }
-html.r-none .rs.r-none, html.r-searching .rs.r-searching, html.r-guiding .rs.r-guiding, html.r-error .rs.r-error { display: block; }
+html.r-none .rs.r-none, html.r-searching .rs.r-searching, html.r-positioning .rs.r-positioning, html.r-guiding .rs.r-guiding, html.r-error .rs.r-error { display: block; }
 
 /* incoming share banner */
 .share-banner { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: var(--radius);

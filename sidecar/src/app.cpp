@@ -243,7 +243,7 @@ auto App::hu_screen() const -> const char* {
         return hu_mode.c_str();
     }
     const auto r = std::string_view(nav.route_state());
-    return r == "guiding" || r == "searching" ? "nav" : "hud";
+    return r == "guiding" || r == "searching" || r == "positioning" ? "nav" : "hud";
 }
 
 // a screen that is not written yet
