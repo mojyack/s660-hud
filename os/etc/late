@@ -7,7 +7,9 @@ exec >/dev/kmsg 2>&1
 mkdir -p /data/log
 for i in 3 2 1 0; do [ -e /data/log/boot.$i.log ] && mv /data/log/boot.$i.log /data/log/boot.$((i + 1)).log; done
 dmesg -w >/data/log/boot.0.log 2>&1 &
-modprobe -a libcomposite usb_f_fs brcmfmac pl2303 # pl2303: the USB serial of the test GNSS receiver (NAV_GNSS in /data/sidecar/env)
+# pl2303: the USB serial of the test GNSS receiver (NAV_GNSS in /data/sidecar/env). raspberrypi_hwmon: the
+# firmware's under-voltage flag, logged by the kernel ("Undervoltage detected!") into /data/log/boot.0.log
+modprobe -a libcomposite usb_f_fs brcmfmac pl2303 raspberrypi_hwmon
 mount -t configfs configfs /sys/kernel/config
 if [ -x /opt/s660/ftavnd ]; then
     FTAVN_LOGLEVEL=info nice -n -19 ionice -c 2 -n 4 /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 --log-dir /data/log/drives &
