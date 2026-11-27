@@ -25,7 +25,6 @@
 - `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
 
 ## HUD
-- 実車での確認: `--vehicle-socket`（ftavnd）で、ギアの推定・オープニング（エンジン始動）・Select の切り替えを見る
 - G の最大値とパワーカーブの点は、アプリを起動している間だけ残る。リセットや保存をするか決める
 - CVT の SPORT ボタンも RCN の bit5 になるかは未確認
 
