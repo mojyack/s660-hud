@@ -1,0 +1,53 @@
+#pragma once
+#include <atomic>
+#include <cstdio>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+
+#include "position-source.hpp"
+
+// One NMEA 0183 sentence, as far as the position goes. parse_nmea() takes a
+// line ("$GPRMC,...*4A", with or without CR/LF), checks the checksum and fills
+// what the sentence carries; nullopt for a bad checksum / other sentences.
+struct NmeaUpdate {
+    enum class Kind { rmc,
+                      gga } kind;
+    bool   valid = false; // RMC status A / GGA quality > 0
+    LatLon pos;
+    double speed_mps  = 0;  // RMC
+    double course_deg = -1; // RMC, -1 = empty
+    double hdop       = 0;  // GGA, 0 = empty
+    int    satellites = 0;  // GGA
+};
+auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate>;
+
+// GNSS receiver on a serial port (--gnss DEV, --gnss-baud N), read on its own
+// thread. sample() returns the newest fix: RMC gives position / speed /
+// course, GGA the HDOP (accuracy = HDOP * hdop_m). Without a fix it reports the
+// fallback position (place()) at rest, valid = false.
+// Between fixes (1 Hz) the position is carried on with the fix's speed and
+// course (up to 2 s), so the car moves every frame instead of jumping.
+// ponytail: straight-line prediction; the EKF with RCN speed / yaw replaces it
+struct NmeaGnss final : PositionSource {
+    static constexpr auto hdop_m = 4.0; // ponytail: a guessed UERE; measure the receiver
+
+    std::string       device;
+    int               baud = 9600;
+    FILE*             log  = nullptr; // --gnss-log: every line with the receive time
+    std::thread       thread;
+    std::atomic<bool> quit = false;
+    std::mutex        mutex;
+    Fix               fix;         // newest (under mutex)
+    uint64_t          fix_ns  = 0; // when it arrived (ticks_ns)
+    double            heading = 0;
+    LatLon            fallback{34.0, 133.5};
+
+    auto start(std::string device, int baud, const std::string& log_path) -> bool;
+    auto place(LatLon p) -> void;
+    auto sample(double sim_time) -> Fix override;
+    auto run(int fd) -> void;
+    ~NmeaGnss() override;
+};

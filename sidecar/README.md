@@ -219,6 +219,7 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `--script FILE` | 時刻つきのキー操作と API 呼び出し（下記）。出発地・目的地・探索条件もこれで与える（`scripts/demo/*.txt`） |
 | `--stats` | 1 秒ごとのフレーム時間の統計と、33 ms を超えたフレームの内訳 |
 | `--font PATH` / `--data DIR` | フォント（太字にも使う。既定 Noto Sans CJK JP Regular / Bold）、データディレクトリ |
+| `--gnss DEV` / `--gnss-baud N` / `--gnss-log FILE` | ダミー GNSS の代わりにシリアルの GNSS 受信機（NMEA の RMC / GGA）から現在地を取る（既定 9600 baud）。fix が無い間は最後の位置（初めは `POST /debug/position` の位置）に止まる。1 Hz の fix の間は速度と進行方向で進める。`--gnss-log` は受信した行を受信時刻つきで追記する。通常モードではユーザーが `uucp` グループに入っている必要がある |
 | `--enforcement PATH` | 取締り地点の TSV（`scripts/README.md` [5] で作る。git の外に置く）。地図のアイコンと接近の警告（`docs/enforcement.md`）。無ければ機能ごと無効 |
 | `--vehicle-log FILE` | HUD の車両データ: ftavnd（または proto/session.py）の JSONL ログを、シミュレーション時刻に合わせて再生する（早送り・一時停止・画面なしでも使える） |
 | `--vehicle-socket [PATH]` | HUD の車両データ: ftavnd（`docs/ftavn-daemon.md`）から実時間で受ける（PATH を省くと `/run/ftavn.sock`）。RCN を 100 ms で購読する。ftavnd がいない・再起動したときは 1 秒ごとにつなぎ直す |

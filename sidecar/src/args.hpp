@@ -38,6 +38,11 @@ struct Options {
     std::string vehicle_log;    // --vehicle-log FILE: replay a session log (JSONL) on the sim clock
     std::string vehicle_socket; // --vehicle-socket [PATH]: live from ftavnd ("" = off; PATH defaults to /run/ftavn.sock)
 
+    // position: a GNSS receiver (NMEA) instead of the dummy one
+    std::string gnss;             // --gnss DEV (serial port)
+    int         gnss_baud = 9600; // --gnss-baud N
+    std::string gnss_log;         // --gnss-log FILE: append every NMEA line with the receive time
+
     // phone web UI / API
     int         http_port = 8660; // --http-port N (0 = off)
     std::string www_dir;          // --www DIR (default: ui/phone of the repo, found from the executable)
@@ -83,6 +88,10 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
     // vehicle
     parser.kwarg(&opts.vehicle_log, {"--vehicle-log"}, "FILE", "replay RCN from a session log (JSONL recorded by ftavnd / proto/session.py)", opt);
     parser.kwarg(&opts.vehicle_socket, {"--vehicle-socket"}, "[PATH]", "live RCN from ftavnd's socket (default PATH: /run/ftavn.sock)", opt);
+    // position
+    parser.kwarg(&opts.gnss, {"--gnss"}, "DEV", "GNSS receiver (NMEA) on this serial port instead of the dummy GNSS", opt);
+    parser.kwarg(&opts.gnss_baud, {"--gnss-baud"}, "N", "its baud rate ", def);
+    parser.kwarg(&opts.gnss_log, {"--gnss-log"}, "FILE", "append its NMEA lines (with the receive time, s) to FILE", opt);
     // misc
     parser.kwflag(&opts.stats, {"--stats"}, "log per-second frame-time statistics");
 

@@ -82,6 +82,12 @@ auto NavScreen::init(const Options& o, const SimClock& c, Renderer& r, TextCache
         }
     }
 
+    if(!opts->gnss.empty()) {
+        real_gnss = std::make_unique<NmeaGnss>();
+        if(!real_gnss->start(opts->gnss, opts->gnss_baud, opts->gnss_log)) {
+            real_gnss.reset(); // logged; the dummy GNSS stays
+        }
+    }
     // somewhere in Shikoku until a fix (or POST /debug/position) says otherwise
     place({34.0, 133.5});
     if(!opts->enforcement.empty()) {
@@ -225,6 +231,9 @@ auto NavScreen::place(const LatLon p) -> void {
         cancel_route();
     }
     gnss.place(p);
+    if(real_gnss) {
+        real_gnss->place(p);
+    }
     last_fix.pos = p;
     match_e = match_n = match_te = match_tn = 0;
     LOG_INFO(logger, "placed at {:.6f},{:.6f}", p.lat, p.lon);
@@ -659,7 +668,7 @@ auto NavScreen::update(const double real_dt) -> void {
     }
     const auto now = clock->sim_time;
     gnss.paused    = clock->paused;
-    last_fix       = gnss.sample(now);
+    last_fix       = real_gnss ? real_gnss->sample(now) : gnss.sample(now);
     matcher.post(last_fix);
     if(auto m = matcher.take()) {
         match = std::move(*m);

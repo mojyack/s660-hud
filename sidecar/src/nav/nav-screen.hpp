@@ -23,6 +23,7 @@
 #include "map-matcher.hpp"
 #include "map-renderer.hpp"
 #include "nav-ui.hpp"
+#include "nmea-gnss.hpp"
 #include "route-tracker.hpp"
 #include "router.hpp"
 
@@ -94,13 +95,14 @@ struct NavScreen {
     Sound*          sound    = nullptr;
     Toasts*         toasts   = nullptr; // set by App after init
 
-    DummyGnss               gnss;
-    std::unique_ptr<Router> router;        // runs on router_thread only
-    coop::Thread            router_thread; // keeps searches off the render loop
-    std::unique_ptr<Router> detour_router; // D key: synchronous, main thread only (own actor)
-    RouteTracker            tracker;
-    MatchWorker             matcher; // online map matching (started with the router module)
-    MatchResult             match;   // newest result
+    DummyGnss                 gnss;
+    std::unique_ptr<NmeaGnss> real_gnss;     // --gnss: the position comes from it (then gnss drives nothing)
+    std::unique_ptr<Router>   router;        // runs on router_thread only
+    coop::Thread              router_thread; // keeps searches off the render loop
+    std::unique_ptr<Router>   detour_router; // D key: synchronous, main thread only (own actor)
+    RouteTracker              tracker;
+    MatchWorker               matcher; // online map matching (started with the router module)
+    MatchResult               match;   // newest result
     // the car is drawn on the route (RouteTracker's snap) or the matched road:
     // the offset raw fix -> there (m, east / north), eased (real time) so a
     // correction or a switch between the two glides.
