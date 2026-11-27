@@ -224,8 +224,10 @@ auto NmeaGnss::read_port(const int fd) -> void {
                         if(utc < 0) {
                             LOG_INFO(logger, "gnss: time {:.0f} (system clock {})", u->utc, std::time(nullptr));
                         }
-                        utc    = u->utc;
-                        utc_ns = ticks_ns();
+                        utc                                    = u->utc;
+                        utc_ns                                 = ticks_ns();
+                        offsets[offset_count % offsets.size()] = double(utc_ns) / 1e9 - utc;
+                        offset_count += 1;
                     }
                     if(u->valid) {
                         // the course is noise when slow: keep the last one
@@ -238,6 +240,7 @@ auto NmeaGnss::read_port(const int fd) -> void {
                         fix.accuracy = hdop > 0 ? hdop * hdop_m : 10.0;
                         fallback     = u->pos;
                         fix_ns       = ticks_ns();
+                        fix_utc      = u->utc;
                     }
                     fix.valid = u->valid;
                 }
@@ -266,8 +269,21 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
         f.pos   = fallback; // stand at the last known position
         f.speed = 0;
     } else if(f.speed > 1.0) {
-        const auto dt = std::min(2.0, double(ticks_ns() - fix_ns) / 1e9);
-        f.pos         = geo::offset(f.pos, f.heading, f.speed * dt);
+        const auto now = ticks_ns();
+        auto       dt  = double(now - fix_ns) / 1e9;
+        if(fix_utc >= 0 && offset_count > 0) {
+            auto offset = offsets[0];
+            for(auto i = size_t(1); i < std::min(offset_count, offsets.size()); i += 1) {
+                offset = std::min(offset, offsets[i]);
+            }
+            // off the receive time by more than a line delay: the receiver's clock
+            // jumped (the window still holds the old offsets); keep the receive time
+            if(const auto by_utc = double(now) / 1e9 - offset - fix_utc; std::abs(by_utc - dt) < 1.5) {
+                dt = by_utc;
+            }
+        }
+        dt    = std::clamp(dt, 0.0, 2.0);
+        f.pos = geo::offset(f.pos, f.heading, f.speed * dt);
     }
     return f;
 }
