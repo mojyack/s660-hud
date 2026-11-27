@@ -14,7 +14,7 @@ utilize HONDA S660's center display in three ways:
 host (x86)
   /tmp/mnt/sd                    Pi rootfs (NFS mount of the Pi's /)
   /home/mojyack/build/s660-hud   bind mount of the Pi's s660-hud
-Pi Zero 2W (ssh 192.168.130.116)
+Pi Zero 2W (ssh 192.168.129.172)
   /                              NFS export to the host
 ```
 - never compile on the Pi (413 MB RAM: OOM). cross-build on the host: `cd sidecar && meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross`
@@ -31,6 +31,22 @@ Pi 5 (8 GB, wlan0 192.168.1.151)   the agent runs here, on the Pi itself (no NFS
 - the same SD boots the Zero 2W (car or normal mode): build natively here (`ninja -C sidecar/build`), the binaries run on both.
 - music library: /srv/music (the app's `--music`), app data: /data/sidecar.
 - the old SD (`db001c46`, pattern A) is retired; its contents were synced to this SD.
+
+## setup C: x86 host + Zero 2W with the setup B SD (from 2026-11-27)
+```
+host (x86)                          the agent runs here
+  /tmp/mnt/sd                       Pi rootfs: doas mount -t nfs 192.168.130.116:/ /tmp/mnt/sd
+  /home/mojyack/build/s660-hud      only a copy of this AGENTS.md: the repo is on the Pi (/tmp/mnt/sd/home/mojyack/build/s660-hud)
+  /dev/ttyUSB0                      the Pi's serial console (ttyS0, 115200, autologin as mojyack)
+Pi Zero 2W                          ssh mojyack@192.168.130.116 (USB Ether enu1u1) or 192.168.10.15 (wlan0)
+  SD (the setup B SD)               booted in normal mode
+  /home/mojyack/build/s660-hud      the repo: edit and commit here
+```
+- the USB Ether enu1u1 (34:95:db:0b:23:9a, 192.168.130.116; the host's enp5s0 192.168.129.157) is fine: ssh and NFS use it
+  (the export allows only 192.168.129.157). don't use enu1u4: it hangs the network when the Pi's power drops.
+  the UART when the network is down (mini UART: send slowly, ~8 bytes per 5 ms).
+- never compile on the Pi (OOM, even a single TU like music/stream.cpp). cross-build on the host over NFS:
+  `cd /tmp/mnt/sd/home/mojyack/build/s660-hud/sidecar && meson setup build-cross --cross-file cross/pi.ini && ninja -C build-cross`
 
 ## build directories (sidecar/, ftavn/)
 - `build`: aarch64 native (built on the Pi 5). the car mode runs these (`/opt/s660/{sidecar,ftavnd}` link here)
