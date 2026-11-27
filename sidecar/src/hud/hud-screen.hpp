@@ -74,7 +74,8 @@ struct HudScreen {
     double    trans_t      = 0;
     double    open_t       = -1; // opening: seconds since it started (< 0: none)
     bool      shown_once   = false;
-    bool      engine_start = false; // rpm went from 0 to running
+    bool      engine_start = false; // rpm went from 0 to running / the first live RCN
+    bool      live         = false; // RCN from ftavnd: empty until the first one, which plays the opening
     float     prev_rpm     = 0;
     GLuint    glow         = 0; // LED halo sprite (GL_ALPHA)
     GeomBatch batch;

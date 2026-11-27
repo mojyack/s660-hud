@@ -176,6 +176,7 @@ auto App::init(const Options& o) -> bool {
         vehicle.open_replay(opts.vehicle_log);
     } else if(!opts.vehicle_socket.empty()) {
         vehicle_live.open(opts.vehicle_socket);
+        hud.live = true;
     }
     if(!opts.music_dir.empty()) {
         music.empty_msg = "曲を読み込んでいます…";

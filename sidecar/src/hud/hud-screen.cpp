@@ -354,8 +354,11 @@ auto HudScreen::push(const ftavn::Rcn& c, const double t) -> void {
     if(s.acc >= 70 && s.rpm >= 1000 && s.rpm < 8000 && s.speed > 3) {
         bins[size_t((s.rpm - 1000) / bin_rpm)] = s.tq;
     }
-    if(prev_rpm < 300 && s.rpm >= 400 && hist_count > 0) {
-        engine_start = true; // the opening, if shown (update)
+    // the opening, if shown (update): on an engine start, and (live) on the first
+    // RCN: the HU has booted, so its screen shows it (an opening at the app's
+    // start-up plays while the HDMI sink is still syncing)
+    if((live && hist_count == 0) || (prev_rpm < 300 && s.rpm >= 400 && hist_count > 0)) {
+        engine_start = true;
     }
     prev_rpm        = s.rpm;
     hist[hist_head] = s;
@@ -420,8 +423,8 @@ auto HudScreen::update(const double dt, const double sim_now, const bool shown) 
     if(trans_on && (trans_t += dt) > 1.3) {
         trans_on = false;
     }
-    // opening: when the HUD first comes up, and on an engine start while shown
-    if(shown && ((!shown_once && real_now < 3) || engine_start)) { // the HUD is the first screen after start-up
+    // opening: when the HUD first comes up (not live: the first RCN does it), and on an engine start while shown
+    if(shown && ((!live && !shown_once && real_now < 3) || engine_start)) { // the HUD is the first screen after start-up
         start_opening();
     }
     engine_start = false;
@@ -529,6 +532,9 @@ auto HudScreen::render() -> void {
         constexpr auto glow_h = canvas_h * .6f;
         const auto     ac     = mix(colors::cyan, colors::red, bg_k);
         r->vgrad(0, canvas_h - glow_h, canvas_w, glow_h, with_a(ac, 0), with_a(ac, .25f));
+    }
+    if(live && hist_count == 0) {
+        return; // no RCN yet: nothing but the background
     }
 
     // ---- rpm LED strip: the sweep lights it up and back; over 7700 rpm it pulses (shift light) ----
