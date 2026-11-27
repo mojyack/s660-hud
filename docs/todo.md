@@ -24,13 +24,9 @@
 - 未試験メッセージ（音声 SND/SCK/PLY/SER/BEP/SSR/SSN/SEN/ASR、リスト LMN/LTN/LEN/LNN、目的地 SLR、HW1、AKR）を実機で試し、spec §8 に書く
 - `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
 
-## HUD
-
 ## ナビの測位（`nav-roadmap.md` Phase 4）
-- 実 GNSS（2026-11-27、`--gnss`、`src/nav/nmea-gnss.*`）: テスト用の受信機（PL2303 の USB シリアル、4800 baud、NMEA 1 Hz）で動くようにした。室内で fix はまだ取れていない
-  （偽の NMEA を pty に流して、現在地が動くのは確認した）。屋外で `--gnss-log` で記録し、揺らぎを実測する。精度は HDOP × 4 m の仮の値。
-  fix の間と欠測中は RCN の yaw・速度で推測航法（RCN がなければ直線。EKF で置き換える）。
-  2026-11-27: 静止で標準偏差 0.7〜0.8 m（受信機が静止中に位置を止める）。
+- 実 GNSS（2026-11-27、`--gnss`、`src/nav/nmea-gnss.*`）: テスト用の受信機（PL2303 の USB シリアル、4800 baud、NMEA 1 Hz）。
+  静止で標準偏差 0.7〜0.8 m（受信機が静止中に位置を止める）。
   実車の記録の設定済み（Pi 5 の車載モード、`/data/sidecar/env` の `NAV_GNSS`）: GNSS は `/data/log/gnss.log`、RCN は `/data/log/drives/`（ftavnd `--log-dir`）、
   時刻は両方 CLOCK_MONOTONIC（ftavnd の記録の "open" イベント・gnss.log の "# open" 行）。Zero 2W では USB が HU 用なので受信機をつなげない
   2026-11-27 の走行（Pi 5 の通常モード、7.5 km、`/data/log/gnss.log` と `/data/log/drives/drive-085947-2.jsonl`）: 全区間 fix（衛星 6〜9、HDOP 中央値 1.1）、
