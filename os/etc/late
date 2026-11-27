@@ -1,5 +1,6 @@
 #!/bin/sh
-# car mode, started by /etc/init/2 after the app: everything the first frame does not need
+# car mode, started by /etc/init/2 after the app: everything the first frame does not need.
+# runs at the lowest CPU / I/O priority (/etc/init/2), so it does not slow the app's start-up; the daemons get the normal one back
 exec >/dev/kmsg 2>&1
 # the kernel log (the app logs there too) to /data/log, for reading in normal mode: boot.0.log is this boot,
 # older ones shift up to boot.4.log. streamed, so a power cut at ACC OFF loses only the last seconds (ext4 commit)
@@ -9,12 +10,12 @@ dmesg -w >/data/log/boot.0.log 2>&1 &
 modprobe -a libcomposite usb_f_fs brcmfmac
 mount -t configfs configfs /sys/kernel/config
 if [ -x /opt/s660/ftavnd ]; then
-    FTAVN_LOGLEVEL=info /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 &
+    FTAVN_LOGLEVEL=info nice -n -19 ionice -c 2 -n 4 /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 &
 fi
 # the Wi-Fi AP (SSID HU, password in /data/sidecar/ap.conf: sidecar/scripts/ap.sh) for the phone UI and
 # for ssh (192.168.66.1, keys only). brcmfmac loads its firmware asynchronously: wait for the phy
 i=0
 while [ -z "$(ls /sys/class/ieee80211 2>/dev/null)" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
 DATA=/data/sidecar sh /usr/lib/s660/ap.sh start
-/usr/bin/sshd -o PasswordAuthentication=no
+nice -n -19 ionice -c 2 -n 4 /usr/bin/sshd -o PasswordAuthentication=no
 echo "s660-late: done"

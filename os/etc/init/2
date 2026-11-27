@@ -10,5 +10,5 @@ while :; do
     echo "s660: app exited ($?), restarting"
     sleep 1
 done &
-/etc/s660/late
+nice -n 19 ionice -c 3 /etc/s660/late # the lowest priority: the app's start-up comes first
 wait

@@ -26,7 +26,7 @@
      HDMI の音は `/etc/s660/app` が選ぶ（Zero 2W は `vc4hdmi`、Pi 5 は HDMI0 の `vc4hdmi0`）。Pi 5 の dwc2（USB-C）は overlay なしで OTG なので、HU のガジェットもそのまま
   2. `/etc/init/2`: `/etc/s660/app`（環境変数と引数を書いたシェルスクリプト。ボードごとの環境変数は `/data/sidecar/env` に書く。
      例: 開発用の PC モニタでは `NAV_DRM_MODE=1280x720`（720×480 だとちらつく）。HU で使うときは消す）を、終了したら 1 秒後に起動し直すループで動かし、
-     `/etc/s660/late`（Wi-Fi・ガジェットのモジュール、configfs、ftavnd、Wi-Fi の AP と sshd）を実行する。AP は `ap.sh`（`/usr/lib/s660/ap.sh`、SSID `HU`、パスワードは `/data/sidecar/ap.conf`）で、スマホの UI と保守用。つないだら `ssh mojyack@192.168.66.1`（鍵だけ。パスワードではログインできない）。出力は `/dev/kmsg`（`dmesg` でカーネルと同じ時刻軸）
+     `/etc/s660/late`（Wi-Fi・ガジェットのモジュール、configfs、ftavnd、Wi-Fi の AP と sshd）を実行する。late は CPU・I/O の優先度を最低にして動かす（`nice -n 19 ionice -c 3`。アプリの起動と CPU・SD を取り合わない。ftavnd と sshd は元の優先度に戻す）。AP は `ap.sh`（`/usr/lib/s660/ap.sh`、SSID `HU`、パスワードは `/data/sidecar/ap.conf`）で、スマホの UI と保守用。つないだら `ssh mojyack@192.168.66.1`（鍵だけ。パスワードではログインできない）。出力は `/dev/kmsg`（`dmesg` でカーネルと同じ時刻軸）
      late は最初にカーネルのログ（アプリのログも `/dev/kmsg` に出る）を `dmesg -w` で `/data/log/boot.0.log` に書き続ける。
      前の起動の分は `boot.1.log` 〜 `boot.4.log`。UART のない車内で起きたことを通常モードで読むため
   3. `/etc/init/3`: 終了処理（`/data` のアンマウント）。barebone-init はそのあと電源オフ（`kill -USR2 1` していれば再起動）。
@@ -87,13 +87,27 @@ Pi のカーネルは QEMU の virt では動かず、QEMU の raspi3b には vc
   | stage 2 → アプリの main | 4.23 s | 0.63 s（コールドでの読み込み。late の brcmfmac と重なる） |
   | アプリ → 最初のフレーム | 5.31 s | 1.09 s |
 
+- late の優先度（2026-11-27、tryboot の車載 + `s660.shell`、PC モニタ 1280×720、各 5 回の中央値。カーネルの起動から）:
+
+  | | stage 1 | アプリの main | 最初のフレーム | brcmfmac | late の終わり（AP・sshd） |
+  |---|---|---|---|---|---|
+  | 前（late はすぐ） | 3.54 s | 4.21 s | 5.52 s（5.46〜5.69） | 4.10 s | 6.44 s |
+  | アプリが 1 フレーム目を知らせ、late はそれを待つ（試した。やめた） | 3.54 s | 3.98 s | 5.04 s（5.00〜5.29） | 5.45 s | 7.18 s |
+  | 優先度を最低に（すべて） | 3.54 s | 3.99 s | 5.02 s（5.00〜5.25） | 5.13 s | 6.89 s |
+  | 優先度を最低に、ftavnd と sshd は戻す（今） | 3.54 s | 3.99 s | 5.02 s（4.97〜5.14） | 5.16 s | 6.95 s |
+
+  最初のフレームが 0.5 s 早くなった（stage 2 → main 0.67 → 0.45 s、main → フレーム 1.31 → 1.03 s）。待つのと同じ効果で、late の終わりは 0.25 s 早い。
+  brcmfmac（カーネルが読むファームウェア）も、モジュールの読み込みが idle クラスなので 1 フレーム目の後になる
 - **デバッグ**: 通常モードから `doas reboot '0 tryboot'` で、1 回だけ `tryboot.txt` → `cmdline-debug.txt`（車載 + `s660.shell`）で起動する。
-  UART（ホストの `/dev/ttyUSB0`、115200）に root のシェルが出る。アプリのログは `dmesg`。次の起動は `config.txt` に戻る
+  UART（ホストの `/dev/ttyUSB0`、115200）に root のシェルが出る。アプリのログは `dmesg`。次の起動は `config.txt` に戻る。
+  通常モードの UART は mojyack で自動ログインする（`/etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf`、SD にだけある）。
+  車載モードのまま tryboot で起動し直す（続けて測る）: stage 2 を止めてから（stage 2 が終わると barebone-init は電源を切る）
+  `kill -STOP $(cat /run/s660-stage2.pid); kill -TERM -1; sleep 2; umount /data; sync` のあと
+  `python3 -c 'import ctypes;ctypes.CDLL(None).syscall(142,0xfee1dead,672274793,0xA1B2C3D4,b"0 tryboot")'`（`reboot(2)` の RESTART2）。1 行の `( ... ) &` にして、`trap '' HUP TERM` で自分は残す
 
 ## 未確認（実機で）
 - 電源投入からカーネルまでの時間（ファームウェア）。HU での確認
-- 短縮の候補: stage 1 の `/data` のマウントまで 0.65 s（sh・mount の起動、blkid）、late をアプリの最初のフレームの後にする、カーネルの SD 認識まで 2.4 s
+- 短縮の候補: stage 1 の `/data` のマウントまで 0.65 s（sh・mount の起動、blkid）、カーネルの SD 認識まで 2.4 s
 - `[gpio26=1]` がプルダウンの初期状態で正しく読めるか
 - `start_cd.elf`（`config.txt` でコメントアウトしてある）の効果と、vc4 KMS・HDMI 音声が動くか
-- `/etc/s660/late` がアプリの初期化と CPU・SD を取り合う。アプリが 1 フレーム目を出したことを知らせる手段（例: `/run` にファイル）を作り、late はそれを待つ
 - `drm_kms_helper.fbdev_emulation=0` で vc4 の初期化が速くなるか（fbcon も出なくなる）
