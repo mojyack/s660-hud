@@ -241,6 +241,7 @@ auto NmeaGnss::read_port(const int fd) -> void {
                         fallback     = u->pos;
                         fix_ns       = ticks_ns();
                         fix_utc      = u->utc;
+                        fix_seq += 1;
                     }
                     fix.valid = u->valid;
                 }
@@ -261,16 +262,56 @@ auto NmeaGnss::place(const LatLon p) -> void {
     }
 }
 
+namespace {
+auto add_en(const LatLon p, const double e, const double n) -> LatLon {
+    return geo::offset(geo::offset(p, 90, e), 0, n);
+}
+} // namespace
+
+// where the car is at ticks `now` from the last fix taken
+auto NmeaGnss::predict(const double now, const bool gnss_valid) const -> Fix {
+    auto       f   = Fix();
+    const auto age = now - taken->t;
+    const auto d   = dr.since(now);
+    const auto h   = dr.heading(now);
+    if(d && h && age <= dr_max_s) {
+        const auto dist = std::hypot(d->first, d->second);
+        if(dist <= dr_max_m) {
+            f.pos      = add_en(taken->pos, d->first, d->second);
+            f.heading  = *h;
+            f.speed    = dr.speed;
+            f.accuracy = taken->accuracy + dist * dr_error;
+            f.valid    = true;
+            return f;
+        }
+    }
+    f.pos      = taken->pos;
+    f.heading  = taken->heading;
+    f.accuracy = taken->accuracy;
+    f.valid    = gnss_valid;
+    if(!gnss_valid) {
+        return f; // stand at the last fix
+    }
+    f.speed = taken->speed;
+    if(f.speed > 1.0) {
+        f.pos = geo::offset(f.pos, f.heading, f.speed * std::clamp(age, 0.0, 2.0));
+    }
+    return f;
+}
+
 auto NmeaGnss::sample(const double sim_time) -> Fix {
-    const auto lock = std::lock_guard(mutex);
-    auto       f    = fix;
-    f.time          = sim_time;
-    if(!f.valid) {
-        f.pos   = fallback; // stand at the last known position
-        f.speed = 0;
-    } else if(f.speed > 1.0) {
-        const auto now = ticks_ns();
-        auto       dt  = double(now - fix_ns) / 1e9;
+    auto f     = Fix();
+    auto fix_t = 0.0;
+    auto seq   = uint64_t(0);
+    auto fb    = LatLon();
+    {
+        const auto lock = std::lock_guard(mutex);
+        f               = fix;
+        seq             = fix_seq;
+        fb              = fallback;
+        // the fix's time on ticks: its RMC time on the receiver's clock (the least
+        // delayed receive time minus RMC time), else when it arrived
+        fix_t = double(fix_ns) / 1e9;
         if(fix_utc >= 0 && offset_count > 0) {
             auto offset = offsets[0];
             for(auto i = size_t(1); i < std::min(offset_count, offsets.size()); i += 1) {
@@ -278,14 +319,48 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
             }
             // off the receive time by more than a line delay: the receiver's clock
             // jumped (the window still holds the old offsets); keep the receive time
-            if(const auto by_utc = double(now) / 1e9 - offset - fix_utc; std::abs(by_utc - dt) < 1.5) {
-                dt = by_utc;
+            if(const auto by_utc = fix_utc + offset; std::abs(by_utc - fix_t) < 1.5) {
+                fix_t = by_utc;
             }
         }
-        dt    = std::clamp(dt, 0.0, 2.0);
-        f.pos = geo::offset(f.pos, f.heading, f.speed * dt);
     }
-    return f;
+    const auto now = double(ticks_ns()) / 1e9;
+    const auto k   = std::exp(-std::max(0.0, now - blend_t) / blend_tau_s);
+    if(seq != taken_seq) {
+        // a new fix: where the car was drawn from the last one, to fade the difference
+        const auto old = taken ? std::optional(predict(now, true).pos) : std::nullopt;
+        taken_seq      = seq;
+        taken          = Taken{f.pos, fix_t, f.speed, f.heading, f.accuracy};
+        dr.anchor(fix_t);
+        if(f.speed > 1.0) { // the course is noise when slow
+            dr.correct(fix_t, f.heading);
+        }
+        if(old) {
+            const auto nw = predict(now, true).pos;
+            blend_e       = blend_e * k + (old->lon - nw.lon) * 111320.0 * std::cos(nw.lat * geo::deg2rad);
+            blend_n       = blend_n * k + (old->lat - nw.lat) * 110540.0;
+            blend_t       = now;
+        }
+    }
+    if(!taken) {
+        f.pos   = fb; // no fix yet: stand at the fallback position
+        f.speed = 0;
+        f.valid = false;
+        f.time  = sim_time;
+        return f;
+    }
+    auto p = predict(now, f.valid);
+    if(!p.valid && !f.valid) {
+        p.pos = fb; // lost without dead reckoning: the last fix (or place())
+    }
+    const auto kb = std::exp(-std::max(0.0, now - blend_t) / blend_tau_s);
+    p.pos         = add_en(p.pos, blend_e * kb, blend_n * kb);
+    p.time        = sim_time;
+    return p;
+}
+
+auto NmeaGnss::push_rcn(const double yaw_dps, const double speed_kmh) -> void {
+    dr.push(double(ticks_ns()) / 1e9, yaw_dps, speed_kmh);
 }
 
 auto NmeaGnss::utc_now() -> std::optional<double> {

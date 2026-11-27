@@ -662,6 +662,12 @@ auto NavScreen::draw_dest_pin(const FPoint at) -> void {
     geom.flush(*renderer);
 }
 
+auto NavScreen::push_rcn(const double yaw_dps, const double speed_kmh) -> void {
+    if(real_gnss) {
+        real_gnss->push_rcn(yaw_dps, speed_kmh);
+    }
+}
+
 // one frame of the drive (sim time from the clock, easing on real frame time):
 // position, guidance events + SE, zoom / heading / panel easing, UI state
 auto NavScreen::update(const double real_dt) -> void {
@@ -862,8 +868,10 @@ auto NavScreen::render() -> void {
         draw_dest_pin(p);
         renderer->set_alpha(1);
     }
-    // car marker: heading-up points (nearly) up, north-up rotates the marker only (§2-5)
-    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), geo::angle_diff_deg(view.heading_deg, last_fix.heading));
+    // car marker: heading-up points (nearly) up, north-up rotates the marker only (§2-5).
+    // it turns with the eased heading too: the fix's course steps once a second
+    // (20-28 deg at a corner), and the map rotation minus the raw course showed it
+    draw_car(map->project(view, canvas_w, canvas_h, last_fix.pos), geo::angle_diff_deg(view.heading_deg, view_heading.deg));
     if(panel) {
         renderer->clip(nullptr);
     }
@@ -908,7 +916,7 @@ auto NavScreen::render() -> void {
         }
         draw_maneuver_point(pv, ps.cur.next_index);
         renderer->set_alpha(1);
-        draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos), geo::angle_diff_deg(approach, last_fix.heading));
+        draw_car(map->project(pv, canvas_w, canvas_h, last_fix.pos), geo::angle_diff_deg(approach, view_heading.deg));
     };
     ui.draw(*renderer, *text, ui_state, canvas_w, canvas_h, draw_panel_map);
     prof_map_ns = map_ns;

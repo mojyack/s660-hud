@@ -142,7 +142,7 @@ struct NavScreen {
     double                eta_base_sod     = -1;    // seconds-of-day the sim clock's t=0 corresponds to, -1 = unknown
     bool                  eta_base_gnss    = false; // eta_base_sod is from the GNSS time
     SmoothZoom            zoom;
-    SmoothHeading         view_heading;            // heading-up map rotation (eased)
+    SmoothHeading         view_heading;            // the eased heading: heading-up map rotation and the car marker
     SmoothZoom            panel_zoom{0.6};         // enlarge panel scale (eases in as the point nears)
     Anim                  north_anim = {0, 0.3f};  // heading-up -> north-up: map rotation and car height
     Anim                  pin        = {0, 0.45f}; // destination pin: drops in on arrival, fades when guidance ends
@@ -195,6 +195,7 @@ struct NavScreen {
     // open map and router. Returns false (and logs) on fatal error.
     auto init(const Options& opts, const SimClock& clock, Renderer& renderer, TextCache& text, Sound& sound) -> bool;
     auto update(double real_dt) -> void;
+    auto push_rcn(double yaw_dps, double speed_kmh) -> void; // RCN yaw_rate (deg/s, right +), speed_meter (km/h): --gnss dead reckoning
     auto render() -> void;
     // H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
     auto handle_key(const std::string& key) -> bool;

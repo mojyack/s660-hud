@@ -114,6 +114,10 @@ Valhalla のタイルには、エッジごとに `lanecount` / `classification` 
     DR が 20〜30 m 横にずれると、平行する道路の間をジグザグに渡る（実走は 65〜70 km/h の直進で、クランクなし）。オンライン map matching では道路種別・速度を尤度に入れるべき。
   - 地図データ（OSM の形状・接続・右左折）に誤りは見つからなかった。手順と作業スクリプトは `var/drives/drive-1125-1219/route-recon/`（git の外）。
 - β1（2026-11-23）: `PositionSource` の境界だけ作り、ダミー GNSS（経路に沿って制限速度・カーブで減速）で代用。経路へのスナップと経路外判定は RouteTracker の簡易版。実 GNSS・EKF・map matching は未。
+- 実 GNSS + RCN の推測航法（2026-11-27、`src/nav/dead-reckoning.hpp`、EKF の前の簡易版。nav-decisions #36）: 向きは yaw の積分を fix の進路で半分ずつ補正、
+  位置は最後の fix から speed_meter × 0.93 でその向きに進める（fix の間と GNSS の欠測中）。2026-11-27 の記録（GNSS 1 Hz）: 進路は yaw より 0.6 s 遅れ、
+  yaw バイアス −0.17 deg/s、GNSS の速度 = speed_meter × 0.93（11-25 の地図合わせの 0.97 と違う）。fix 間の予測誤差は中央値 0.24 m（直線 0.30 m）、
+  欠測の模擬で 30 s 後 3.5 m・60 s 後 4.8 m（中央値）、最大 49 m。再生は `var/gnss-replay/run.sh`（RCN を偽の ftavnd ソケットで同期、`DROP=A:B` で欠測）。
 - オンライン map matching（2026-11-27、`src/nav/valhalla-matcher.cpp`、確認は `tools/mmtest`）: Valhalla のグラフ上の HMM（Newson & Krumm 風、最新の列の最良状態を答える＝遅れなし）。
   状態は fix の近くの有向エッジ（meili の候補グリッド、auto で通れる向き）。放出は距離・進行方向・制限速度の超過・細い道の小さな減点、遷移は「道のりの距離 − fix 間の直線距離」を
   有界 Dijkstra で（U ターンなし、階層の乗り換えあり）。曲がる前に交差点の先へ進みすぎたときのため、エッジの始点から 15 m までは戻れる。

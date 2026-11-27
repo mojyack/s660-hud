@@ -562,8 +562,13 @@ auto App::frame(const double real_dt) -> void {
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     nav.update(real_dt);
     update_music(real_dt);
-    vehicle.poll(clock.sim_time, [this](const Rcn& r, const double t) { hud.push(r, t); });
-    vehicle_live.poll([this](const Rcn& r) { hud.push(r, clock.sim_time); });
+    const auto push_rcn = [this](const Rcn& r) {
+        if(r.yaw_rate && (r.speed_meter || r.speed)) {
+            nav.push_rcn(*r.yaw_rate, r.speed_meter ? *r.speed_meter : *r.speed);
+        }
+    };
+    vehicle.poll(clock.sim_time, [&](const Rcn& r, const double t) { hud.push(r, t); push_rcn(r); });
+    vehicle_live.poll([&](const Rcn& r) { hud.push(r, clock.sim_time); push_rcn(r); });
     renderer->begin_frame(display->width, display->height, stretch || display->scaled);
     if(const auto* const want = hu_screen(); shown_screen.empty()) {
         shown_screen = want;

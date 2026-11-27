@@ -8,6 +8,7 @@
 #include <string_view>
 #include <thread>
 
+#include "dead-reckoning.hpp"
 #include "position-source.hpp"
 
 // One NMEA 0183 sentence, as far as the position goes. parse_nmea() takes a
@@ -40,7 +41,13 @@ auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate>;
 // which made a step of up to ~10 m at each fix. The receive-time minus RMC-time
 // offset that is smallest over the last lines (the least delayed one) maps
 // ticks_ns to the receiver's clock.
-// ponytail: straight-line prediction; the EKF with RCN speed / yaw replaces it
+// With the RCN (push_rcn(), from --vehicle-socket / --vehicle-log) the position is
+// carried on by dead reckoning instead (DeadReckoning: the yaw turns the heading, the
+// speed moves it), also while the GNSS is out (up to dr_max_s / dr_max_m from the last
+// fix; the accuracy grows with the distance). Without it: the fix's course and speed, in
+// a straight line. A new fix moves the prediction: the difference fades out over
+// blend_tau_s instead of a step.
+// ponytail: the EKF with RCN speed / yaw replaces it
 struct NmeaGnss final : PositionSource {
     static constexpr auto hdop_m = 4.0; // ponytail: a guessed UERE; measure the receiver
 
@@ -58,12 +65,33 @@ struct NmeaGnss final : PositionSource {
     double                 utc          = -1; // newest RMC time (under mutex), -1 = none yet
     uint64_t               utc_ns       = 0;  // when it arrived (ticks_ns)
     double                 heading      = 0;
-    LatLon                 fallback{34.0, 133.5};
+    uint64_t               fix_seq      = 0; // valid fixes so far (under mutex)
+
+    // sample()'s thread (with push_rcn()): the last fix taken, the dead reckoning, the blend
+    static constexpr auto dr_max_s    = 600.0;
+    static constexpr auto dr_max_m    = 2000.0;
+    static constexpr auto dr_error    = 0.1; // accuracy growth per metre of dead reckoning (2026-11-27: 60 s outages up to 18%, median 2%)
+    static constexpr auto blend_tau_s = 0.3;
+    struct Taken {
+        LatLon pos;
+        double t        = 0; // its time (ticks, s)
+        double speed    = 0;
+        double heading  = 0;
+        double accuracy = 0;
+    };
+    std::optional<Taken> taken;
+    uint64_t             taken_seq = 0;
+    DeadReckoning        dr;
+    double               blend_e = 0, blend_n = 0, blend_t = 0; // metres, at ticks blend_t
+
+    auto   predict(double now, bool gnss_valid) const -> Fix;
+    LatLon fallback{34.0, 133.5};
 
     auto start(std::string device, int baud, const std::string& log_path) -> bool;
     auto place(LatLon p) -> void;
     auto sample(double sim_time) -> Fix override;
-    auto utc_now() -> std::optional<double>; // UTC seconds since the epoch from the receiver, carried on by ticks_ns
+    auto push_rcn(double yaw_dps, double speed_kmh) -> void; // an RCN sample (yaw_rate, speed_meter), now; on sample()'s thread
+    auto utc_now() -> std::optional<double>;                 // UTC seconds since the epoch from the receiver, carried on by ticks_ns
     auto run() -> void;
     auto read_port(int fd) -> void;
     ~NmeaGnss() override;
