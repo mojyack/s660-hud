@@ -46,11 +46,16 @@ struct WaylandDisplay : Display,
     }
 
     auto event_task() -> coop::Async<void> override {
+        // never block in libwayland: Mesa's eglSwapBuffers reads the same fd, so the
+        // data that woke us may be gone by now (wl_display_dispatch then waited for
+        // a frame callback that only comes after the next swap: the loop froze).
+        // Take a read intent, wait in coop, read, dispatch (as gawl)
         while(true) {
-            wl.dispatch_pending();
+            auto intent = wl.obtain_read_intent(); // dispatches what is queued already
             wl.flush();
             const auto r = co_await coop::wait_for_file(wl.get_fd(), true, false);
-            if(r.error || !wl.dispatch()) {
+            intent.read();
+            if(r.error || !wl.dispatch_pending()) {
                 LOG_ERROR(logger, "wayland: connection lost");
                 if(on_close) {
                     on_close();
