@@ -114,6 +114,15 @@ Valhalla のタイルには、エッジごとに `lanecount` / `classification` 
     DR が 20〜30 m 横にずれると、平行する道路の間をジグザグに渡る（実走は 65〜70 km/h の直進で、クランクなし）。オンライン map matching では道路種別・速度を尤度に入れるべき。
   - 地図データ（OSM の形状・接続・右左折）に誤りは見つからなかった。手順と作業スクリプトは `var/drives/drive-1125-1219/route-recon/`（git の外）。
 - β1（2026-11-23）: `PositionSource` の境界だけ作り、ダミー GNSS（経路に沿って制限速度・カーブで減速）で代用。経路へのスナップと経路外判定は RouteTracker の簡易版。実 GNSS・EKF・map matching は未。
+- オンライン map matching（2026-11-27、`src/nav/valhalla-matcher.cpp`、確認は `tools/mmtest`）: Valhalla のグラフ上の HMM（Newson & Krumm 風、最新の列の最良状態を答える＝遅れなし）。
+  状態は fix の近くの有向エッジ（meili の候補グリッド、auto で通れる向き）。放出は距離・進行方向・制限速度の超過・細い道の小さな減点、遷移は「道のりの距離 − fix 間の直線距離」を
+  有界 Dijkstra で（U ターンなし、階層の乗り換えあり）。曲がる前に交差点の先へ進みすぎたときのため、エッジの始点から 15 m までは戻れる。
+  - drive-121905-1 の推測航法（20〜44 m ずれ）: Valhalla の `trace_attributes` がジグザグした 470〜540 s を含め、445〜640 s が 1 本の 平田北条線 に乗った。
+  - 経路を GNSS 誤差つきで走るシミュレーション（`mmtest --sim`、30 s でゆっくり動くずれ、6 通り）: σ 10 m で経路外のマッチは市街地 3.9 km 0.5 %・郊外 8.6 km 0.3 %、
+    σ 20 m では市街地 5 %（ずれが 35 m を超えると 50〜60 m 隣の平行な細い道に移り、20〜30 s 戻らない。位置だけでは区別できない: EKF・推測航法の前後補正が要る）。
+  - Zero 2W で 1 回 0.7 ms（中央値、p95 1.3 ms）、専用スレッド（`MatchWorker`）。
+  - 描画: 経路に沿っている間は RouteTracker のスナップ位置、経路外・経路なしでは matching の道路上に自車を描く（生の位置からのずれを 0.3 s で滑らかに移す）。
+    経路外の判定とリルートは今まで通り生の位置で行う（matching の誤りで余計なリルートをしない）。
 
 ### Phase 5: 経路探索
 - Valhalla をフォークし、AutoCost に `winding_factor`（curvature の高いエッジを優遇）と `wide_factor`（lanecount ≥2 を優遇、低い道路種別を減点）を追加する。有料道路は `use_tolls` を使う。

@@ -42,12 +42,14 @@ sidecar/
       router.*                 Router インターフェース、StubRouter（探索は App::router_task が coop::Thread で回す）
       dummy-gnss.*             PositionSource のダミー実装、D キーの迂回路の計画
       route-tracker.*          スナップ、残り距離、経路外判定、案内イベント
+      map-matcher.*            オンライン map matching の結果の型と MatchWorker（専用スレッド）。本体は valhalla-matcher.cpp（libsidecar-valhalla.so）
       clock.hpp, geo.hpp, map-renderer.hpp, nav-types.hpp, position-source.hpp
     util/, macros/, towl/    submod（cutil, towl）へのリンク
   tools/
     maptile/             OSM → .nmap の変換ツール（libosmium + GDAL、独立した meson プロジェクト）
     mapview/             .nmap を 1 枚の PNG に描く確認ツール（--bench で描画時間）
     routecmp/            同じ 2 点を探索条件ごとに比べる表を出すツール
+    mmtest/              オンライン map matching（src/nav/valhalla-matcher.cpp）に軌跡を流す確認ツール
     verify/              β1 の総合検証で使ったスクリプト（run.sh, check-log.py）
   valhalla/            Valhalla のフォーク: upstream-commit、patches/、build.sh、build-tiles.sh、
                        valhalla.json.in、default-speeds-japan.json、test/
@@ -105,6 +107,15 @@ libvalhalla は `third_party/prefix` から自動で見つける。既定の bui
 ```sh
 meson setup tools/routecmp/build tools/routecmp && ninja -C tools/routecmp/build
 meson setup tools/mapview/build tools/mapview && ninja -C tools/mapview/build
+meson setup tools/mmtest/build tools/mmtest && ninja -C tools/mmtest/build
+# x86 ホストでは x86 の libvalhalla を指す: -Dvalhalla_prefix=$HOME/build/s660-work/mapdata/prefix
+```
+map matching の確認（`tools/mmtest/main.cpp` の先頭に詳細）:
+```sh
+# drive-121905-1 の推測航法（20〜44 m ずれる）: Valhalla の trace_attributes がジグザグした区間が 1 本の道に乗るか
+tools/mmtest/build/mmtest data/valhalla/valhalla.json ../var/drives/drive-1125-1219/route-recon/req.json 30 --expect 445 640 平田北条線
+# 経路を GNSS 誤差 10 m（DummyGnss と同じ、30 s でゆっくり動くずれ）で走り、経路から外れたマッチを数える（6 通りの乱数）
+tools/mmtest/build/mmtest data/valhalla/valhalla.json --sim 33.835633,132.761567 33.852064,132.786433 10 6
 ```
 
 ### 5. コードの書き方
@@ -213,7 +224,7 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `--vehicle-socket [PATH]` | HUD の車両データ: ftavnd（`docs/ftavn-daemon.md`）から実時間で受ける（PATH を省くと `/run/ftavn.sock`）。RCN を 100 ms で購読する。ftavnd がいない・再起動したときは 1 秒ごとにつなぎ直す |
 | `--http-port N` / `--www DIR` | スマホの Web UI と API のポート（既定 8660、0 でサーバを立てない。`--script` からの API は使える）/ Web UI のファイル（既定 `<repo>/ui/phone`）。`docs/phone-ui.md`「実装」 |
 
-環境変数: `NAV_DRM_CARD`（KMS のカード）、`NAV_DRM_MODE`（KMS のモードを `WxH` で指定。PC モニタで HU の 720x480 を試す）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）。
+環境変数: `NAV_DRM_CARD`（KMS のカード）、`NAV_DRM_MODE`（KMS のモードを `WxH` で指定。PC モニタで HU の 720x480 を試す）、`NAV_MAP`（地図ファイル）、`NAV_LOGLEVEL`、`NAV_VALHALLA_LOG=1`（Valhalla のログを stderr へ）、`NAV_FPS_CAP=<n>`（画面なしを n fps に抑えて実時間の性能を測る）、`NAV_GNSS_NOISE=<m>`（ダミー GNSS に誤差を足す。σ m のずれが 30 s の時定数でゆっくり動く。map matching の確認用）、`NAV_MATCH=0`（map matching を止める）。
 
 ### デモルート（`scripts/demo/*.txt`）
 `--script` で読ませる。出発地（`POST /debug/position`）・探索条件（`PUT /settings`）・目的地（`POST /dest`）を 0 秒目に送る。座標はすべて四国の PBF の OSM 地物から取った（`scripts/find-pois.sh`、オンラインのジオコーダは使っていない）。

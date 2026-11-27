@@ -149,9 +149,12 @@ auto NavScreen::request_route(const LatLon from, const std::optional<double> hea
              heading ? std::format(" heading={:.0f}", *heading) : std::string());
 }
 
-auto NavScreen::preload_router() const -> void {
-    if(dynamic_cast<const ModuleRouter*>(router.get()) != nullptr) {
+auto NavScreen::preload_router() -> void {
+    if(const auto mr = dynamic_cast<const ModuleRouter*>(router.get()); mr != nullptr) {
         ModuleRouter::preload();
+        if(const auto* const env = std::getenv("NAV_MATCH"); env == nullptr || env[0] != '0') { // NAV_MATCH=0: raw fixes
+            matcher.start(mr->config);
+        }
     }
 }
 
@@ -196,6 +199,7 @@ auto NavScreen::stop() -> void {
     if(enf_loader.joinable()) {
         enf_loader.join();
     }
+    matcher.stop();
     stopping = true;
     route_requested.notify(); // router_task finishes (after an in-flight search)
 }
@@ -222,6 +226,7 @@ auto NavScreen::place(const LatLon p) -> void {
     }
     gnss.place(p);
     last_fix.pos = p;
+    match_e = match_n = match_te = match_tn = 0;
     LOG_INFO(logger, "placed at {:.6f},{:.6f}", p.lat, p.lon);
 }
 
@@ -655,9 +660,35 @@ auto NavScreen::update(const double real_dt) -> void {
     const auto now = clock->sim_time;
     gnss.paused    = clock->paused;
     last_fix       = gnss.sample(now);
+    matcher.post(last_fix);
+    if(auto m = matcher.take()) {
+        match = std::move(*m);
+    }
 
+    // the tracker works on the raw fix (its own route snap)
     auto events = std::vector<GuidanceEvent>();
     track       = tracker.update(last_fix, now, events);
+
+    // where the car is drawn (and the map / phone / searches see it): on the
+    // route while following it, else on the matched road, else the raw fix
+    {
+        const auto ns = [](const LatLon to, const LatLon from) { return (to.lat - from.lat) * 110540.0; };
+        const auto ew = [](const LatLon to, const LatLon from) { return (to.lon - from.lon) * 111320.0 * std::cos(from.lat * geo::deg2rad); };
+        if(tracker.has && track.off_route_m <= RouteTracker::off_dist_m) {
+            match_tn = ns(track.snapped, last_fix.pos);
+            match_te = ew(track.snapped, last_fix.pos);
+        } else if(match.valid && match.dist_m <= 60) {
+            match_tn = ns(match.pos, match.fix_pos);
+            match_te = ew(match.pos, match.fix_pos);
+        } else {
+            match_tn = match_te = 0;
+        }
+        const auto k = 1.0 - std::exp(-std::max(0.0, real_dt) / 0.3);
+        match_e += (match_te - match_e) * k;
+        match_n += (match_tn - match_n) * k;
+        last_fix.pos.lat += match_n / 110540.0;
+        last_fix.pos.lon += match_e / (111320.0 * std::cos(last_fix.pos.lat * geo::deg2rad));
+    }
     for(const auto& e : events) {
         log_guidance(e);
         switch(e.kind) {

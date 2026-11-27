@@ -20,6 +20,7 @@
 #include "clock.hpp"
 #include "dummy-gnss.hpp"
 #include "enforcement.hpp"
+#include "map-matcher.hpp"
 #include "map-renderer.hpp"
 #include "nav-ui.hpp"
 #include "route-tracker.hpp"
@@ -93,11 +94,20 @@ struct NavScreen {
     Sound*          sound    = nullptr;
     Toasts*         toasts   = nullptr; // set by App after init
 
-    DummyGnss                    gnss;
-    std::unique_ptr<Router>      router;        // runs on router_thread only
-    coop::Thread                 router_thread; // keeps searches off the render loop
-    std::unique_ptr<Router>      detour_router; // D key: synchronous, main thread only (own actor)
-    RouteTracker                 tracker;
+    DummyGnss               gnss;
+    std::unique_ptr<Router> router;        // runs on router_thread only
+    coop::Thread            router_thread; // keeps searches off the render loop
+    std::unique_ptr<Router> detour_router; // D key: synchronous, main thread only (own actor)
+    RouteTracker            tracker;
+    MatchWorker             matcher; // online map matching (started with the router module)
+    MatchResult             match;   // newest result
+    // the car is drawn on the route (RouteTracker's snap) or the matched road:
+    // the offset raw fix -> there (m, east / north), eased (real time) so a
+    // correction or a switch between the two glides.
+    // ponytail: off the route, the offset of the newest match is held until the
+    // next one (>= 10 m later), so it cuts a turn by up to its size; project onto
+    // the matched edges per frame if that shows
+    double                       match_e = 0, match_n = 0, match_te = 0, match_tn = 0;
     Ui                           ui;
     std::unique_ptr<MapRenderer> map;
     TileMap*                     tile_map = nullptr; // == map.get() when the real tiles are open
@@ -186,7 +196,8 @@ struct NavScreen {
     // route searches; finishes after stop()
     auto router_task() -> coop::Async<void>;
     // loads the router module in the background (after the first frame)
-    auto preload_router() const -> void;
+    // (and starts the map matcher)
+    auto preload_router() -> void;
     auto stop() -> void;
     // headless holds the sim clock while a search runs (max 30 s)
     auto waiting_for_route() const -> bool;
