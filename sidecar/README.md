@@ -63,7 +63,7 @@ sidecar/
 ### 1. 依存パッケージ（Arch Linux ARM）
 ```sh
 doas pacman -S --needed meson ninja cmake boost protobuf lz4 curl sqlite libspatialite geos luajit \
-    gdal rapidjson libosmium protozero alsa-lib libvorbis speexdsp libjpeg-turbo libpng freetype2 mesa libdrm wayland wayland-protocols noto-fonts-cjk ffmpeg python time clang
+    gdal rapidjson libosmium protozero alsa-lib libvorbis libsoxr libjpeg-turbo libpng freetype2 mesa libdrm wayland wayland-protocols noto-fonts-cjk ffmpeg python time clang
 ```
 `osmium-tool` は pacman に無いので `scripts/build-osmium.sh` でソースからビルドする（データ生成にだけ使う）。
 

@@ -72,16 +72,17 @@ auto MusicStream::open_source(const Source& s, const bool reset) -> bool {
     channels             = vi->channels;
     if(int(vi->rate) != src_rate) {
         if(rs != nullptr) {
-            speex_resampler_destroy(rs);
+            soxr_delete(rs);
             rs = nullptr;
         }
         src_rate = int(vi->rate);
         if(src_rate != Sound::rate) {
-            auto err = 0;
-            rs       = speex_resampler_init(2, spx_uint32_t(src_rate), Sound::rate, 4, &err);
+            // HQ (20 bit): 3.5% of a Zero 2W core for 44.1 -> 48 kHz; speexdsp q4 took 11.5% (music-hu.md)
+            const auto q = soxr_quality_spec(SOXR_HQ, 0);
+            rs           = soxr_create(src_rate, Sound::rate, 2, nullptr, nullptr, &q, nullptr);
         }
     } else if(reset && rs != nullptr) {
-        speex_resampler_reset_mem(rs);
+        soxr_clear(rs);
     }
     if(s.pos > 0) {
         ov_time_seek(&vf, s.pos);
@@ -125,11 +126,19 @@ auto MusicStream::refill() -> void {
         if(rs == nullptr) {
             fifo.swap(tmp_in);
         } else {
-            tmp_out.resize(size_t(n) * 2 * Sound::rate / size_t(src_rate) + 64);
-            auto in_len  = spx_uint32_t(n);
-            auto out_len = spx_uint32_t(tmp_out.size() / 2);
-            speex_resampler_process_interleaved_float(rs, tmp_in.data(), &in_len, tmp_out.data(), &out_len);
-            fifo.assign(tmp_out.begin(), tmp_out.begin() + ptrdiff_t(out_len) * 2);
+            // soxr may hold input or output back: loop until it took all input and has no more output
+            tmp_out.resize(size_t(n) * 2 * Sound::rate / size_t(src_rate) + 512);
+            const auto cap   = tmp_out.size() / 2;
+            auto       taken = size_t(0), made = cap;
+            while(taken < size_t(n) || made == cap) {
+                auto used = size_t(0);
+                soxr_process(rs, tmp_in.data() + taken * 2, size_t(n) - taken, &used, tmp_out.data(), cap, &made);
+                fifo.insert(fifo.end(), tmp_out.begin(), tmp_out.begin() + ptrdiff_t(made) * 2);
+                taken += used;
+                if(used == 0 && made == 0) {
+                    break; // stuck (never seen): drop the rest of the chunk rather than spin
+                }
+            }
         }
         pushed += fifo.size() / 2;
         return;
@@ -211,6 +220,6 @@ MusicStream::~MusicStream() {
         ov_clear(&vf);
     }
     if(rs != nullptr) {
-        speex_resampler_destroy(rs);
+        soxr_delete(rs);
     }
 }

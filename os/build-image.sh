@@ -12,7 +12,7 @@ W=${1:-$HOME/build/s660-work/os}
 R=$W/root
 SYSROOT=${SYSROOT:-/tmp/mnt/sd} # for building init (any aarch64 Arch with gcc)
 PKGS="base linux-rpi raspberrypi-bootloader firmware-raspberrypi mesa alsa-lib libpng freetype2 libvorbis libjpeg-turbo
-      speexdsp wayland protobuf lz4 libtiff libgeotiff noto-fonts-cjk iwd openssh opendoas archlinuxarm-keyring"
+      libsoxr wayland protobuf lz4 libtiff libgeotiff noto-fonts-cjk iwd openssh opendoas archlinuxarm-keyring"
 mkdir -p "$W"
 
 # rootfs: pacstrap with the Arch Linux ARM repos and keyring

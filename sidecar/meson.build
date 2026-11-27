@@ -22,7 +22,7 @@ deps = [
     dependency('vorbisfile'),
     dependency('vorbis'),
     dependency('libturbojpeg'),
-    dependency('speexdsp'),
+    dependency('soxr'),
 ]
 
 # libvalhalla (task 02's fork, a static archive installed into
