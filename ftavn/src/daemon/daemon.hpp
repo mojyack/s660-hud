@@ -60,8 +60,9 @@ struct Options {
     std::vector<std::string>   subscribe;  // "RCN:100", "CSI:1000", ...
     std::map<std::string, int> ack_values = {
         {"CSN", 1}}; // auto-ACK result value per command (CSN: phone app running)
-    std::string tz     = "Asia/Tokyo";
-    bool        no_usb = false; // socket only (tests)
+    std::string tz              = "Asia/Tokyo";
+    bool        no_usb          = false; // socket only (tests)
+    bool        keep_first_link = false; // never re-enumerate the HU's first link (tests)
 };
 
 // result of a request (one frame, or the whole fragment sequence)

@@ -259,7 +259,7 @@ auto Daemon::bulk_session() -> coop::Async<void> {
     auto burst_sent = false;
     // re-enumerate the HU's first link before it stops, once: if the link after
     // that stops too, the watchdog finds it (no loop of re-enumerations)
-    const auto discard = !link_ours && !last_discarded && !opts.no_usb;
+    const auto discard = !link_ours && !last_discarded && !opts.no_usb && !opts.keep_first_link;
     // the HU answers the hello in 1-2 ms. right after it boots, its first link
     // may never answer and stop reading: the hello's write times out after 5 s
     // (2 of 3 IG cycles, 2026-11-28). a link to discard is not waited for

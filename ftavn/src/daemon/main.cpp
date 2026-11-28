@@ -28,6 +28,7 @@ constexpr auto usage = R"(usage: ftavnd [options]   (root: configfs, FunctionFS)
   --ack CMD=VALUE       auto-ACK result value for HU frames of CMD (default CSN=1). Repeatable
   --tz ZONE             time zone of the CTN reply (default Asia/Tokyo)
   --no-usb              socket only, no gadget (to try the socket protocol)
+  --keep-first-link     use the HU's first link as it is (no re-enumeration; to test phone mode)
 env: FTAVN_LOGLEVEL=error|warn|info|debug
 )";
 
@@ -86,6 +87,8 @@ auto parse(const int argc, char** const argv, Options& o) -> bool {
             o.tz = next();
         } else if(a == "--no-usb") {
             o.no_usb = true;
+        } else if(a == "--keep-first-link") {
+            o.keep_first_link = true;
         } else {
             std::println(stderr, "unknown option {}\n{}", a, usage);
             return false;
