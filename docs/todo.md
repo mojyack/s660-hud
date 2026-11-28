@@ -13,16 +13,10 @@
   実車（Zero 2W）で測る時間（Pi 5 で最大 11 ms）と、分岐の手前で鳴るのが邪魔でないかを確かめる
 
 ## FTAvn デーモン（`ftavn-daemon.md` §9）
-- 中継用 SD（`os-image.md`「ftavnd の中継用 SD」）で部屋から確かめた分は `ftavn-daemon.md` §8.1（2026-11-28）。残り:
-  - **HU の起動直後**（IG OFF → ON）: 2026-11-28 10:17 の起動時に、最初の link を捨てた後のこちらの link が止まった（hello に応答、CNR に ACK なし、`var/relay-logs/drive-101719-2.jsonl`）。
-    HU が点いたままの起動し直し 44 回では再現しない（HU が RCN を流しているときとは別の場合）。IG の入れ直しで再現させ、
-    最初の要求の ACK を 300 ms で見る修正（3 s → 0.3 s）で戻る時間を測る。IG ON から最初の RCN までの時間（bind から）を前の約 5.5 s（2026-11-27）と比べる
-  - 中継用 SD: networkd の hostname の警告が次の起動で消えたか確かめる（`journalctl -b -u systemd-networkd`）
-- 実車: phone モード（PDI/PSN/CDR、IMR が来ないときの PSN(2)、画像）
-- 未試験メッセージ: 音声（SND/SCK/PLY/BEP/SSR/SEN/ASR）と目的地（SLR）は、HU の状態を変えるのでユーザーが車にいるときに。
-  HU から来るもの（SSN、LNN、HW1、PNT、AKR）は HU のボタン・画面を操作して `ftavnctl watch '*'` で受ける。
-  LMN/LTN が HU の画面に何を出すか（LTN で RCN が止まった: spec §8）も見る
-- `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
+- phone モードで IMR が来ない（2026-11-28、`ftavn-daemon.md` §8.1）。2026-11-22 は来た。画像を出す必要が出たら条件を調べる（HDMI で表示するので今は不要）
+- 音声（SND は MP3 で鳴る）を使うなら: 対応する形式（サンプルレート・ビットレート・AAC）、長さの上限、SCK の値の意味、PLY の last
+- 中継用 SD の残り: networkd の hostname の警告、`hostname` コマンドが無い
+- `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車での確認はそろった）
 
 ## ナビの測位（`nav-roadmap.md` Phase 4）
 - 実 GNSS（2026-11-27、`--gnss`、`src/nav/nmea-gnss.*`）: テスト用の受信機（PL2303 の USB シリアル、4800 baud、NMEA 1 Hz）。

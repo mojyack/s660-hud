@@ -257,7 +257,16 @@ auto Daemon::bulk_session() -> coop::Async<void> {
     hello_at = Clock::now();
     set_link(LinkState::Hello, "bulk open");
     auto burst_sent = false;
-    while(link == LinkState::Hello) {
+    // re-enumerate the HU's first link before it stops, once: if the link after
+    // that stops too, the watchdog finds it (no loop of re-enumerations)
+    const auto discard = !link_ours && !last_discarded && !opts.no_usb;
+    // the HU answers the hello in 1-2 ms. right after it boots, its first link
+    // may never answer and stop reading: the hello's write times out after 5 s
+    // (2 of 3 IG cycles, 2026-11-28). a link to discard is not waited for
+    const auto hello_given_up = [&] {
+        return discard && link == LinkState::Hello && Clock::now() - hello_at > std::chrono::milliseconds(300);
+    };
+    while(link == LinkState::Hello && !hello_given_up()) {
         if(Clock::now() - hello_at > std::chrono::seconds(30)) {
             request_reset("no reply to the hello for 30 s");
             co_return;
@@ -276,23 +285,24 @@ auto Daemon::bulk_session() -> coop::Async<void> {
             }
         }
         send_frame(ftavn::hello_frame(), "hello");
-        for(auto i = 0; i < 300 && link == LinkState::Hello; i += 1) {
+        for(auto i = 0; i < 300 && link == LinkState::Hello && !hello_given_up(); i += 1) {
             co_await coop::sleep(std::chrono::milliseconds(10));
         }
     }
-    if(link != LinkState::Up) {
+    const auto answered = link == LinkState::Up;
+    if(!answered && !hello_given_up()) {
         co_return;
     }
-    // re-enumerate the HU's first link before it stops, once: if the link after
-    // that stops too, the watchdog finds it (no loop of re-enumerations)
-    if(!link_ours && !last_discarded && !opts.no_usb) {
+    if(discard) {
         last_discarded = true;
         first_resets += 1;
         sent_subs.clear(); // nothing asked on this link: no watchdog probe on it
-        LOG_INFO(logger, "re-enumerating at once, without using the link: {}",
-                 link_origin);
-        rec_event(std::format("re-enumerating unused: {}", link_origin));
-        co_await rcn_quiet();
+        const auto why = answered ? link_origin : link_origin + " (no reply to the hello in 300 ms)";
+        LOG_INFO(logger, "re-enumerating at once, without using the link: {}", why);
+        rec_event(std::format("re-enumerating unused: {}", why));
+        if(answered) {
+            co_await rcn_quiet();
+        }
         if(!reset_pending) {
             reset_pending = true;
             runner->push_task(reenumerate(false, "the HU's first link"));
