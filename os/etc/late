@@ -32,7 +32,13 @@ fi
 modprobe -a libcomposite usb_f_fs brcmfmac pl2303 raspberrypi_hwmon
 mount -t configfs configfs /sys/kernel/config
 if [ -x /opt/s660/ftavnd ]; then
-    FTAVN_LOGLEVEL=info nice -n -19 ionice -c 2 -n 4 /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 $ftavnd_rec >$ftavnd_log 2>&1 &
+    # started again 1 s after it exits (a crash). the HU keeps its RCN subscription: the next ftavnd re-enumerates
+    # right after an RCN and the RCN is back ~1.4 s after its first link (ftavn-daemon.md §3.4, 2026-11-28)
+    while :; do
+        FTAVN_LOGLEVEL=info nice -n -19 ionice -c 2 -n 4 /opt/s660/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 $ftavnd_rec
+        echo "ftavnd exited ($?), starting again in 1 s"
+        sleep 1
+    done >$ftavnd_log 2>&1 &
 fi
 # the Wi-Fi AP (SSID HU, password in /data/sidecar/ap.conf: sidecar/scripts/ap.sh) for the phone UI and
 # for ssh (192.168.66.1, keys only). brcmfmac loads its firmware asynchronously: wait for the phy

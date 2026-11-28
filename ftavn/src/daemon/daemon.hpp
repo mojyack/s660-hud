@@ -161,6 +161,7 @@ struct Daemon {
     auto writer_task() -> coop::Async<void>;
     auto set_link(LinkState s, const std::string& why) -> void;
     auto request_reset(const char* why) -> void;
+    auto rcn_quiet() -> coop::Async<void>; // until just after an RCN, if the HU streams them
 
     // ---- session (session.cpp) ----
     std::deque<std::pair<ftavn::Bytes, std::string>> txq; // (frame, log note)
@@ -174,6 +175,7 @@ struct Daemon {
     Clock::time_point                                last_rcn, last_resub, up_at;
     std::deque<Clock::time_point>                    rcn_times;
     uint64_t                                         rx_frames = 0, tx_frames = 0;
+    bool                                             link_verified = false; // the HU ACKed a request on this link
     bool                                             phone_started = false;
     bool                                             got_imr       = false;
 

@@ -13,15 +13,15 @@
   実車（Zero 2W）で測る時間（Pi 5 で最大 11 ms）と、分岐の手前で鳴るのが邪魔でないかを確かめる
 
 ## FTAvn デーモン（`ftavn-daemon.md` §9）
-- 実車: HU 側から始まった最初の link をすぐ再列挙するようにした（2026-11-28、`ftavn-daemon.md` §3.4、ループバックで確認）。IG ON から最初の RCN までの時間を
-  `/data/log/drives/` の記録と ftavnd のログで測り、前の約 5.5 s（bind から、2026-11-27）と比べる。再列挙した次の link が止まらないこと（見張りの再列挙が出ないこと）も見る
-- 車載モードで ftavnd が落ちたら起動し直すか決める（`os/etc/late` のループなど）。今は `&` で 1 回起動するだけで、落ちると次の IG サイクルまで RCN が来ない。
-  HU が点いたままの SIGTERM → 約 3 s 後の起動し直しで戻った（2026-11-25、1 回）。固まっても hello の連打で戻る（spec §1.2）
-- 実車: phone モード（PDI/PSN/CDR、IMR が来ないときの PSN(2)、画像）。
-  同じときに、RCN が流れている間の要求で ACK を取りこぼさないか確かめる（spec §2.4。要求を RCN の直後に回すようにした、2026-11-26、ループバックで確認。
-  2026-11-27 の走行では RCN の間に要求が一度も出ず、未確認）: IG ON で RCN を受けながら `ftavnctl subscribe VNN 1000` の開始・Ctrl-C を繰り返し、
-  記録ですべての req に ACK が来て、送り直し・NACK が無く、RCN の ACK の直後に出ていることを見る
-- 未試験メッセージ（音声 SND/SCK/PLY/SER/BEP/SSR/SSN/SEN/ASR、リスト LMN/LTN/LEN/LNN、目的地 SLR、HW1、AKR）を実機で試し、spec §8 に書く
+- 中継用 SD（`os-image.md`「ftavnd の中継用 SD」）で部屋から確かめた分は `ftavn-daemon.md` §8.1（2026-11-28）。残り:
+  - **HU の起動直後**（IG OFF → ON）: 2026-11-28 10:17 の起動時に、最初の link を捨てた後のこちらの link が止まった（hello に応答、CNR に ACK なし、`var/relay-logs/drive-101719-2.jsonl`）。
+    HU が点いたままの起動し直し 44 回では再現しない（HU が RCN を流しているときとは別の場合）。IG の入れ直しで再現させ、
+    最初の要求の ACK を 300 ms で見る修正（3 s → 0.3 s）で戻る時間を測る。IG ON から最初の RCN までの時間（bind から）を前の約 5.5 s（2026-11-27）と比べる
+  - 中継用 SD の残り: networkd の hostname の警告、`hostname` コマンドが無い（2026-11-28 は見送り）
+- 実車: phone モード（PDI/PSN/CDR、IMR が来ないときの PSN(2)、画像）
+- 未試験メッセージ: 音声（SND/SCK/PLY/BEP/SSR/SEN/ASR）と目的地（SLR）は、HU の状態を変えるのでユーザーが車にいるときに。
+  HU から来るもの（SSN、LNN、HW1、PNT、AKR）は HU のボタン・画面を操作して `ftavnctl watch '*'` で受ける。
+  LMN/LTN が HU の画面に何を出すか（LTN で RCN が止まった: spec §8）も見る
 - `proto/`（session.py、drive_logger.sh、hu_sim.py など）を消すか決める（実車で確認した後）
 
 ## ナビの測位（`nav-roadmap.md` Phase 4）

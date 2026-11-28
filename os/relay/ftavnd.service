@@ -1,0 +1,13 @@
+[Unit]
+Description=FTAvn session daemon (HU over USB, clients on /run/ftavn.sock)
+After=sys-kernel-config.mount
+
+[Service]
+Environment=FTAVN_LOGLEVEL=info
+ExecStartPre=/usr/bin/modprobe -a libcomposite usb_f_fs
+ExecStart=/usr/local/bin/ftavnd --speed full-speed --mode vehicle --subscribe RCN:100 --log-dir /var/log/ftavn
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

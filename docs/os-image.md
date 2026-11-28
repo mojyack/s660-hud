@@ -72,6 +72,29 @@ DATA=DIR sh os/build-image.sh          # DIR を /data/sidecar に入れる（�
 
 アプリを更新するときは通常モードでビルドの成果物を置き換えるだけ（車載モードの root は ro）。
 
+## ftavnd の中継用 SD（2026-11-28）
+車内に置いた Zero 2W は ftavnd だけを動かし（HU との USB はここで完結）、部屋の PC からは Wi-Fi 越しにソケットを使う。
+USB そのものは中継しない（HU の癖がタイミングに敏感なため。HDMI の画面は部屋には来ない）。ファイルは `os/relay/`。
+- SD: 119 GB、MBR、ディスク ID `f7a0c0de`（車の SD の `5660c0de` と違う ID にして、両方つないだときに root を取り違えないようにした）。p1 `/boot` 256M vfat（`FTAVN-BOOT`）、p2 `/` 残り ext4（`ftavn-root`）。`/data` はない
+- 中身: Pi 5（開発用 SD）の `/` と `/boot` を `rsync -aHAXx --numeric-ids --exclude-from=os/relay/rsync-excludes` でクローンし、次を変えた（root 約 3.9 GB）
+  - 省いたもの: `~/build`（リポジトリ・地図）、`~/working`、`~/mainline-kernel-backup`、`~/.cache`、Claude のデータ、`/srv/music`、車載モード（`/etc/s660`・`/usr/lib/s660`・`/opt/s660`）、pacman のキャッシュ、journal、coop のヘッダ
+  - ビルド用のパッケージを削除（`pacman --root ... -Rns`: base-devel clang lld cmake meson ninja boost gdal geos libosmium libspatialite protobuf protozero rapidjson nlohmann-json python-osmium python-numpy jadx linux-rpi-headers dtc、依存を含め 1.8 GB。sudo も消えた、doas は残る）
+  - `/boot`: `config.txt` は Zero 2W の通常起動だけ（GPIO26 の切り替えなし、dwc2 は常に peripheral、vc4 の overlay なし）。`cmdline.txt` は systemd・rw。initramfs なし（MMC と ext4 はカーネルに組み込み）
+  - `/etc/fstab` は `/boot` だけ。hostname `ftavn-relay`、machine-id は作り直し（DHCP で別のアドレスになる）、ssh のホスト鍵は消した（初回の起動で sshdgenkeys が作る）。nfs-server は無効
+  - ftavnd: `ftavn/build/{ftavnd,ftavnctl}`（静的リンク、strip）を `/usr/local/bin` へ。`ftavnd.service`（有効、落ちたら 3 s で起動し直す）: `--speed full-speed --mode vehicle --subscribe RCN:100 --log-dir /var/log/ftavn`
+  - Wi-Fi（iwd の既知のネットワーク）・ユーザー・ssh の authorized_keys・sshd はクローンのまま
+- 使い方（部屋の PC から）:
+  ```sh
+  ssh -N -o StreamLocalBindUnlink=yes -L /tmp/ftavn.sock:/run/ftavn.sock mojyack@ftavn-relay   # アドレスは DHCP
+  ftavnctl --sock /tmp/ftavn.sock status
+  sidecar --vehicle-socket /tmp/ftavn.sock ...
+  ```
+- ftavnd を更新するときは、ビルドして `/usr/local/bin` の 2 つを置き換え、`systemctl restart ftavnd`（最初に入れた版は `/usr/local/bin/*.orig`）
+- 電源は ACC から PWR の端子へ（2026-11-28）。HU の USB から給電すると、HU が自分でリセットするとき（hello の連打の後）に Zero 2W も落ちる（`ftavn-daemon.md` §8.1）。
+  root は rw なので、切る前に `doas poweroff`（落ちたときは直前約 25 s の journal と記録が消えた）
+- 2026-11-28 に足したもの（`os/relay/`）: journal は RAM だけ（`journald-volatile.conf` → `/etc/systemd/journald.conf.d/volatile.conf`）、Wi-Fi の省電力を切る（`iwd-main.conf` → `/etc/iwd/main.conf`、実行中は `iw dev wlan0 set power_save off`）、国コード（`/etc/conf.d/wireless-regdom` の `WIRELESS_REGDOM="JP"` のコメントを外した。`set-wireless-regdom` の失敗が消える）
+- 部屋での確認の結果は `ftavn-daemon.md` §8.1
+
 ## QEMU での確認
 Pi のカーネルは QEMU の virt では動かず、QEMU の raspi3b には vc4 がない。そこで 2 通り:
 

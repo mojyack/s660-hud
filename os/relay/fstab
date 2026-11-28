@@ -1,0 +1,2 @@
+# ftavnd relay SD (disk ID f7a0c0de)
+PARTUUID=f7a0c0de-01  /boot  vfat  defaults,noatime  0 2

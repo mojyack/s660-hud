@@ -1,0 +1,1 @@
+root=PARTUUID=f7a0c0de-02 rootfstype=ext4 rw rootwait console=serial0,115200

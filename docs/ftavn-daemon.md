@@ -4,7 +4,7 @@
 分割・購読・立て直し）だけを持ち、使う側（HUD アプリ、CLI、調査用のスクリプト）とは Unix ドメインソケットで話す。
 HUD の表示・ギア推定・単位の換算など、使う側の都合は入れない。プロトコルの正は `protocol-spec.md`。ここはデーモンの設計と使い方。
 
-状態（2026-11-24）: 実装済み。単体試験とループバック（dummy_hcd + HU 役）で確認済み。**実車では未確認**（§8）。
+状態（2026-11-24）: 実装済み。単体試験とループバック（dummy_hcd + HU 役）で確認済み。実車での確認は §8。
 
 ---
 
@@ -16,7 +16,7 @@ HUD の表示・ギア推定・単位の換算など、使う側の都合は入�
 | ソケットの形式 | 1 行 1 JSON（`/run/ftavn.sock`、SOCK_STREAM）。バイナリは hex（ログと同じ） |
 | 車両データの購読 | 起動オプションの購読（常に有効。クライアントがいなくても記録する）＋ クライアントの要求。種別ごとに最短の間隔で HU に出す |
 | 動作モード | 起動オプション `--mode vehicle\|phone`（既定 vehicle = HDMI 用）と、実行中の `{"op":"mode"}` |
-| 権限と起動 | root で動かす。車載モードは `os/etc/late` が起動する。通常モード（開発）では手で動かす（systemd のユニットは置かない）。ソケットは 0666 |
+| 権限と起動 | root で動かす。車載モードは `os/etc/late` が起動し、終わったら 1 s 後に起動し直す（2026-11-28 ユーザー）。通常モード（開発）では手で動かす（systemd のユニットは置かない）。ソケットは 0666 |
 | 範囲 | デーモン + 型付きの全メッセージ + ソケット + CLI + アプリの切り替え + ループバックの HU 役。実車は後のセッション |
 | `proto/` | 実車で確認した後にユーザーと決める（まだ消さない） |
 
@@ -53,7 +53,7 @@ ftavn/
 
 ### 3.2 セッション
 - 状態: `down`（電話として bind、AOA 待ち）→ `accessory`（再列挙した、ENABLE 待ち）→ `hello`（hello を送った）→ `up`
-- hello は 3 s ごとに送り直す。4 s 応答がなければ、HU が固まったとみて hello を 64 個続けて送る（固まった HU はこれで読み込みが溢れ、自分でバスをリセットして AOA からやり直し、次の link で応答する。spec §1.2）。
+- hello は 3 s ごとに送り直す（応答は 10 ms ごとに見る）。4 s 応答がなければ、HU が固まったとみて hello を 64 個続けて送る（固まった HU はこれで読み込みが溢れ、自分でバスをリセットして AOA からやり直し、次の link で応答する。spec §1.2）。
   30 s 応答がなければ down に戻して再列挙
 - link が切れたら送信待ちの列を捨てる（hello の残りが次の link に出ると、正常な HU もリセットする）
 - HU からの D フレームにはすべて ACK。値はコマンドごと（既定 `CSN=1`、`--ack` / `{"op":"ack"}` で変える）
@@ -74,7 +74,8 @@ ftavn/
 ### 3.4 見張り（drive_logger.sh の仕事）
 | 状況 | 動作 |
 |---|---|
-| HU 側から始まった link の hello に応答が来た（ftavnd の起動後の最初の link、こちらの再列挙から 5 s 以上たって HU が AOA を始めた link = HU の電源断・起動の後、AOA START なしの ENABLE = HU が自分でバスをリセットした後。hello の連打の後もこれ） | 要求を何も出さずにすぐ再列挙する（HU 側から始まった最初の link は止まり、こちらから再列挙した link は止まらない。spec §1.2）。続けては 1 回だけ: その次の link はどこから始まっても使い、止まれば下の見張りに任せる。ログ（INFO）と記録に `re-enumerating unused: <理由>`、status の `first_resets` に回数。捨てた link も `--log-dir` では短い 1 ファイルになる（そのまま、2026-11-28 ユーザー）。開発中に HU が点いたまま ftavnd を起動し直したときも 1 回入る（約 1.8 s。ユーザーが OK） |
+| HU 側から始まった link の hello に応答が来た（ftavnd の起動後の最初の link、こちらの再列挙から 5 s 以上たって HU が AOA を始めた link = HU の電源断・起動の後、AOA START なしの ENABLE = HU が自分でバスをリセットした後。hello の連打の後もこれ） | 要求を何も出さずにすぐ再列挙する（HU 側から始まった最初の link は止まり、こちらから再列挙した link は止まらない。spec §1.2）。HU が RCN を流していれば（前の ftavnd の購読が HU に残っている）、RCN が来てその ACK を書いた直後に離れる（120 ms 待って来なければすぐ。RCN の途中で離れると HU が固まる: 2026-11-28 に 16 回中 2 回）。続けては 1 回だけ: その次の link はどこから始まっても使い、止まれば下の見張りに任せる。ただし hello の連打を送ったら、その後の link（HU が自分でリセットした link）はまた捨てる。ログ（INFO）と記録に `re-enumerating unused: <理由>`、status の `first_resets` に回数。捨てた link も `--log-dir` では短い 1 ファイルになる（そのまま、2026-11-28 ユーザー）。開発中に HU が点いたまま ftavnd を起動し直したときも 1 回入る（約 1.8 s。ユーザーが OK） |
+| link の最初の要求に 300 ms ACK が来ない（実車の ACK は 0.5〜2.2 ms） | 止まった link とみてすぐ再列挙（書き込みのタイムアウト 3 s を待たない） |
 | RCN を購読しているのに 3 s 来ない | CON を送る。応答があれば購読を出し直す（5 s に 1 回まで）。なければ下と同じ |
 | link up から 10 s の間に、何も受信しないまま 1 s（購読の要求中は除く） | CON を 1 回だけ送り、応答がなければすぐ再列挙（上の再列挙の後の link が万一止まったとき。こちらの再列挙から 5 s 以内に HU が電源断から戻った link もここで見つかる） |
 | 何も受信しないまま 5 s | CON を送る（キープアライブではなく生存確認。CON は ✅ ACK0） |
@@ -82,7 +83,7 @@ ftavn/
 | CON に 4 回応答がない / 書き込みが 2 s 終わらない / bulk の読み込みが 5 s 失敗し続ける | HU が消えた（電源断）とみなし、down に戻して再列挙。HU が起動すれば AOA から始まる |
 | 再列挙後 10 s 構成されない | もう一度 down から |
 | DISABLE（ホストからのリセット等） | bulk を閉じる。ENABLE が来れば bulk を開き直して hello から |
-- 止め方: SIGTERM / SIGINT では、link が hello / up なら警告を出してから終わる。終わると ep0 が閉じてファンクションが消える（HU から見ると切断）。
+- 止め方: SIGTERM / SIGINT では、link が up なら上と同じく RCN の ACK の直後まで待ち（最大約 125 ms）、hello / up なら警告を出してから終わる。待つ前は HU が点いたままの SIGTERM 20 回中 3 回で HU が固まり（連打で戻って約 10 s）、待つようにしてから 12 回中 0 回（2026-11-28、中継用 SD）。SIGKILL は待てない。終わると ep0 が閉じてファンクションが消える（HU から見ると切断）。
   車では Pi も ACC から電源を取り、ftavnd は HU と同時に落ちるので、止め方は考えない。開発中に HU が点いたまま止めるのは SIGTERM でよい
   （2026-11-25: 約 3 s 後に起動し直したら AOA からやり直して RCN も戻った。HU の送信中に消えて固まっても、hello の連打で戻る: spec §1.2）
 
@@ -95,6 +96,7 @@ proto/session.py と同じ形式（`app --vehicle-log` と `proto/hud/rcn_feed.p
 {"dir": "RX", "err": "checksum mismatch", "hex": "<捨てたバイト>", "t": ..}
 {"event": "link up: hello answered", "t": ..}                       デーモンの出来事（link、gadget、bulk のエラーなど）
 ```
+- TX の `t` は書き込みが終わった時刻。HU の応答（ACK、hello への UNK）が 0.1〜0.3 ms 先に記録されることがある
 - `--log-dir DIR`: bulk を開くたび（HU の接続ごと）に `drive-HHMMSS-N.jsonl`（ローカル時刻、N は起動からの通し番号）。`t` はファイルを開いてからの秒
 - `--log FILE`: 1 つのファイルに追記
 - どちらも、開いたときに `{"event": "open: monotonic <s> boot_id <id>", "t": 0}` を書く（`t` = 0 の CLOCK_MONOTONIC と起動の ID）。
@@ -192,6 +194,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
   実車は CNR で止まる）、stalls=0。`--stall-link` なしでも 1 回だけ再列挙し、その後 26 s 1 本の link のまま（RCN 273、未 ACK 0）。
   `--off-at 15 --off-for 15 --stall-link 2`: こちらの再列挙の 8.7 s 後に AOA → その link も再列挙 → 次で RCN（stalls=0）。
   `--off-for 8` では HU が再列挙の 1.6 s 後に戻るので「こちらの link」とみなし、止まって見張りの CON で再列挙した（実車では Pi も ACC から電源を取るので起きない）。
+  確認（2026-11-28、Pi 5、RCN の直後に離れる・最初の要求の ACK を 300 ms で見る・hello の応答を 10 ms ごとに見る）: `--stall-link 2` あり・なしとも stalls=0、未 ACK 0。最初の要求（CNR）が link up の 3 ms 後になった（前は 100 ms 後）。SIGTERM は RCN の ACK の 4 ms 後に離れ、0.17 s で終わる。連打の後の link・最初の要求の ACK が来ない link は hu-sim で作れず、実車（§8.1）でだけ確認
   hu-sim は固まった HU（hello の連打）と HU が自分でバスをリセットする動き（AOA START なしの ENABLE）を再現できず、その経路は未確認。sidecar（Wayland）まで RCN が届いた
   正常な link に ftavnctl で CON → RCN が止まり、ftavnd が 1.1 s で出し直す
   hu-sim は RCN が ACK 待ちの間か、次の RCN の 3 ms 前以内に着いた要求を処理するが ACK しない（spec §2.4、summary の `crossed RCN`）。
@@ -208,6 +211,27 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 | ftavnd 自体の実車確認 | 2026-11-25（Pi 5、full-speed、ACC）: AOA → hello → up → CNR → RCN 10 Hz、CON、HU が自分でリセットした後の止まる link の検出と再列挙（約 2.5〜3 s、4 回）、HU が点いたままの SIGTERM → 起動し直し（1 回）、固まった HU の hello の連打での回復（2 回）。2026-11-27（Pi 5、走行 7.5 km）: エンジンをかけた状態で 1 本の link が 41.7 分切れず（RCN 24966 件、間隔は最大 0.116 s）、sidecar が RCN を受けて HUD を表示。HU の起動後の最初の link が止まり（CNR の書き込みが 3 s でタイムアウト）、再列挙で戻った（bind から RCN の購読の ACK まで約 5.5 s）。HU の電源の入り切りは試さない: Pi も ACC から電源を取るので、IG OFF・クランキングでは HU と Pi が一緒に落ち、通常の起動と同じになる。残りは §9 と todo.md |
 
 名前に「(仮称)」とあるもの（SND など）は、spec に名前がなく、ここで付けた仮の名前。
+
+### 8.1 中継用 SD での確認（2026-11-28、Zero 2W、エンジンをかけた状態、full-speed。記録は中継用 SD の `/var/log/ftavn/`、写しは `var/relay-logs/`）
+- **HU が点いたままの停止と起動し直し**（`systemctl restart` = SIGTERM、`systemctl kill -s KILL`、systemd が 3 s 後に起動し直す）:
+  - HU は前の ftavnd の RCN の購読を覚えていて、新しい ftavnd の最初の link に、こちらが何も出さないうちに RCN を送ってくる（link を開いてから 2〜100 ms）
+  - 修正前（`drive-1039*`〜`1043*`、16 回）: 13 回は最初の link を捨てて次の link で RCN（最初の link を開いてから約 1.5 s）。
+    2 回は最初の link を捨てる再列挙（hello の応答の 0.1 s 後、RCN が流れている最中）で HU が固まり → hello の連打 → HU が自分でリセットした link を「続けては 1 回だけ」で使ってしまい、
+    CNR に ACK が来ずに止まった。1 回は停止そのもの（SIGKILL）で固まり、連打の後の link を捨てて 10.2 s で RCN
+  - 修正（§3.4）: RCN の ACK の直後に離れる、連打の後の link は捨てる、最初の要求の ACK を 300 ms で見る、hello の応答を 10 ms ごとに見る
+  - 修正後（`drive-1051*`〜`1055*`、16 回）: 止まった link 0。11 回は RCN の直後に離れて次の link で RCN（次の link は最初の link を開いてから 1.29〜1.37 s、その CNR は link up の 11 ms 後、ACK まで 1 ms）。
+    5 回（SIGTERM 3、SIGKILL 2）は停止そのもので HU が固まり、連打 → 捨てる → 10.1 s で RCN
+  - SIGTERM でも RCN の直後に離れるようにして（`drive-1056*`〜`1058*`、12 回）: 固まり 0、12 回とも約 1.4 s で RCN
+- **RCN が流れている間の要求**（spec §2.4）: `ftavnctl subscribe VNN/VSN/ODN/CSI 1000` の開始・Ctrl-C を各 20 回（`drive-102805-2`）。
+  要求 161（CNR 121、CSR 40）すべてに ACK（0.5〜2.2 ms）、送り直し 0、NACK 0。要求は RCN の ACK の 0.2〜80 ms 後（中央値 27 ms）で、次の RCN までに収まっている
+- **未試験メッセージ**（spec §8）: SER、LEN(0)、LMN（2 件、「テスト」）、LTN（2 件）、LEN(0) とも ACK（値 0）。LTN の後 HU は RCN を止めた（購読を消した。CON と同じ）。
+  見張りが 3 s で CON → 購読を出し直して戻った。LMN だけでは止まらなかった。HU の画面は見ていない
+- **Wi-Fi 越し**: ソケットの RCN の遅れは p50 +0.5 ms、p90 +6.7 ms、p99 +153 ms、最大 +506 ms（最小を 0 とした相対値、600 件）。
+  ping 1029 回で 4 回応答なし、RTT p50 2 ms・p99 32 ms・最大 529 ms。wlan0 は -66〜-72 dBm、省電力 on。ssh のトンネルは切れなかった。省電力を切ると p50 +0.3 ms、p90 +2.8 ms、p99 +20 ms、最大 +69 ms（600 件）
+- **アプリ**: Pi 5 の sidecar（`--vehicle-socket /tmp/ftavn.sock`、`--display none --record`）で HUD に実車の値（ブースト -58 kPa、水温 88 ℃、14.2 V など）。
+  トンネルを切ると「ftavnd closed the connection」→ 1 s ごとにつなぎ直し、張り直して 0.07 s で RCN が戻った
+- **電源**: 中継の Zero 2W を HU の USB から給電していたとき、HU が固まって ftavnd が hello を連打した後に Zero 2W が落ちて起動し直した（10:27、journal の最後の 25 s と記録が消えた）。
+  HU が自分でリセットするときに VBUS も切ると思われる。その後 ACC から給電
 
 ## 9. 残っていること
 - 実車: phone モード（IMR が来ない場合の PSN(2)、画像）

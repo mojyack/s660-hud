@@ -135,10 +135,19 @@ auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
             break;
         }
         w.ev = coop::SingleEvent();
-        if(!(co_await co::wait(w.ev, 1s)) || !w.got) {
+        // a stopped link (spec §1.2) reads the first request and never ACKs it.
+        // the HU ACKs in 0.5-2.2 ms (161 of 161, 2026-11-28): don't wait 1 s
+        const auto first = !link_verified && link == LinkState::Up;
+        if(!(co_await co::wait(w.ev, first ? 300ms : 1s)) || !w.got) {
             res.kind = Result::Kind::Timeout;
+            if(first && link == LinkState::Up && !opts.no_usb) {
+                rec_event(std::format("no ACK for the first request ({}) in 300 ms", cmd));
+                request_reset("the HU did not ACK the first request on the link");
+                break;
+            }
             continue;
         }
+        link_verified = true;
         const auto& f = w.reply;
         switch(f.kind) {
         case ftavn::Kind::Ack:
@@ -301,9 +310,10 @@ auto Daemon::phone_handshake() -> coop::Async<void> {
 
 auto Daemon::on_link_up() -> coop::Async<void> {
     sent_subs.clear();
-    last_rcn   = Clock::now();
-    last_resub = Clock::now();
-    up_at      = Clock::now();
+    link_verified = false;
+    last_rcn      = Clock::now();
+    last_resub    = Clock::now();
+    up_at         = Clock::now();
     if(mode == Mode::Phone) {
         co_await phone_handshake();
     }

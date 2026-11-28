@@ -1,0 +1,11 @@
+# ftavnd relay (Pi Zero 2W): only ftavnd talks to the HU over USB; clients connect from elsewhere over Wi-Fi
+# (ssh -L /tmp/ftavn.sock:/run/ftavn.sock). cloned from the dev Pi 5 SD without the build files and the car mode.
+arm_64bit=1
+kernel=kernel8.img
+disable_splash=1
+boot_delay=0
+camera_auto_detect=0
+display_auto_detect=0
+enable_uart=1
+# the HU (AOA gadget)
+dtoverlay=dwc2,dr_mode=peripheral

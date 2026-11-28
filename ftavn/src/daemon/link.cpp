@@ -144,8 +144,9 @@ auto Daemon::handle_setup(const usb_ctrlrequest& s) -> void {
 
 auto Daemon::reenumerate(const bool as_accessory, const char* const why)
     -> coop::Async<void> {
-    co_await coop::sleep(
-        std::chrono::milliseconds(50)); // let the status stage of START complete
+    if(as_accessory) {
+        co_await coop::sleep(std::chrono::milliseconds(50)); // let the status stage of START complete
+    }
     stop_link();
     gadget::unbind(); // completes what is still queued on the bulk pair
     bulk.close();
@@ -175,6 +176,26 @@ auto Daemon::request_reset(const char* const why) -> void {
     reset_pending = true;
     LOG_WARN(logger, "resetting the link: {}", why);
     runner->push_task(reenumerate(false, why));
+}
+
+auto Daemon::rcn_quiet() -> coop::Async<void> {
+    // the HU keeps its RCN subscription across our links (ftavnd restarted with
+    // the HU on): going away while it sends one wedges it (2 of 16, 2026-11-28).
+    // leave right after an RCN and its ACK, in the ~95 ms gap to the next one.
+    // no RCN within a period: it is not streaming (it just booted)
+    const auto mark  = Clock::now();
+    const auto until = mark + std::chrono::milliseconds(120);
+    while(last_rcn < mark && Clock::now() < until && bulk.is_open()) {
+        co_await coop::sleep(std::chrono::milliseconds(1));
+    }
+    if(last_rcn < mark) {
+        co_return;
+    }
+    while(!txq.empty() && bulk.is_open()) {
+        co_await coop::sleep(std::chrono::milliseconds(1));
+    }
+    co_await coop::sleep(std::chrono::milliseconds(3)); // the ACK's write completes
+    rec_event("leaving after an RCN");
 }
 
 auto Daemon::stop_link() -> void {
@@ -247,13 +268,16 @@ auto Daemon::bulk_session() -> coop::Async<void> {
                              "sending a burst of {} hellos",
                      hello_burst);
             rec_event("hello burst");
+            // the HU resets itself on the burst; its next link stops like any
+            // link it starts (spec §1.2): discard that one too
+            last_discarded = false;
             for(auto i = 0; i < hello_burst; i += 1) {
                 send_frame(ftavn::hello_frame(), "hello burst");
             }
         }
         send_frame(ftavn::hello_frame(), "hello");
-        for(auto i = 0; i < 30 && link == LinkState::Hello; i += 1) {
-            co_await coop::sleep(std::chrono::milliseconds(100));
+        for(auto i = 0; i < 300 && link == LinkState::Hello; i += 1) {
+            co_await coop::sleep(std::chrono::milliseconds(10));
         }
     }
     if(link != LinkState::Up) {
@@ -268,6 +292,7 @@ auto Daemon::bulk_session() -> coop::Async<void> {
         LOG_INFO(logger, "re-enumerating at once, without using the link: {}",
                  link_origin);
         rec_event(std::format("re-enumerating unused: {}", link_origin));
+        co_await rcn_quiet();
         if(!reset_pending) {
             reset_pending = true;
             runner->push_task(reenumerate(false, "the HU's first link"));

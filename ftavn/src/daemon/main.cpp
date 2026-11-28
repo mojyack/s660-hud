@@ -134,9 +134,12 @@ auto Daemon::run() -> int {
     r.push_task([](Daemon* d, int fd, bool* q,
                    std::array<coop::TaskHandle, 3>* hs) -> coop::Async<void> {
         co_await signal_task(fd, q);
+        if(d->link == LinkState::Up) {
+            // spec §1.2: vanishing while the HU sends wedges it (3 of 20 SIGTERMs
+            // with RCN flowing, 2026-11-28): leave right after an RCN
+            co_await d->rcn_quiet();
+        }
         if(d->link == LinkState::Up || d->link == LinkState::Hello) {
-            // spec §1.2: vanishing while the HU sends wedges it; the next
-            // ftavnd recovers it with a hello burst
             LOG_WARN(logger, "stopping while the HU is connected: if it wedges, "
                              "the next ftavnd recovers it with a hello burst");
         }
