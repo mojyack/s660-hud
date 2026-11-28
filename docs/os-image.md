@@ -92,7 +92,7 @@ USB そのものは中継しない（HU の癖がタイミングに敏感なた�
 - ftavnd を更新するときは、ビルドして `/usr/local/bin` の 2 つを置き換え、`systemctl restart ftavnd`（最初に入れた版は `/usr/local/bin/*.orig`）
 - 電源は ACC から PWR の端子へ（2026-11-28）。HU の USB から給電すると、HU が自分でリセットするとき（hello の連打の後）に Zero 2W も落ちる（`ftavn-daemon.md` §8.1）。
   root は rw なので、切る前に `doas poweroff`（落ちたときは直前約 25 s の journal と記録が消えた）
-- 2026-11-28 に足したもの（`os/relay/`）: journal は RAM だけ（`journald-volatile.conf` → `/etc/systemd/journald.conf.d/volatile.conf`）、Wi-Fi の省電力を切る（`iwd-main.conf` → `/etc/iwd/main.conf`、実行中は `iw dev wlan0 set power_save off`）、国コード（`/etc/conf.d/wireless-regdom` の `WIRELESS_REGDOM="JP"` のコメントを外した。`set-wireless-regdom` の失敗が消える）
+- 2026-11-28 に足したもの（`os/relay/`）: journal は RAM だけ（`journald-volatile.conf` → `/etc/systemd/journald.conf.d/volatile.conf`）、Wi-Fi の省電力を切る（`iwd-main.conf` → `/etc/iwd/main.conf`、実行中は `iw dev wlan0 set power_save off`）、国コード（`/etc/conf.d/wireless-regdom` の `WIRELESS_REGDOM="JP"` のコメントを外した。`set-wireless-regdom` の失敗が消える）、DHCP のホスト名を使わない（`network-hostname.conf` → `/etc/systemd/network/{20-wired,25-wireless}.network.d/hostname.conf`。networkd の「Could not set hostname: Access denied」が消える。次の起動から）、`hostname` コマンド（`pacman -S inetutils`。依存はすべて入っていて、inetutils だけが入った）
 - 部屋での確認の結果は `ftavn-daemon.md` §8.1
 
 ## QEMU での確認

@@ -17,7 +17,7 @@
   - **HU の起動直後**（IG OFF → ON）: 2026-11-28 10:17 の起動時に、最初の link を捨てた後のこちらの link が止まった（hello に応答、CNR に ACK なし、`var/relay-logs/drive-101719-2.jsonl`）。
     HU が点いたままの起動し直し 44 回では再現しない（HU が RCN を流しているときとは別の場合）。IG の入れ直しで再現させ、
     最初の要求の ACK を 300 ms で見る修正（3 s → 0.3 s）で戻る時間を測る。IG ON から最初の RCN までの時間（bind から）を前の約 5.5 s（2026-11-27）と比べる
-  - 中継用 SD の残り: networkd の hostname の警告、`hostname` コマンドが無い（2026-11-28 は見送り）
+  - 中継用 SD: networkd の hostname の警告が次の起動で消えたか確かめる（`journalctl -b -u systemd-networkd`）
 - 実車: phone モード（PDI/PSN/CDR、IMR が来ないときの PSN(2)、画像）
 - 未試験メッセージ: 音声（SND/SCK/PLY/BEP/SSR/SEN/ASR）と目的地（SLR）は、HU の状態を変えるのでユーザーが車にいるときに。
   HU から来るもの（SSN、LNN、HW1、PNT、AKR）は HU のボタン・画面を操作して `ftavnctl watch '*'` で受ける。
