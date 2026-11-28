@@ -48,6 +48,19 @@ enum class LinkState {
 
 auto link_name(LinkState s) -> const char*;
 
+// where the coming accessory link comes from (spec §1.2): the first link after
+// the HU restarted its USB side (it booted, it reset the bus, or ftavnd just
+// started) stops 0-6 s after the link-up, one that follows our own
+// re-enumeration does not. Hu links are re-enumerated as soon as the hello is
+// answered.
+//   Hu --reenumerate(false)--> Reset --AOA START within 5 s--> Ours --enable--> Hu
+//                                    --AOA START later-------> Hu
+enum class NextLink {
+    Hu,    // the HU starts it by itself (why: Daemon::link_origin)
+    Reset, // we re-bound as a phone at Daemon::reset_at: the HU's AOA START decides
+    Ours,  // AOA START came soon after our re-bind: the next enabled period is ours
+};
+
 struct Options {
     std::string udc;
     std::string speed     = "full-speed";
@@ -140,16 +153,13 @@ struct Daemon {
     int                                link_ups      = 0; // successful hellos since start
     int                                resets        = 0; // re-enumerations to phase 1
     bool                               reset_pending = false;
-    // which links to use as they are: the first link after the HU restarted its
-    // USB side (it booted, it reset the bus, or ftavnd just started) stops 0-6 s
-    // after the link-up, one we re-enumerate ourselves does not (spec §1.2).
-    // those are re-enumerated as soon as the hello is answered
-    std::optional<Clock::time_point> own_reset_at;           // re-bound as a phone by reenumerate(false)
-    bool                             next_link_ours = false; // AOA START came soon after own_reset_at
-    bool                             link_ours      = false; // this enabled period
-    bool                             last_discarded = false; // the previous link-up was re-enumerated unused
-    std::string                      link_origin;            // why this link is not ours (log)
-    int                              first_resets = 0;       // links re-enumerated unused
+    // which links to use as they are (NextLink)
+    NextLink          next_link = NextLink::Hu;
+    Clock::time_point reset_at;               // NextLink::Reset: when we re-bound as a phone
+    bool              link_ours      = false; // this enabled period
+    bool              last_discarded = false; // the previous link-up was re-enumerated unused
+    std::string       link_origin;            // why this link is not ours (log)
+    int               first_resets = 0;       // links re-enumerated unused
 
     auto usb_init() -> bool;
     auto ep0_task() -> coop::Async<void>;

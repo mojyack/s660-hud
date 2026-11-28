@@ -122,16 +122,17 @@ auto Daemon::handle_setup(const usb_ctrlrequest& s) -> void {
         LOG_INFO(logger, "AOA START ({}) -> re-enumerating as accessory", all);
         rec_event(std::format("AOA START {}", all));
         // is the coming link one we started (spec §1.2)?
-        const auto now = Clock::now();
-        next_link_ours = own_reset_at && now - *own_reset_at < own_reset_window;
-        link_origin    = next_link_ours ? ""
-                         : own_reset_at
-                             ? std::format("the HU started AOA {:.1f} s after our reset (it was off or booting)",
-                                           std::chrono::duration<double>(now - *own_reset_at).count())
-                         : resets == 0 && link_ups == 0
-                             ? "first link since ftavnd started"
-                             : "the HU restarted its USB side";
-        own_reset_at.reset();
+        const auto now   = Clock::now();
+        const auto reset = next_link == NextLink::Reset;
+        const auto ours  = reset && now - reset_at < own_reset_window;
+        link_origin      = ours ? ""
+                           : reset
+                               ? std::format("the HU started AOA {:.1f} s after our reset (it was off or booting)",
+                                             std::chrono::duration<double>(now - reset_at).count())
+                           : resets == 0 && link_ups == 0
+                               ? "first link since ftavnd started"
+                               : "the HU restarted its USB side";
+        next_link        = ours ? NextLink::Ours : NextLink::Hu;
         runner->push_task(reenumerate(true, "AOA START"));
     } else {
         LOG_WARN(logger,
@@ -164,7 +165,8 @@ auto Daemon::reenumerate(const bool as_accessory, const char* const why)
         LOG_ERROR(logger, "re-bind to {} failed", opts.udc);
     }
     if(!as_accessory) {
-        own_reset_at = Clock::now();
+        next_link = NextLink::Reset;
+        reset_at  = Clock::now();
     }
     reset_pending = false;
 }
@@ -219,11 +221,13 @@ auto Daemon::on_enable() -> void {
     bulk.close();
     // only the first enabled period after AOA START: a later one comes from the
     // HU resetting the bus by itself (after a hello burst, for one)
-    link_ours = next_link_ours;
-    if(!next_link_ours && link_origin.empty()) {
+    link_ours = next_link == NextLink::Ours;
+    if(!link_ours && link_origin.empty()) {
         link_origin = "the HU reset the bus";
     }
-    next_link_ours = false;
+    if(link_ours) {
+        next_link = NextLink::Hu;
+    }
     runner->push_task(bulk_session(), &link_tasks);
 }
 
