@@ -131,7 +131,8 @@ auto App::init(const Options& o) -> bool {
     ensure(renderer->init(canvas_w, canvas_h));
     ensure(early.get() && text.init_gl(*renderer), "font init failed (regular={}, bold={})", reg, bold);
 
-    sound.music = [this](float* const out, const int frames, const uint64_t at) { stream.fill(out, frames, at); };
+    sound.music  = [this](float* const out, const int frames, const uint64_t at) { stream.fill(out, frames, at); };
+    sound.master = noise.update(0); // at rest: the headroom below full scale
     sound.start();
     if(!opts.headless) {
         player.rng.seed(std::random_device()()); // headless keeps the fixed seed (reproducible)
@@ -457,11 +458,11 @@ auto App::music_settings() const -> nlohmann::json {
         {"range", range_names[size_t(player.range)]},
         {"shuffle", player.shuffle ? range_names[size_t(*player.shuffle)] : "off"},
         {"repeat", repeat_names[size_t(player.repeat)]},
-        {"volume", player.volume},
+        {"level", player.level},
     };
 }
 
-// {range, shuffle, repeat, volume} (PUT /music) and, from settings.json, {path, pos, paused}
+// {range, shuffle, repeat, level} (PUT /music) and, from settings.json, {path, pos, paused}
 auto App::restore_music(const nlohmann::json& j) -> void {
     const auto pick = [&](const char* const key, const auto& names) -> int {
         if(!j.contains(key) || !j[key].is_string()) {
@@ -489,8 +490,8 @@ auto App::restore_music(const nlohmann::json& j) -> void {
     if(const auto r = pick("repeat", repeat_names); r >= 0) {
         player.repeat = Player::Repeat(r);
     }
-    if(j.contains("volume") && j["volume"].is_number()) {
-        player.volume = std::clamp(j["volume"].get<int>(), 0, 100);
+    if(j.contains("level") && j["level"].is_number()) {
+        player.level = std::clamp(j["level"].get<int>(), 0, 100);
     }
 }
 
@@ -536,8 +537,9 @@ auto App::frame(const double real_dt) -> void {
                                                                   : *r.speed);
         }
     };
-    vehicle.poll(clock.sim_time, [&](const Rcn& r, const double t) { hud.push(r, t); push_rcn(r); });
-    vehicle_live.poll([&](const Rcn& r) { hud.push(r, clock.sim_time); push_rcn(r); });
+    vehicle.poll(clock.sim_time, [&](const Rcn& r, const double t) { hud.push(r, t); push_rcn(r); noise.push(r); });
+    vehicle_live.poll([&](const Rcn& r) { hud.push(r, clock.sim_time); push_rcn(r); noise.push(r); });
+    sound.master = noise.update(real_dt);
     renderer->begin_frame(display->width, display->height, stretch || display->scaled);
     if(const auto* const want = hu_screen(); shown_screen.empty()) {
         shown_screen = want;

@@ -39,9 +39,10 @@ const S = {
     // UI only
     editPlaces: false,
     confirm: null,       // {src: "share"} or {src: "place", id, ...place}, saved
-    music: null,         // GET /state's music: {loaded, playing, range, shuffle, repeat, volume, track, next}
+    music: null,         // GET /state's music: {loaded, playing, range, shuffle, repeat, level, track, next}
     playing: false,
-    scope: "album", shuffle: "off", repeat: "all", vol: 80, // the segments' values (UI names)
+    scope: "album", shuffle: "off", repeat: "all", vol: 80, // the segments' values (UI names); vol: the music level against the nav sounds
+    noise: {road: 0, engine: 0, boost: 0}, // the output's boost from speed / rpm (dB at 100 km/h, dB / 1000 rpm, dB now)
     lib: {ai: 0, bi: 0},
     stack: [],
     screen: null,
@@ -66,11 +67,12 @@ function apply(st) {
     Object.assign(S, {
         conn: true, route: st.route, dest: st.dest || null, hu: st.hu, huEff: st.hu_eff,
         orient: st.orient, zoom: st.zoom, cond: st.cond, share: st.share || null, places: st.places,
+        noise: st.noise || S.noise,
     });
     const m = st.music;
     if (m) {
         Object.assign(S, {
-            music: m, playing: m.playing, vol: m.volume,
+            music: m, playing: m.playing, vol: m.level,
             scope: toUi[m.range], shuffle: toUi[m.shuffle] || "off", repeat: repeatUi[m.repeat],
         });
         if (m.track && !library) loadLibrary();
@@ -218,6 +220,7 @@ function render() {
     $$("[data-playicon]").forEach(u => u.setAttribute("href", S.playing ? "#i-pause" : "#i-play"));
     $$("[data-np-bar]").forEach(el => el.style.width = `${S.music?.track ? S.music.track.pos / Math.max(1, S.music.track.len) * 100 : 0}%`);
     $$("[data-vol]").forEach(el => { el.value = S.vol; el.style.setProperty("--p", `${S.vol}%`); });
+    renderNoise();
     // auto: which screen the HU shows now
     $$("[data-hu-eff]").forEach(el => setHTML(el, S.hu === "auto" ? `自動 · <b>${V.huLabel}</b>` : ""));
     $$('[data-cover="np"]').forEach(el => paintCover(el, npAlbum()));
@@ -234,6 +237,13 @@ function render() {
     const curTab = tabOf[S.screen] === "nav" && S.screen === "confirm" && S.stack.at(-1) === "home" ? "home" : (tabOf[S.screen] || S.screen);
     setHTML($("#tabbar"), tabs.map(([id, l, ic]) =>
         `<button data-tab="${id}" class="${id === curTab ? "on" : ""}"><svg><use href="#${ic}"/></svg>${l}</button>`).join(""));
+}
+
+const noiseText = {road: v => `100 km/h で <b>+${v} dB</b>`, engine: v => `1000 rpm ごとに <b>+${v.toFixed(1)} dB</b>`};
+function renderNoise() {
+    $$("[data-nz]").forEach(el => { const v = S.noise[el.dataset.nz]; el.value = v; el.style.setProperty("--p", `${v / +el.max * 100}%`); });
+    $$("[data-nz-v]").forEach(el => { const v = S.noise[el.dataset.nzV]; el.innerHTML = v === 0 ? "補正なし" : noiseText[el.dataset.nzV](v); });
+    $$("[data-boost]").forEach(el => el.innerHTML = `いま <b>+${S.noise.boost.toFixed(1)} dB</b>`);
 }
 
 function renderPlaces() {
@@ -381,9 +391,17 @@ document.addEventListener("input", e => {
         S.vol = +e.target.value;
         e.target.style.setProperty("--p", `${S.vol}%`);
     }
+    if (e.target.matches("[data-nz]")) {
+        gen++;
+        S.noise = {...S.noise, [e.target.dataset.nz]: +e.target.value};
+        renderNoise();
+    }
 });
-// volume: sent on release
-document.addEventListener("change", e => { if (e.target.matches("[data-vol]")) send("PUT", "/music", {volume: S.vol}); });
+// music level, noise compensation: sent on release
+document.addEventListener("change", e => {
+    if (e.target.matches("[data-vol]")) send("PUT", "/music", {level: S.vol});
+    if (e.target.matches("[data-nz]")) send("PUT", "/settings", {noise: {[e.target.dataset.nz]: S.noise[e.target.dataset.nz]}});
+});
 // rename: sent when the field is left (or Enter)
 document.addEventListener("change", e => {
     if (!e.target.matches("[data-rename]")) return;

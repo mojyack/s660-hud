@@ -288,3 +288,11 @@ html.disc .needs-conn { opacity: .35; pointer-events: none; }
 .row.dragging { background: #141c2e; position: relative; z-index: 1; }
 /* music player not implemented yet: controls shown but disabled */
 html.no-music #s-music .needs-conn, html.no-music #s-album .needs-conn, html.no-music .mini button { opacity: .35; pointer-events: none; }
+
+/* home: 音量の補正 */
+.boost { font-size: 14px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.boost b { color: var(--cyan); font-weight: 600; }
+.nz-row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; font-size: 15px; }
+.nz-row .v { font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.nz-row .v b { color: var(--txt); font-weight: 600; }
+input.nz { width: 100%; height: 36px; }

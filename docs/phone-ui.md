@@ -44,6 +44,10 @@
   - 経路なし: 「目的地なし」
   - エラー: 「経路が見つかりません」
 - **再生中**カード（タップで音楽へ）: ジャケット、曲名、「歌手 — アルバム」、再生/一時停止、次の曲
+- **音量の補正**カード（2026-11-29）: 右上に今の上げ幅「いま +6.3 dB」、スライダー 2 本
+  - ロードノイズ 0〜12（1 dB 刻み）: 「100 km/h で +6 dB」
+  - エンジンノイズ 0〜4（0.5 dB 刻み）: 「1000 rpm ごとに +1.0 dB」
+  - 0 は「補正なし」。案内音と音楽の両方に効く（`music-hu.md`）。説明文は置かない（ユーザー）
 
 ### ナビ
 - 共有の通知（ホームと同じ）
@@ -73,7 +77,7 @@
 ### 音楽
 - 再生中: ジャケット（**タップで今の曲の歌手のアルバム一覧へ**）、曲名、「歌手 — アルバム」、再生位置のバー（表示だけ。シークはしない）と時間
 - 操作の列: [停止] [前の曲] [再生/一時停止] [次の曲] [ライブラリ]
-- 音量スライダー
+- 音量スライダー: ナビの案内音に対する音楽の大きさ（全体の音量は車両側）。説明文は置かない
 - 設定のカード:
   - **再生範囲** [アルバム|歌手|全曲]: 曲送りで進む範囲
   - **シャッフル** [なし|アルバム|歌手|全曲]: 再生範囲**以下**の範囲だけ選べる（広い方は無効表示）。再生範囲を狭めると、シャッフルも同じ範囲まで狭める
@@ -115,7 +119,7 @@
 - Web UI: `ui/phone/`（`index.html` `app.css` `app.js`）。モックの HTML・CSS をそのまま使い、`app.js` の状態と操作を API につないだ。モックは `var/phone-mock/` に見本として残す（git の外）
   - 状態は `GET /state` を 1 秒ごとに読む。失敗したら接続切れの表示。操作の後はすぐ読み直す（操作の前に出た読み取りの結果は捨てる）
   - 地図プレビューは作らない（不要、2026-11-27 に決定。モックにはダミーの絵がある）
-  - 音楽: ライブラリは `GET /music/library` を 1 回読む。ジャケットは `/music/cover/<id>`（cover.jpg そのまま）、無いアルバムはモックと同じ名前の色のグラデーション + 頭文字。音量はスライダーを離したときに送る。曲が無い（読み込み中・ライブラリなし）間は操作の部品を無効にする
+  - 音楽: ライブラリは `GET /music/library` を 1 回読む。ジャケットは `/music/cover/<id>`（cover.jpg そのまま）、無いアルバムはモックと同じ名前の色のグラデーション + 頭文字。音量・補正はスライダーを離したときに送る。曲が無い（読み込み中・ライブラリなし）間は操作の部品を無効にする
   - 登録地点の並べ替えは、編集モードのハンドルをドラッグする
 - アプリ: `sidecar/src/phone/`。HTTP サーバーは coop の上で動く自前の小さいもの（メインループのスレッドで、状態を直接読み書きする。1 接続 1 リクエスト）。`--http-port`（既定 8660、0 で無効）、`--www`（既定 `<repo>/ui/phone`）
 - 保存（一時ファイルに書いて fsync・rename）:
@@ -129,21 +133,21 @@
 ### API
 | | |
 |---|---|
-| `GET /state` | `route`（none / positioning（実 GNSS の fix 待ち） / searching / guiding / error）、`dest`（name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m）、`cond`、`orient`（head / north）、`zoom`（−2〜2）、`hu`、`hu_eff`、`share`（name, addr, lat, lon, approx, age_s, dist_m）、`places`（id, name, addr, lat, lon, dist_m）、`pos` |
+| `GET /state` | `route`（none / positioning（実 GNSS の fix 待ち） / searching / guiding / error）、`dest`（name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m）、`cond`、`orient`（head / north）、`zoom`（−2〜2）、`hu`、`hu_eff`、`share`（name, addr, lat, lon, approx, age_s, dist_m）、`places`（id, name, addr, lat, lon, dist_m）、`pos`、`noise`（road, engine, boost: 今の上げ幅 dB） |
 | `POST /share {url, name?, addr?, fallback_lat?, fallback_lon?}` | 座標は URL から（`q=lat,lon` → `geocode` の最後 → `daddr` → `@` → `ll`）、無ければ fallback（`approx: true`）。名前・住所は省略すると URL の `q=` / `daddr=` の文字列から取る（〒を除き、最初の語（+「1階」など）が住所、残りが名前）。返事は文（`text/plain`）: 「ナビに送りました: 名前」か、失敗の理由 |
 | `POST /share/address {url}` | URL の文字列から取り出した住所（テキスト、半角の数字、店名・階なし）。無ければダミーの住所。ショートカットが住所から座標を推定するため |
 | `DELETE /share` | 共有を破棄 |
 | `POST /dest {lat, lon, name, addr}` | 今の探索条件で探索して案内 |
 | `DELETE /route` / `POST /route/reroute` | 案内中止 / 再探索 |
 | `POST /debug/position {lat, lon}` | ダミー GNSS の車をそこに置く（停止、案内中なら取り消す）。実 GNSS までの検証・デモ用（`sidecar/scripts/demo/*.txt`） |
-| `PUT /settings {toll, winding, wide, orient, zoom, hu}` | 一部だけでよい。探索条件は次の探索から |
+| `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}}` | 一部だけでよい。探索条件は次の探索から |
 | `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | 登録地点 |
-| `GET /state` の `music` | `loaded`、`tracks`（曲数）、`playing`、`range`（album / artist / all）、`shuffle`（off / album / artist / all）、`repeat`（none / one / all）、`volume`（0〜100）、`track`（id, title, artist, album（id）, album_name, album_artist, no, len, pos）、`next`（「次」の曲名） |
+| `GET /state` の `music` | `loaded`、`tracks`（曲数）、`playing`、`range`（album / artist / all）、`shuffle`（off / album / artist / all）、`repeat`（none / one / all）、`level`（0〜100、ナビの案内音に対する音楽の大きさ）、`track`（id, title, artist, album（id）, album_name, album_artist, no, len, pos）、`next`（「次」の曲名） |
 | `GET /music/library` | `artists`: [{name, albums: [{id, name, year, cover（URL か null）, tracks: [{id, title, len}]}]}]。歌手はアルバムの歌手（ALBUMARTIST） |
 | `GET /music/cover/{album id}` | cover.jpg（`Cache-Control: max-age=86400`。URL にディレクトリのハッシュを付けるので、入れ替えても古い絵は出ない） |
 | `POST /music/play {track}` | その曲から再生（キューは今の再生範囲で作り直す） |
 | `POST /music/toggle` / `next` / `prev` / `stop` | 再生/一時停止、次、前、停止（曲の頭で一時停止） |
-| `PUT /music {range, shuffle, repeat, volume}` | 一部だけでよい。シャッフルは再生範囲より広くならない |
+| `PUT /music {range, shuffle, repeat, level}` | 一部だけでよい。シャッフルは再生範囲より広くならない |
 | | `/music*` はライブラリを読み終えて曲があるまで 503 |
 
 ### Wi-Fi のアクセスポイント

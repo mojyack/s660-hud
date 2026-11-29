@@ -13,8 +13,8 @@
 // the stream says what is heard (a list of segments in stream frames).
 // - gapless: the follower (the track after the current one) is opened as
 //   soon as the current one runs out, in the same write
-// - gain (ReplayGain x volume) is per source; it switches exactly at a gapless
-//   boundary and eases on a volume change
+// - gain (ReplayGain x level) is per source; it switches exactly at a gapless
+//   boundary and eases on a level change
 // - jumps and pause / resume fade over 10 ms (no clicks)
 // Commands carry a token (the main thread's counter) that comes back in heard().
 struct MusicStream {
@@ -36,7 +36,7 @@ struct MusicStream {
     auto play(Source s) -> void;   // jump now (fades the current out first)
     auto follow(Source s) -> void; // the gapless follower (track -1: none)
     auto set_paused(bool p) -> void;
-    auto set_gain(float g) -> void; // the current source's gain (volume / ReplayGain mode change)
+    auto set_gain(float g) -> void; // the current source's gain (level / ReplayGain mode change)
     // what is heard at stream frame `frame` (Sound::heard)
     auto heard(uint64_t frame) -> Heard;
 

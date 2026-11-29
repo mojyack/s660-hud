@@ -142,11 +142,14 @@ auto Sound::play(const Se kind, const double sim_time) -> void {
 auto Sound::loop() -> void {
     constexpr auto duck_to   = 0.35f;             // music level under an effect
     constexpr auto duck_step = 1.f / (rate / 20); // 50 ms ramps
+    constexpr auto m_ease    = 0.001f;            // per frame: ~21 ms time constant (no zipper noise)
     auto           buf       = std::vector<float>(period * 2);
     auto           out       = std::vector<int16_t>(period * 2);
     auto           written   = uint64_t(0);
     auto           duck      = 1.f;
+    auto           m         = master.load();
     while(running) {
+        const auto m_target = master.load();
         std::ranges::fill(buf, 0.f);
         if(music) {
             music(buf.data(), period, written);
@@ -157,8 +160,9 @@ auto Sound::loop() -> void {
                 const auto active = se_pos < se.size();
                 duck              = active ? std::max(duck_to, duck - duck_step) : std::min(1.f, duck + duck_step);
                 const auto e      = active ? se[se_pos++] : 0.f;
+                m += (m_target - m) * m_ease;
                 for(auto c = 0; c < 2; c += 1) {
-                    const auto v           = buf[size_t(i) * 2 + c] * duck + e;
+                    const auto v           = (buf[size_t(i) * 2 + c] * duck + e) * m;
                     out[size_t(i) * 2 + c] = int16_t(std::clamp(v, -1.f, 1.f) * 32767.f);
                 }
             }

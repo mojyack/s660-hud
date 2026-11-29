@@ -162,6 +162,7 @@ auto PhoneApi::settings() const -> json {
         {"hu", app->hu_mode},
         {"dest", nullptr},
         {"music", app->music_settings()},
+        {"noise", {{"road", app->noise.road}, {"engine", app->noise.engine}}},
     };
     if(nav.have_dest) {
         j["dest"] = {{"lat", nav.dest.lat}, {"lon", nav.dest.lon}, {"name", nav.dest_name}, {"addr", dest_addr}};
@@ -219,6 +220,7 @@ auto PhoneApi::state() const -> json {
         {"hu", app->hu_mode},
         {"hu_eff", app->hu_screen()},
         {"pos", {{"lat", here.lat}, {"lon", here.lon}}},
+        {"noise", {{"road", app->noise.road}, {"engine", app->noise.engine}, {"boost", app->noise.boost}}},
     };
     if(route != "none") {
         auto d = json{
@@ -356,7 +358,7 @@ auto PhoneApi::handle_music(const HttpRequest& req, const json& body) -> std::op
     } else if(m == "POST" && p == "/music/stop") {
         player.stop();
     } else if(m == "PUT" && p == "/music") {
-        // any subset of {range, shuffle, repeat, volume}
+        // any subset of {range, shuffle, repeat, level}
         auto j = body;
         j.erase("path");
         app->restore_music(j);
@@ -508,6 +510,17 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         }
         if(const auto h = str(body, "hu"); h == "auto" || h == "hud" || h == "nav" || h == "music") {
             app->hu_mode = *h;
+        }
+        if(body.contains("noise") && body["noise"].is_object()) {
+            // the output's boost from the cabin noise (vehicle/noise-gain.hpp)
+            const auto& n   = body["noise"];
+            const auto  num = [&](const char* const key, float& out, const float hi) {
+                if(n.contains(key) && n[key].is_number()) {
+                    out = std::clamp(n[key].get<float>(), 0.f, hi);
+                }
+            };
+            num("road", app->noise.road, 12);    // dB at 100 km/h
+            num("engine", app->noise.engine, 4); // dB / 1000 rpm
         }
         return ok(state());
     }

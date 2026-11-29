@@ -102,6 +102,14 @@
         <button class="needs-conn" data-act="next"><svg><use href="#i-next"/></svg></button>
       </div>
     </div>
+
+    <div class="card needs-conn">
+      <div class="card-h"><h2>音量の補正</h2><span class="boost" data-boost></span></div>
+      <div class="nz-row"><span class="k">ロードノイズ</span><span class="v" data-nz-v="road"></span></div>
+      <input class="nz" type="range" min="0" max="12" step="1" data-nz="road">
+      <div class="nz-row"><span class="k">エンジンノイズ</span><span class="v" data-nz-v="engine"></span></div>
+      <input class="nz" type="range" min="0" max="4" step="0.5" data-nz="engine">
+    </div>
   </div>
 </section>
 

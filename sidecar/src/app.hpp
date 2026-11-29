@@ -24,6 +24,7 @@
 #include "phone/phone-api.hpp"
 #include "util/fd.hpp"
 #include "vehicle/ftavn-feed.hpp"
+#include "vehicle/noise-gain.hpp"
 #include "vehicle/session-log.hpp"
 
 // SIGINT / SIGTERM: blocked in every thread (main), read from a signalfd (App::signal_task)
@@ -60,6 +61,7 @@ struct App {
     HudScreen                 hud;
     SessionLog                vehicle;               // RCN replay (--vehicle-log)
     FtavnFeed                 vehicle_live;          // live RCN from ftavnd (--vehicle-socket)
+    NoiseGain                 noise;                 // the output level from speed / rpm
     const Track*              toast_track = nullptr; // the track last announced
     // audio (only with a device; else the player runs on its timer)
     MusicStream      stream;

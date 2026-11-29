@@ -21,7 +21,7 @@ struct Player {
     Range                range   = Range::album;
     std::optional<Range> shuffle; // never wider than range
     Repeat               repeat = Repeat::all;
-    int                  volume = 80; // 0-100
+    int                  level  = 80; // 0-100, music against the nav sounds (fixed)
     int                  serial = 0; // +1 whenever a track (re)starts
     int                  dir    = 1; // the last change: +1 forward, -1 back
     std::mt19937         rng{1};     // fixed seed: reproducible demos
@@ -91,9 +91,9 @@ struct Player {
             begin(qi, 1);
         }
     }
-    // linear gain: ReplayGain (album gain in album order, track gain when shuffled) x volume
+    // linear gain: ReplayGain (album gain in album order, track gain when shuffled) x level
     auto gain(const Track& t) const -> float {
-        const auto v = volume / 100.f;
+        const auto v = level / 100.f;
         return (shuffle ? t.rg_track : t.rg_album) * v * v;
     }
 

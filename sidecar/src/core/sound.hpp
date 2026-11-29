@@ -12,7 +12,8 @@
 
 // The audio output: one stereo stream that an audio thread keeps fed with the
 // music (a callback, music/stream.*) and the sound effects (§2-9, synthesized
-// chimes, mixed on top; the music ducks while one plays). The stream never
+// chimes, mixed on top at a fixed level; the music ducks while one plays),
+// then scaled by `master` (vehicle/noise-gain.hpp). The stream never
 // stops (silence when nothing plays), so the HDMI sink never drops the start
 // of a chime. Device: $NAV_ALSA_DEVICE (unset: silent). If no device can
 // be opened the app logs and continues silently (headless / device-less runs
@@ -43,6 +44,8 @@ struct Sound {
     std::function<void(float* out, int frames, uint64_t at)> music;
     // frames of the stream heard so far (written minus the device's delay)
     std::atomic<uint64_t> heard = 0;
+    // linear gain of the whole output, set by the main thread (eased here over ~20 ms)
+    std::atomic<float> master = 1;
 
     std::mutex         lock; // se, se_pos
     std::vector<float> se;   // effects not yet mixed (mono)
