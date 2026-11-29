@@ -148,6 +148,7 @@ struct Daemon {
     std::map<std::string, std::string> aoa_strings;
     coop::TaskHandle                   link_tasks; // the session of one link-up (bulk_session)
     std::array<coop::TaskHandle, 3>    link_io;    // bulk pump, reader, writer
+    coop::TaskHandle                   phone_task; // the handshake a mode change started on this link
     auto                               stop_link() -> void;
     Clock::time_point                  enabled_at, disabled_at, hello_at, last_rx;
     int                                link_ups      = 0; // successful hellos since start
@@ -187,7 +188,6 @@ struct Daemon {
     std::deque<Clock::time_point>                    rcn_times;
     uint64_t                                         rx_frames = 0, tx_frames = 0;
     bool                                             link_verified = false; // the HU ACKed a request on this link
-    bool                                             phone_started = false;
     bool                                             got_imr       = false;
 
     auto send_frame(ftavn::Bytes frame, std::string note) -> void;

@@ -293,9 +293,8 @@ auto Daemon::send_default_image() -> coop::Async<void> {
 auto Daemon::phone_handshake() -> coop::Async<void> {
     // proto/hu_start.sh: PDI, PSN(start), CDR; then PSN(resume) if the HU did not
     // ask for an image
-    phone_started = true;
-    got_imr       = false;
-    auto r        = co_await request("PDI", ftavn::encode_message(ftavn::Pdi()));
+    got_imr = false;
+    auto r  = co_await request("PDI", ftavn::encode_message(ftavn::Pdi()));
     LOG_INFO(logger, "phone: PDI {}", result_name(r.kind));
     r = co_await request("PSN", ftavn::encode_message(ftavn::Psn{.state = 0}));
     LOG_INFO(logger, "phone: PSN(0) {} {}", result_name(r.kind), r.value);

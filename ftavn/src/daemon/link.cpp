@@ -205,6 +205,7 @@ auto Daemon::stop_link() -> void {
     for(auto& h : link_io) {
         co::cancel(h);
     }
+    co::cancel(phone_task);
     txq_wake = nullptr; // pointed into the cancelled writer
     // frames were queued for this link: what is left of a hello burst would
     // knock over the HU again on the next one

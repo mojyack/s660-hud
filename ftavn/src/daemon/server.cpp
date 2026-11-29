@@ -458,7 +458,9 @@ auto Daemon::handle_op(Client* const c, nlohmann::json req)
             answer({{"re", tag}, {"result", "ok"}});
             if(prev == Mode::Vehicle && mode == Mode::Phone &&
                link == LinkState::Up) {
-                co_await phone_handshake();
+                // on the link's handle (not this client's task): a link reset cancels it
+                co::cancel(phone_task);
+                runner->push_task(phone_handshake(), &phone_task);
             }
         } else if(op == "claim") {
             c->claims_image = req.value("image", true);
