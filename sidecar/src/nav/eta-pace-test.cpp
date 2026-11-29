@@ -41,7 +41,8 @@ auto main() -> int {
         d.run(80, 0.5);
         check(!d.pace.factor(), "!d.pace.factor()");
         d.run(50, 0.5);
-        check(near(d.pace.factor(), 2.0), "near(d.pace.factor(), 2.0)");
+        // 130 s moving over 65 planned, leaning to 1 by 60 planned seconds
+        check(near(d.pace.factor(), 190.0 / 125.0), "near(d.pace.factor(), 190.0 / 125.0)");
     }
     // stops are not counted
     {
@@ -54,7 +55,7 @@ auto main() -> int {
     {
         auto d = Drive();
         d.run(600, 0.5);
-        check(near(d.pace.factor(), 2.0), "near(d.pace.factor(), 2.0)");
+        check(near(d.pace.factor(), 660.0 / 360.0), "near(d.pace.factor(), 660.0 / 360.0)");
         d.run(700, 1.0);
         check(near(d.pace.factor(), 1.0), "near(d.pace.factor(), 1.0)");
     }

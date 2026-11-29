@@ -8,13 +8,16 @@
 // meanwhile. Stopped time is left out (a long queue would otherwise blow k
 // up); the stops already made still push the ETA clock back, the ones ahead
 // are not predicted. Until the window holds enough planned time the ETA is
-// unknown (the UI shows "計測中"). The pace belongs to the driving, not to a
-// route: kept across reroutes (rebase()), reset for a new destination.
-// The constants come from one drive (2026-11-27, var/eta-analysis/stop.py,
-// docs/todo.md): tune them as drive logs come in.
+// unknown (the UI shows "計測中"). k leans to 1 (the plan) by prior_s of
+// planned time in both terms, so a short slow start does not blow it up.
+// The pace belongs to the driving, not to a route: kept across reroutes
+// (rebase()), reset for a new destination.
+// The constants come from two drives (2026-11-27 jammed, 11-29 free-flowing;
+// var/eta-analysis/pace.py, docs/todo.md): tune them as drive logs come in.
 struct EtaPace {
     static constexpr auto window_s   = 600.0;     // moving time the pace is measured over
     static constexpr auto min_plan_s = 60.0;      // planned time the window needs before an ETA is shown
+    static constexpr auto prior_s    = 60.0;      // weight of k = 1, in planned seconds
     static constexpr auto moving_mps = 3.0 / 3.6; // slower than this counts as stopped
     static constexpr auto max_gap_s  = 5.0;       // a longer gap between updates is not counted
     static constexpr auto k_min = 0.25, k_max = 4.0;
@@ -74,7 +77,7 @@ struct EtaPace {
         if(plan < min_plan_s) {
             return std::nullopt;
         }
-        return std::clamp((sum.move + cur.move) / plan, k_min, k_max);
+        return std::clamp((sum.move + cur.move + prior_s) / (plan + prior_s), k_min, k_max);
     }
 
     auto push() -> void {
