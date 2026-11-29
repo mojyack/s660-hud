@@ -16,4 +16,7 @@ export S660_LOG=$log
 set --
 [ -n "${NAV_GNSS:-}" ] && set -- --gnss "$NAV_GNSS" --gnss-baud "${NAV_GNSS_BAUD:-9600}"
 [ -n "${NAV_GNSS:-}" ] && [ -n "${S660_LOG:-}" ] && set -- "$@" --gnss-log "$S660_LOG/gnss.log"
+# enforcement points (docs/enforcement.md): the TSV from scripts/orbis-tsv.py, not in git (not redistributed)
+enf=/data/sidecar/enforcement/orbis.tsv
+[ -f "$enf" ] && set -- "$@" --enforcement "$enf"
 exec /opt/s660/sidecar --display kms --data /data/sidecar --www /opt/s660/ui/phone --vehicle-socket --music /srv/music "$@"
