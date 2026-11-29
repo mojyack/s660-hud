@@ -25,7 +25,7 @@
      （カーネルに `MODULE_DECOMPRESS` がない）。両方の分の 22 個、QEMU は virtio-gpu。
      HDMI の音は `/etc/s660/app` が選ぶ（Zero 2W は `vc4hdmi`、Pi 5 は HDMI0 の `vc4hdmi0`）。Pi 5 の dwc2（USB-C）は overlay なしで OTG なので、HU のガジェットもそのまま
   2. `/etc/init/2`: `/etc/s660/app`（環境変数と引数を書いたシェルスクリプト。ボードごとの環境変数は `/data/sidecar/env` に書く。
-     例: 開発用の PC モニタでは `NAV_DRM_MODE=1280x720`（720×480 だとちらつく。HU の 720×480 では正常: 2026-11-29）。HU で使うときは消す）を、終了したら 1 秒後に起動し直すループで動かし、
+     例: 開発用の PC モニタでは `NAV_DRM_MODE=1280x720`（720×480 だとちらつく）。HU では残しておいてよい: HU に 1280×720 のモードはないので、HU が勧める 720×480 のまま使う（ちらつかない: 2026-11-29））を、終了したら 1 秒後に起動し直すループで動かし、
      `/etc/s660/late`（Wi-Fi・ガジェットのモジュール、configfs、ftavnd、Wi-Fi の AP と sshd）を実行する。late は CPU・I/O の優先度を最低にして動かす（`nice -n 19 ionice -c 3`。アプリの起動と CPU・SD を取り合わない。ftavnd と sshd は元の優先度に戻す）。AP は `ap.sh`（`/usr/lib/s660/ap.sh`、SSID `HU`、パスワードは `/data/sidecar/ap.conf`）で、スマホの UI と保守用。つないだら `ssh mojyack@192.168.66.1`（鍵だけ。パスワードではログインできない）。出力は `/dev/kmsg`（`dmesg` でカーネルと同じ時刻軸）
      ログの保存（下の「ログ」）は init/2 がディレクトリを決め、late が `dmesg -w` と ftavnd の記録を始める
   3. `/etc/init/3`: 終了処理（`/data` のアンマウント）。barebone-init はそのあと電源オフ（`kill -USR2 1` していれば再起動）。

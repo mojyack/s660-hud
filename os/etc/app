@@ -5,7 +5,8 @@ card=vc4hdmi
 grep -q bcm2712 /proc/device-tree/compatible 2>/dev/null && card=vc4hdmi0
 export NAV_ALSA_DEVICE="plug:\"hdmi:CARD=$card,DEV=0\""
 # per-board settings, editable in normal mode (the root is ro in car mode): e.g. NAV_DRM_MODE=1280x720
-# for a PC monitor (the HU's 720x480 flickers on the dev monitor). delete the file for the HU
+# for a PC monitor (the HU's 720x480 flickers on the dev monitor). harmless on the HU: it has no such
+# mode, so its preferred 720x480 stays (kms.cpp)
 # (its S660_LOG is on / off; this boot's log dir from /etc/init/2 is kept)
 log=${S660_LOG:-}
 [ -f /data/sidecar/env ] && set -a && . /data/sidecar/env && set +a
