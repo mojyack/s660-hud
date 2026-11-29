@@ -9,6 +9,7 @@
 // Prints:
 // - fix: the prediction of each fix (moving, > 1 m/s) from the ones before it
 //   (straight: at the fix's time, the EKF: at its time - lag_pos_s)
+// - GNSS outages in the log (> 5 s between valid fixes): the EKF against the fix after each
 // - outage: from every 10th moving fix, no GNSS for 30 / 60 s, then the error against the fix
 //   there (error percentiles, and the EKF's sigma)
 // KEY=VALUE: PoseEkf::Tuning members, pos_m (fix sigma = HDOP x this, default sigma_per_hdop),
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <print>
 #include <string>
@@ -94,7 +96,8 @@ auto main(const int argc, const char* const* const argv) -> int {
     }
         T(lag_pos_s)
         T(lag_course_s)
-        T(q_heading_deg) T(q_speed) T(q_side_m) T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(gate_chi2) T(min_course_v) T(min_scale_v);
+        T(q_heading_deg)
+        T(q_speed) T(q_side_m) T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(r_course_lag_s) T(gate_chi2) T(min_course_v) T(min_scale_v);
 #undef T
         if(k == "pos_m") {
             pos_m = std::stod(v);
@@ -210,6 +213,7 @@ auto main(const int argc, const char* const* const argv) -> int {
     auto j_ekf  = std::vector<double>();
     auto out    = csv.empty() ? nullptr : std::fopen(csv.c_str(), "w");
     auto moving = 0;
+    auto gaps   = std::vector<std::string>();
     for(auto i = size_t(0); i < events.size(); i += 1) {
         const auto& e = events[i];
         if(!e.is_fix) {
@@ -217,6 +221,15 @@ auto main(const int argc, const char* const* const argv) -> int {
             continue;
         }
         const auto& o = e.fix;
+        // a real outage (no valid fix for a while): the EKF's error at the fix after it
+        if(leg.have && o.t - leg.t > 5) {
+            if(const auto s = ekf.at(o.t - ekf.tune.lag_pos_s)) {
+                const auto pe = ekf.to_latlon(s->e, s->n);
+                const auto d  = geo::distance_m(o.pos, pe);
+                const auto b  = o.course >= 0 ? (geo::bearing_deg(o.pos, pe) - o.course) * geo::deg2rad : NAN;
+                gaps.push_back(std::format("  {:7.1f} s for {:5.1f} s ({:4.1f} m/s): error {:6.1f} m (along {:6.1f}, across {:6.1f}), sigma {:5.1f} m", leg.t, o.t - leg.t, o.speed, d, d * std::cos(b), d * std::sin(b), s->sigma));
+            }
+        }
         if(o.speed > 1.0 && leg.have) {
             e_line.push_back(geo::distance_m(leg.at(o.t), o.pos));
             if(const auto s = ekf.at(o.t - ekf.tune.lag_pos_s)) {
@@ -261,6 +274,10 @@ auto main(const int argc, const char* const* const argv) -> int {
     summary("PoseEkf", j_ekf);
     std::println("  EKF position fixes not taken (gate): {}, position resets {}", ekf.gated, ekf.resets);
 
+    std::println("GNSS outages in the log (> 5 s): the fix after each against the EKF");
+    for(const auto& g : gaps) {
+        std::println("{}", g);
+    }
     for(const auto len : {10.0, 30.0, 60.0}) {
         auto al_ekf = std::vector<double>(), ac_ekf = std::vector<double>();
         auto o_ekf = std::vector<double>(), sig = std::vector<double>(), ratio = std::vector<double>();

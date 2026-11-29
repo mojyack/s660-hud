@@ -36,22 +36,23 @@ struct PoseEkf {
     static constexpr auto sigma_per_hdop = 1.5;   // the fix's position sigma, m per HDOP
     static constexpr auto reset_after    = 5;     // position fixes rejected in a row: take the next one as it is
 
-    // 1 sigma; tuned on the 2026-11-27 drive with tools/poseval
+    // 1 sigma; tuned on the 2026-11-27 drive with tools/poseval, checked on 11-29 (2 drives)
     struct Tuning {
-        double lag_pos_s     = 0.4;    // the fix's position / speed are this far behind the RCN
-        double lag_course_s  = 0.7;    // the RMC course
-        double q_heading_deg = 0.63;   // heading random walk per sqrt(s) (the yaw_rate's noise, 0.244 deg/s steps)
-        double q_speed       = 0.05;   // distance noise, share of each step (slip, rounding)
-        double q_side_m      = 0.5;    // sideways position noise per sqrt(s)
-        double q_bias_dps    = 0.0005; // bias random walk per sqrt(s)
-        double q_scale       = 1e-4;   // speed scale random walk per sqrt(s)
-        double q_gain        = 1e-4;   // yaw scale random walk per sqrt(s)
-        double r_speed_mps   = 0.5;    // the GNSS speed
-        double r_course_deg  = 3;      // the GNSS course at speed, plus r_course_mps / v when slower
-        double r_course_mps  = 10;     // deg x m/s
-        double gate_chi2     = 16;     // a position innovation beyond this (2 dof) is not taken
-        double min_course_v  = 3;      // m/s: the course is used from here
-        double min_scale_v   = 5;      // m/s: the speed is used from here
+        double lag_pos_s      = 0.4;    // the fix's position / speed are this far behind the RCN
+        double lag_course_s   = 0.7;    // the RMC course
+        double q_heading_deg  = 0.63;   // heading random walk per sqrt(s) (the yaw_rate's noise, 0.244 deg/s steps)
+        double q_speed        = 0.05;   // distance noise, share of each step (slip, rounding)
+        double q_side_m       = 0.5;    // sideways position noise per sqrt(s)
+        double q_bias_dps     = 0.0005; // bias random walk per sqrt(s)
+        double q_scale        = 1e-4;   // speed scale random walk per sqrt(s)
+        double q_gain         = 1e-4;   // yaw scale random walk per sqrt(s)
+        double r_speed_mps    = 0.5;    // the GNSS speed
+        double r_course_deg   = 3;      // the GNSS course at speed, plus r_course_mps / v when slower
+        double r_course_mps   = 10;     // deg x m/s
+        double r_course_lag_s = 1;      // plus this x |yaw rate| (deg/s): the course lags more in quick turns (2026-11-29, winding roads)
+        double gate_chi2      = 16;     // a position innovation beyond this (2 dof) is not taken
+        double min_course_v   = 3;      // m/s: the course is used from here
+        double min_scale_v    = 5;      // m/s: the speed is used from here
     };
     Tuning tune;
 
@@ -287,7 +288,7 @@ struct PoseEkf {
         auto       P     = hist[j % hist.size()].P;
         auto       t     = hist[j % hist.size()].t;
         auto       mi    = size_t(0);
-        const auto apply = [&](const M& m, const double v_meter) {
+        const auto apply = [&](const M& m, const double v_meter, const double yaw_dps) {
             if(m.kind == 0) {
                 const auto [ze, zn] = to_en(o.pos);
                 const auto r        = o.pos_sigma * o.pos_sigma;
@@ -314,7 +315,7 @@ struct PoseEkf {
                 }
             } else if(use_course) {
                 const auto y  = geo::angle_diff_deg(x[ih] * geo::rad2deg, o.course) * geo::deg2rad;
-                const auto sd = (tune.r_course_deg + tune.r_course_mps / o.speed) * geo::deg2rad;
+                const auto sd = (tune.r_course_deg + tune.r_course_mps / o.speed + tune.r_course_lag_s * std::abs(yaw_dps)) * geo::deg2rad;
                 update1(x, P, Vec{0, 0, 1, 0, 0, 0}, y, sd * sd);
             }
         };
@@ -330,9 +331,9 @@ struct PoseEkf {
                     const auto v   = a.v + (b->v - a.v) * k;
                     propagate(x, P, std::min(tm - t, max_step_s), a.yaw, yaw, a.v, v);
                     t = tm;
-                    apply(ms[mi], v);
+                    apply(ms[mi], v, yaw);
                 } else {
-                    apply(ms[mi], a.v);
+                    apply(ms[mi], a.v, a.yaw);
                 }
                 mi += 1;
             }
