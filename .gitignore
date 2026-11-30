@@ -1,9 +1,11 @@
+/.claude
+/AGENTS.local.md
+/sessions
+/var
+/prompts
+
 # local data, not in git
 /ref/
-/var/
-
-# AI prompts
-/prompts/
 
 # sidecar
 /sidecar/build*/
@@ -17,8 +19,10 @@
 # ftavn
 /ftavn/build*/
 /ftavn/submodules/
-/os/submodules/
 /ftavn/.cache/
+
+# os
+/os/submodules/
 
 # proto
 /proto/kmsshow
