@@ -18,11 +18,11 @@ const std::span<const unsigned char> hud_font = hud_font_data;
 
 // geometry, colors and motion: docs/hud.md, var/hud-mock/gen5.py (layout), anim/hudanim.py (motion)
 namespace {
-constexpr auto rpm_max = 9000.f, rpm_shift = 6000.f, rpm_red = 7700.f;
-constexpr auto bmin = -100.f, bmax = 120.f; // boost scale, kPa
-constexpr auto brake_rest = 72.f;           // brake pressure at rest (not pressed), kPa
-constexpr auto brake_full = 10000.f;        // brake pressure shown as 100 %, kPa (as the stock display: 10 MPa)
-constexpr auto sw         = 2.4f;           // icon stroke (1px detail is lost on the HU)
+constexpr auto rpm_min = 4700.f, rpm_max = 8700.f, rpm_shift = 6700.f, rpm_red = 7700.f; // the LED strip covers rpm_min..rpm_max
+constexpr auto bmin = -100.f, bmax = 120.f;                                              // boost scale, kPa
+constexpr auto brake_rest = 72.f;                                                        // brake pressure at rest (not pressed), kPa
+constexpr auto brake_full = 10000.f;                                                     // brake pressure shown as 100 %, kPa (as the stock display: 10 MPa)
+constexpr auto sw         = 2.4f;                                                        // icon stroke (1px detail is lost on the HU)
 
 constexpr auto track     = Color{26, 36, 54};
 constexpr auto panel     = Color{12, 15, 26};
@@ -370,6 +370,12 @@ auto HudScreen::target_sport() const -> bool {
     return sel != select_flip;
 }
 
+// the sweep of the opening / Select switch (bump()), < 0: none
+auto HudScreen::sweep_u() const -> float {
+    return trans_on ? float(trans_t - .45) / .8f : open_t >= 0 ? float(open_t - .35) / .8f
+                                                               : -1.f;
+}
+
 auto HudScreen::update(const double dt, const double sim_now, const bool shown) -> void {
     now = sim_now;
     real_now += dt;
@@ -398,17 +404,22 @@ auto HudScreen::update(const double dt, const double sim_now, const bool shown) 
         open_t = -1;
     }
 
-    // LEDs / pedal segments: fast on, slower off (lamp-like)
-    const auto lit = v.rpm / rpm_max * 40;
+    // LEDs / pedal segments: each lamp is on or off (a lamp lights when the value reaches its whole step),
+    // on and off in about 20 ms. the sweep lights them the same way.
+    // over rpm_red the strip blinks on / off every 0.1 s (shift light)
+    const auto bw    = bump(sweep_u());
+    const auto blink = v.rpm >= rpm_red && bw == 0 && std::fmod(real_now, .2) >= .1;
+    const auto lit   = (v.rpm - rpm_min) / (rpm_max - rpm_min) * 40;
     for(auto i = 0; i < 40; i += 1) {
-        const auto tg = clamp01(lit - i);
-        led[i]        = approach(led[i], tg, dt, tg > led[i] ? .02f : .08f);
+        const auto tg = !blink && (lit >= i + 1 || bw * 40 >= i + 1) ? 1.f : 0.f;
+        led[i]        = approach(led[i], tg, dt, .02f);
     }
+    const auto pedal_sweep = !(trans_on && sport); // the pedal gauges are not in the layout being switched to
     for(auto [arr, val] : {std::pair{&seg_brk, v.brk}, std::pair{&seg_acc, v.acc}}) {
         const auto lv = clamp01(val / 100) * 18;
         for(auto i = 0; i < 18; i += 1) {
-            const auto tg = clamp01(lv - i);
-            (*arr)[i]     = approach((*arr)[i], tg, dt, tg > (*arr)[i] ? .02f : .08f);
+            const auto tg = lv >= i + 1 || (pedal_sweep && bw * 18 >= i + 1) ? 1.f : 0.f;
+            (*arr)[i]     = approach((*arr)[i], tg, dt, .02f);
         }
     }
 
@@ -456,11 +467,11 @@ auto HudScreen::render() -> void {
     auto       bg_k    = k_sport;
     auto       acc_w   = std::array<float, 40>();
     acc_w.fill(k_sport);
-    auto out_a   = 0.f;
-    auto in_T    = std::optional<float>();
-    auto sweep_u = -1.f;
-    auto bezel_a = 1.f;
-    auto led_a   = std::array<float, 40>();
+    auto       out_a   = 0.f;
+    auto       in_T    = std::optional<float>();
+    const auto sweep_u = this->sweep_u();
+    auto       bezel_a = 1.f;
+    auto       led_a   = std::array<float, 40>();
     led_a.fill(1);
     if(trans_on) {
         const auto tt = float(trans_t);
@@ -475,10 +486,8 @@ auto HudScreen::render() -> void {
         if(tt >= .25f) {
             in_T = tt - .25f;
         }
-        sweep_u = (tt - .45f) / .8f;
     } else if(T) {
         in_T    = *T;
-        sweep_u = (*T - .35f) / .8f;
         bezel_a = ramp(*T, 0, .2f);
         for(auto i = 0; i < 40; i += 1) {
             led_a[i] = ramp(*T, .25f * i / 40, .12f);
@@ -502,33 +511,30 @@ auto HudScreen::render() -> void {
         return; // no RCN yet: nothing but the background
     }
 
-    // ---- rpm LED strip: the sweep lights it up and back; over 7700 rpm it pulses (shift light) ----
+    // ---- rpm LED strip (4700-8700 rpm, 100 rpm each): the sweep lights it up and back; over 7700 rpm it blinks (shift light) ----
     {
         constexpr auto x = 12.f, y = 7.f, w = 456.f, h = 12.f, gap = 3.f;
-        constexpr auto lw    = (w - gap * 39) / 40;
-        const auto     pulse = v.rpm >= rpm_red && bw == 0 ? .35f + .65f * (.5f + .5f * std::cos(2 * pi_f * float(real_now) / .2f)) : 1.f;
+        constexpr auto lw = (w - gap * 39) / 40;
         b.round_rect(x - 4, y - 3, w + 8, h + 6, 4, with_a(bezel, bezel_a));
-        auto lvl  = std::array<float, 40>();
         auto cols = std::array<Color, 40>();
         for(auto i = 0; i < 40; i += 1) {
-            const auto r0 = rpm_max * i / 40;
-            cols[i]       = r0 < rpm_shift ? mix(colors::cyan, colors::red, acc_w[i]) : r0 < rpm_red ? colors::orange
-                                                                                                     : colors::red;
-            lvl[i]        = std::max(led[i], bw > 0 ? clamp01(bw * 40 - i) : 0.f) * pulse;
+            const auto r0 = rpm_min + (rpm_max - rpm_min) * (i + 1) / 40; // the rpm it lights at
+            cols[i]       = r0 <= rpm_shift ? mix(colors::cyan, colors::red, acc_w[i]) : r0 <= rpm_red ? colors::orange
+                                                                                                       : colors::red;
             const auto lx = x + i * (lw + gap);
             b.round_rect(lx, y, lw, h, 2, with_a(mix(led_off, cols[i], .22f), led_a[i]));
             b.round_rect(lx + 1, y + 1, lw - 2, h - 2, 1.5f, with_a(mix(led_off, cols[i], .12f), led_a[i]));
         }
         b.flush(*r);
         for(auto i = 0; i < 40; i += 1) { // halo (pre-blurred sprite)
-            if(lvl[i] > .01f) {
-                b.sprite(x + i * (lw + gap) - 8, y - 8, lw + 16, h + 16, with_a(cols[i], lvl[i] * .9f));
+            if(led[i] > .01f) {
+                b.sprite(x + i * (lw + gap) - 8, y - 8, lw + 16, h + 16, with_a(cols[i], led[i] * .9f));
             }
         }
         b.flush(*r, glow);
         for(auto i = 0; i < 40; i += 1) {
-            if(lvl[i] > .01f) {
-                b.round_rect(x + i * (lw + gap), y, lw, h, 2, with_a(cols[i], lvl[i]));
+            if(led[i] > .01f) {
+                b.round_rect(x + i * (lw + gap), y, lw, h, 2, with_a(cols[i], led[i]));
             }
         }
         b.flush(*r);
@@ -606,10 +612,7 @@ auto HudScreen::render() -> void {
                 for(auto i = 0; i < n; i += 1) {
                     const auto yy = y + dy + h - (i + 1) * sh - i * gap;
                     b.round_rect(px + dx, yy, w, sh, 1.5f, with_a(track, pa));
-                    auto lv = (*segs)[i];
-                    if(!leaving && bw > 0) {
-                        lv = std::max(lv, clamp01(bw * 18 - i));
-                    }
+                    const auto lv = (*segs)[i];
                     if(lv > .01f) {
                         b.round_rect(px + dx, yy, w, sh, 1.5f, with_a(col, pa * lv * (.45f + .55f * i / (n - 1))));
                     }

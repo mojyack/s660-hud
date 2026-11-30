@@ -95,4 +95,5 @@ struct HudScreen {
   private:
     auto sample_at(double t) const -> Sample;
     auto target_sport() const -> bool;
+    auto sweep_u() const -> float;
 };
