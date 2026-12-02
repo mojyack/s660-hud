@@ -100,7 +100,7 @@ auto key_name(const uint32_t code) -> std::string_view {
 // and whether any DRM connector (HDMI) reports a display.
 // (outside the anonymous namespace on purpose: cutil's LOG_* macros parse the
 // function name at compile time, and "{anonymous}::" breaks that under ASan)
-static auto explain_display_failure(const std::string& kind) -> void {
+static auto explain_display_failure(const std::string_view kind) -> void {
     namespace fs   = std::filesystem;
     auto connected = std::string();
     auto ec        = std::error_code();
@@ -197,27 +197,27 @@ auto App::init(const Options& o) -> bool {
         update_music(0); // reproducible runs: playing from the first frame
     }
 
-    LOG_INFO(logger, "init done: display={} {}x{}, canvas {}x{} ({})", opts.display, display->width, display->height,
+    LOG_INFO(logger, "init done: display={} {}x{}, canvas {}x{} ({})", display_mode_names[size_t(opts.display)], display->width, display->height,
              canvas_w, canvas_h, stretch ? "stretched" : "aspect fit");
     return true;
 }
 
 // --display none -> offscreen, wayland -> a window, kms -> straight to the DRM output (the HU)
 auto App::create_display() -> bool {
-    if(opts.display == "none") {
+    if(opts.display == DisplayMode::none) {
         display = open_headless_display(canvas_w, canvas_h);
-    } else if(opts.display == "wayland") {
+    } else if(opts.display == DisplayMode::wayland) {
         display = open_wayland_display(canvas_w * 2, canvas_h * 2);
     } else {
         display = open_kms_display();
     }
     if(display == nullptr) {
-        explain_display_failure(opts.display);
+        explain_display_failure(display_mode_names[size_t(opts.display)]);
         return false;
     }
     // KMS: 480x272 -> the whole output (the HU's 720x480, which it maps back
     // onto its 480x272 panel); a window keeps an integer scale
-    stretch         = opts.display != "wayland";
+    stretch         = opts.display != DisplayMode::wayland;
     display->on_key = [this](const uint32_t code) {
         if(const auto name = key_name(code); !name.empty()) {
             handle_key(std::string(name));
@@ -227,12 +227,16 @@ auto App::create_display() -> bool {
     return true;
 }
 
-auto App::hu_screen() const -> const char* {
-    if(hu_mode != "auto") {
-        return hu_mode.c_str();
+auto App::hu_screen() const -> Screen {
+    if(hu_mode) {
+        return *hu_mode;
     }
-    const auto r = std::string_view(nav.route_state());
-    return r == "guiding" || r == "searching" || r == "positioning" ? "nav" : "hud";
+    const auto r = nav.route_state();
+    return r == RouteState::guiding || r == RouteState::searching || r == RouteState::positioning ? Screen::nav : Screen::hud;
+}
+
+auto App::hu_mode_name() const -> const char* {
+    return hu_mode ? screen_names[size_t(*hu_mode)] : hu_auto_name;
 }
 
 auto App::quit() -> void {
@@ -332,10 +336,10 @@ auto App::handle_key(const std::string& key) -> void {
 auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
     constexpr auto buttons  = std::array{"left", "center", "right"};
     constexpr auto gestures = std::array{"tap", "double", "hold"};
-    const auto     screen   = std::string(hu_screen()); // a copy: a jump changes hu_mode
-    const auto     jump     = [&](const char* const mode) {
+    const auto     screen   = hu_screen();
+    const auto     jump     = [&](const std::optional<Screen> mode) {
         hu_mode = mode;
-        return std::format("hu={}", hu_mode);
+        return std::format("hu={}", hu_mode_name());
     };
     const auto zoom = [&](const int d) {
         nav.zoom_step = std::clamp(nav.zoom_step + d, -2, 2);
@@ -350,20 +354,20 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
     case KeyGesture::tap:
         switch(button) {
         case KeyButton::left:
-            result = jump(screen == "hud" ? "nav" : "hud");
+            result = jump(screen == Screen::hud ? Screen::nav : Screen::hud);
             break;
         case KeyButton::center:
-            result = screen == "nav" ? zoom(1) : volume(-10);
+            result = screen == Screen::nav ? zoom(1) : volume(-10);
             break;
         case KeyButton::right:
-            result = screen == "nav" ? zoom(-1) : volume(10);
+            result = screen == Screen::nav ? zoom(-1) : volume(10);
             break;
         }
         break;
     case KeyGesture::double_tap:
         switch(button) {
         case KeyButton::left:
-            result = jump(screen == "music" ? "nav" : "music");
+            result = jump(screen == Screen::music ? Screen::nav : Screen::music);
             break;
         case KeyButton::center:
             player.next();
@@ -378,7 +382,7 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
     case KeyGesture::hold:
         switch(button) {
         case KeyButton::left:
-            result = jump("auto");
+            result = jump(std::nullopt);
             break;
         case KeyButton::center:
             player.paused = !player.paused;
@@ -390,7 +394,7 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
         }
         break;
     }
-    LOG_INFO(logger, "key {} {} on {}: {}", buttons[size_t(button)], gestures[size_t(gesture)], screen, result);
+    LOG_INFO(logger, "key {} {} on {}: {}", buttons[size_t(button)], gestures[size_t(gesture)], screen_names[size_t(screen)], result);
 }
 
 // with a destination: cancel; else guide to the waiting share, else to the first saved place
@@ -414,11 +418,11 @@ auto App::route_action() -> std::string {
 // HU screen keys: the phone's screen buttons (auto / hud / nav / music)
 auto App::screen_key(const std::string& key) -> bool {
     constexpr auto keys  = std::array{"F1", "F2", "F3", "F4"};
-    constexpr auto modes = std::array{"auto", "hud", "nav", "music"};
+    constexpr auto modes = std::array<std::optional<Screen>, 4>{std::nullopt, Screen::hud, Screen::nav, Screen::music};
     for(auto i = 0uz; i < keys.size(); i += 1) {
         if(key == keys[i]) {
             hu_mode = modes[i];
-            LOG_INFO(logger, "key {}: hu={}", key, hu_mode);
+            LOG_INFO(logger, "key {}: hu={}", key, hu_mode_name());
             return true;
         }
     }
@@ -482,10 +486,10 @@ auto App::update_music(const double real_dt) -> void {
     } else {
         sync_stream();
     }
-    music.update(real_dt, shown_screen == "music");
+    music.update(real_dt, shown_screen == Screen::music);
     if(const auto* const t = player.track(); t != toast_track) {
         toast_track = t;
-        if(t != nullptr && shown_screen != "music") {
+        if(t != nullptr && shown_screen != Screen::music) {
             toasts.show(Toast{.title = t->title, .sub = library.byline(*t), .icon = Toast::Icon::note, .accent = colors::cyan});
         }
     }
@@ -562,11 +566,7 @@ auto App::music_settings() const -> nlohmann::json {
 // {range, shuffle, repeat, level} (PUT /music) and, from settings.json, {path, pos, paused}
 auto App::restore_music(const nlohmann::json& j) -> void {
     const auto pick = [&](const char* const key, const auto& names) -> int {
-        if(!j.contains(key) || !j[key].is_string()) {
-            return -1;
-        }
-        const auto it = std::ranges::find(names, j[key].get<std::string>());
-        return it == names.end() ? -1 : int(it - names.begin());
+        return j.contains(key) && j[key].is_string() ? name_index(names, j[key].get_ref<const std::string&>()) : -1;
     };
     if(j.contains("path") && j["path"].is_string()) {
         const auto it = std::ranges::find(library.tracks, j["path"].get<std::string>(), &Track::path);
@@ -638,7 +638,7 @@ auto App::frame(const double real_dt) -> void {
     vehicle_live.poll([&](const Rcn& r) { hud.push(r, clock.sim_time); push_rcn(r); noise.push(r); });
     sound.master = noise.update(real_dt);
     renderer->begin_frame(display->width, display->height, stretch || display->scaled);
-    if(const auto* const want = hu_screen(); shown_screen.empty()) {
+    if(const auto want = hu_screen(); !shown_screen) {
         shown_screen = want;
     } else if(shown_screen != want) {
         if(screen_dip.step(true, real_dt) >= 1) {
@@ -647,10 +647,10 @@ auto App::frame(const double real_dt) -> void {
     } else {
         screen_dip.step(false, real_dt);
     }
-    hud.update(real_dt, clock.sim_time, shown_screen == "hud" && screen_dip.t == 0);
-    if(shown_screen == "nav") {
+    hud.update(real_dt, clock.sim_time, shown_screen == Screen::hud && screen_dip.t == 0);
+    if(shown_screen == Screen::nav) {
         nav.render();
-    } else if(shown_screen == "music") {
+    } else if(shown_screen == Screen::music) {
         music.render();
     } else {
         hud.render();

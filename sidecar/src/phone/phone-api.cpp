@@ -159,7 +159,7 @@ auto PhoneApi::settings() const -> json {
         {"wide", nav.options.wide},
         {"orient", nav.north_up ? "north" : "head"},
         {"zoom", nav.zoom_step},
-        {"hu", app->hu_mode},
+        {"hu", app->hu_mode_name()},
         {"dest", nullptr},
         {"music", app->music_settings()},
         {"noise", {{"road", app->noise.road}, {"engine", app->noise.engine}}},
@@ -211,18 +211,18 @@ auto PhoneApi::persist_task() -> coop::Async<void> {
 auto PhoneApi::state() const -> json {
     const auto& nav   = app->nav;
     const auto  here  = nav.last_fix.pos;
-    const auto  route = std::string(nav.route_state());
+    const auto  route = nav.route_state();
     auto        j     = json{
-        {"route", route},
+        {"route", route_state_names[size_t(route)]},
         {"cond", {{"toll", nav.options.use_tolls}, {"winding", nav.options.winding}, {"wide", nav.options.wide}}},
         {"orient", nav.north_up ? "north" : "head"},
         {"zoom", nav.zoom_step},
-        {"hu", app->hu_mode},
-        {"hu_eff", app->hu_screen()},
+        {"hu", app->hu_mode_name()},
+        {"hu_eff", screen_names[size_t(app->hu_screen())]},
         {"pos", {{"lat", here.lat}, {"lon", here.lon}}},
         {"noise", {{"road", app->noise.road}, {"engine", app->noise.engine}, {"boost", app->noise.boost}}},
     };
-    if(route != "none") {
+    if(route != RouteState::none) {
         auto d = json{
             {"name", nav.dest_name.empty() ? "目的地" : nav.dest_name},
             {"addr", dest_addr},
@@ -512,8 +512,10 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         if(body.contains("zoom") && body["zoom"].is_number_integer()) {
             nav.zoom_step = std::clamp(body["zoom"].get<int>(), -2, 2);
         }
-        if(const auto h = str(body, "hu"); h == "auto" || h == "hud" || h == "nav" || h == "music") {
-            app->hu_mode = *h;
+        if(const auto h = str(body, "hu"); h == hu_auto_name) {
+            app->hu_mode = std::nullopt;
+        } else if(const auto i = h ? name_index(screen_names, *h) : -1; i >= 0) {
+            app->hu_mode = Screen(i);
         }
         if(body.contains("noise") && body["noise"].is_object()) {
             // the output's boost from the cabin noise (vehicle/noise-gain.hpp)

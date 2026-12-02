@@ -1,8 +1,10 @@
 #pragma once
+#include <array>
 #include <csignal>
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +48,15 @@ enum class KeyGesture { tap,
                         hold,
 };
 
+// the screens on the HU
+enum class Screen {
+    hud,
+    nav,
+    music,
+};
+constexpr auto screen_names = std::array{"hud", "nav", "music"};
+constexpr auto hu_auto_name = "auto"; // App::hu_mode nullopt
+
 // The application: owns the output (display, renderer, text, sound), the
 // simulation clock, and the screens, and runs the main loop in either
 // on-screen (real-time, paced by the display) or headless (fixed-step,
@@ -74,19 +85,19 @@ struct App {
     NoiseGain                 noise;                 // the output level from speed / rpm
     const Track*              toast_track = nullptr; // the track last announced
     // audio (only with a device; else the player runs on its timer)
-    MusicStream      stream;
-    int              tokens = 0, cur_token = -1, follow_token = -1;
-    int              sent_serial = -1, follow_track = -2;
-    float            sent_gain = -1, follow_gain = -1;
-    nlohmann::json   music_restore; // from settings.json, applied once the library is read
-    PhoneApi         phone;
-    coop::TaskHandle http_events;
-    coop::TaskHandle persist_events;
-    std::string      hu_mode = "auto"; // HU screen from the phone: auto / hud / nav / music
+    MusicStream           stream;
+    int                   tokens = 0, cur_token = -1, follow_token = -1;
+    int                   sent_serial = -1, follow_track = -2;
+    float                 sent_gain = -1, follow_gain = -1;
+    nlohmann::json        music_restore; // from settings.json, applied once the library is read
+    PhoneApi              phone;
+    coop::TaskHandle      http_events;
+    coop::TaskHandle      persist_events;
+    std::optional<Screen> hu_mode; // HU screen from the phone; nullopt: auto
     // HU screen switch: the shown screen dips to dark, the new one comes up
     // out of it (one screen drawn per frame, plus one dark quad while it runs)
-    std::string shown_screen;
-    Anim        screen_dip = {0, 0.15f};
+    std::optional<Screen> shown_screen; // nullopt: before the first frame
+    Anim                  screen_dip = {0, 0.15f};
 
     bool running = true;
 
@@ -117,7 +128,8 @@ struct App {
     auto create_display() -> bool;
     auto quit() -> void;
     // the screen on the HU: auto = nav while a route is searched / guided, else the HUD
-    auto hu_screen() const -> const char*;
+    auto hu_screen() const -> Screen;
+    auto hu_mode_name() const -> const char*; // auto / hud / nav / music
     auto screen_key(const std::string& key) -> bool;
     auto key_action(KeyButton button, KeyGesture gesture) -> void;
     auto route_action() -> std::string; // the hold of the right key; what it did, for the log

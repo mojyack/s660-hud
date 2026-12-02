@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -73,6 +74,16 @@ struct SmoothHeading {
 };
 
 struct TileMap;
+
+// the route for the phone and the HU's auto screen (NavScreen::route_state)
+enum class RouteState {
+    none,
+    positioning,
+    searching,
+    guiding,
+    error,
+};
+constexpr auto route_state_names = std::array{"none", "positioning", "searching", "guiding", "error"};
 
 // The navigation screen: the (dummy GNSS) drive, route search (Valhalla on its
 // own thread), guidance with SE, and the map / enlarge panel / info band.
@@ -207,7 +218,7 @@ struct NavScreen {
     auto place(LatLon p) -> void;
     auto reroute() -> void;
     auto cancel_route() -> void;
-    auto route_state() const -> const char*; // none / positioning / searching / guiding / error
+    auto route_state() const -> RouteState;
 
     auto moving_heading() -> std::optional<double>;
     auto open_map() -> void;

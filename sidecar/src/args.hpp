@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <optional>
 #include <print>
@@ -9,11 +11,24 @@
 #include "../../ftavn/src/client/client.hpp"
 #include "util/argument-parser.hpp"
 
+// the index of name in a name table (enum <-> string), -1 if absent
+auto name_index(const auto& names, const std::string_view name) -> int {
+    const auto it = std::ranges::find(names, name);
+    return it == names.end() ? -1 : int(it - names.begin());
+}
+
+enum class DisplayMode {
+    wayland,
+    kms,
+    none,
+};
+constexpr auto display_mode_names = std::array{"wayland", "kms", "none"};
+
 // Command-line options for sidecar (task 03-skeleton §2), parsed with cutil's
 // args::Parser. parse_args() returns std::nullopt on error or --help (after printing).
 struct Options {
     // output: --display wayland|kms|none (default: wayland in a wayland session, else kms)
-    std::string display;
+    DisplayMode display  = DisplayMode::kms;
     bool        headless = false; // none: offscreen, no audio, fixed-step simulation
 
     // recording / scripting
@@ -61,14 +76,15 @@ inline auto to_string<std::string>(const std::string& data) -> std::string {
 } // namespace args
 
 inline auto parse_args(const int argc, const char* const* const argv) -> std::optional<Options> {
-    auto       opts   = Options();
-    auto       help   = false;
-    auto       parser = args::Parser<std::string>();
-    const auto opt    = args::ArgumentOpts{.state = args::State::Initialized};
-    const auto def    = args::ArgumentOpts{.state = args::State::DefaultValue};
+    auto       opts    = Options();
+    auto       help    = false;
+    auto       display = std::string();
+    auto       parser  = args::Parser<std::string>();
+    const auto opt     = args::ArgumentOpts{.state = args::State::Initialized};
+    const auto def     = args::ArgumentOpts{.state = args::State::DefaultValue};
     parser.kwflag(&help, {"-h", "--help"}, "show this help", {.no_error_check = true});
     // display
-    parser.kwarg(&opts.display, {"--display"}, "MODE", "wayland (a window), kms (the DRM output directly, stretched to it: the HONDA HU) or none (no display, no audio, fixed-step simulation); default: wayland if WAYLAND_DISPLAY is set, else kms", opt);
+    parser.kwarg(&display, {"--display"}, "MODE", "wayland (a window), kms (the DRM output directly, stretched to it: the HONDA HU) or none (no display, no audio, fixed-step simulation); default: wayland if WAYLAND_DISPLAY is set, else kms", opt);
     // simulation
     parser.kwarg(&opts.speed, {"--speed"}, "N", "initial fast-forward (1, 4 or 16; nearest) ", def);
     parser.kwarg(&opts.max_sim_time, {"--max-sim-time"}, "SEC", "stop after SEC simulated seconds, 0 = unlimited ", def);
@@ -118,14 +134,15 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
                              "  demo routes: scripts/demo/*.txt");
         return std::nullopt;
     }
-    if(opts.display.empty()) {
-        opts.display = std::getenv("WAYLAND_DISPLAY") != nullptr ? "wayland" : "kms";
-    }
-    if(opts.display != "wayland" && opts.display != "kms" && opts.display != "none") {
-        std::println(stderr, "--display {}: expected wayland, kms or none", opts.display);
+    if(display.empty()) {
+        opts.display = std::getenv("WAYLAND_DISPLAY") != nullptr ? DisplayMode::wayland : DisplayMode::kms;
+    } else if(const auto i = name_index(display_mode_names, display); i >= 0) {
+        opts.display = DisplayMode(i);
+    } else {
+        std::println(stderr, "--display {}: expected wayland, kms or none", display);
         return std::nullopt;
     }
-    opts.headless = opts.display == "none";
+    opts.headless = opts.display == DisplayMode::none;
     if(opts.fps <= 0) {
         opts.fps = 30;
     }

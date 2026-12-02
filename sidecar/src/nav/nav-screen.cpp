@@ -296,12 +296,12 @@ auto NavScreen::drop_route() -> void {
 
 // a failed search with a route still guided (a reroute) keeps guiding it: the
 // HU's auto screen and the phone stay on the guidance (the HU notice shows the error)
-auto NavScreen::route_state() const -> const char* {
-    return !have_dest    ? "none"
-           : wait_fix    ? "positioning"
-           : routing     ? "searching"
-           : tracker.has ? "guiding"
-                         : "error";
+auto NavScreen::route_state() const -> RouteState {
+    return !have_dest    ? RouteState::none
+           : wait_fix    ? RouteState::positioning
+           : routing     ? RouteState::searching
+           : tracker.has ? RouteState::guiding
+                         : RouteState::error;
 }
 
 // H / T / W / I / D; false for keys that are not the nav screen's
