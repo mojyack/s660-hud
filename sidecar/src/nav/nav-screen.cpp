@@ -229,7 +229,7 @@ auto NavScreen::waiting_for_route() const -> bool {
     return routing && ticks_ns() - route_req_ns <= 30'000'000'000ull;
 }
 
-// H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
+// H / T / W / I / D; false for keys that are not the nav screen's
 // re-search from where we are: keep the direction of travel once moving
 auto NavScreen::moving_heading() -> std::optional<double> {
     if(tracker.has) {
@@ -304,14 +304,14 @@ auto NavScreen::route_state() const -> const char* {
                          : "error";
 }
 
-// H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
+// H / T / W / I / D; false for keys that are not the nav screen's
 auto NavScreen::handle_key(const std::string& key) -> bool {
     if(key == "H") {
         north_up = !north_up;
         LOG_INFO(logger, "key H: {}", north_up ? "north-up" : "heading-up");
-    } else if(key == "1" || key == "2" || key == "3") {
-        const auto [flag, name] = key == "1"   ? std::pair{&options.use_tolls, "use_tolls"}
-                                  : key == "2" ? std::pair{&options.winding, "winding"}
+    } else if(key == "T" || key == "W" || key == "I") {
+        const auto [flag, name] = key == "T"   ? std::pair{&options.use_tolls, "use_tolls"}
+                                  : key == "W" ? std::pair{&options.winding, "winding"}
                                                : std::pair{&options.wide, "wide"};
         *flag                   = !*flag;
         LOG_INFO(logger, "key {}: {}={}", key, name, *flag);

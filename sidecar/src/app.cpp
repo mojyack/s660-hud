@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <random>
 #include <sstream>
@@ -62,6 +63,15 @@ auto key_name(const uint32_t code) -> std::string_view {
         {KEY_1, "1"},
         {KEY_2, "2"},
         {KEY_3, "3"},
+        {KEY_4, "4"},
+        {KEY_5, "5"},
+        {KEY_6, "6"},
+        {KEY_7, "7"},
+        {KEY_8, "8"},
+        {KEY_9, "9"},
+        {KEY_T, "T"},
+        {KEY_W, "W"},
+        {KEY_I, "I"},
         {KEY_F, "F"},
         {KEY_P, "P"},
         {KEY_D, "D"},
@@ -309,9 +319,96 @@ auto App::handle_key(const std::string& key) -> void {
     } else if(key == "Q" || key == "Esc") {
         running = false;
         LOG_INFO(logger, "key {}: quit", key);
+    } else if(key.size() == 1 && key[0] >= '1' && key[0] <= '9') {
+        // the Free3's codes: 1-3 left, 4-6 center, 7-9 right; tap / double tap / hold each
+        const auto i = key[0] - '1';
+        key_action(KeyButton(i / 3), KeyGesture(i % 3));
     } else if(!screen_key(key) && !music_key(key) && !hud_key(key) && !nav.handle_key(key)) {
         LOG_WARN(logger, "unknown key '{}'", key);
     }
+}
+
+// the key control table (docs/keyboard-control.md), on the screen shown
+auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
+    constexpr auto buttons  = std::array{"left", "center", "right"};
+    constexpr auto gestures = std::array{"tap", "double", "hold"};
+    const auto     screen   = std::string(hu_screen()); // a copy: a jump changes hu_mode
+    const auto     jump     = [&](const char* const mode) {
+        hu_mode = mode;
+        return std::format("hu={}", hu_mode);
+    };
+    const auto zoom = [&](const int d) {
+        nav.zoom_step = std::clamp(nav.zoom_step + d, -2, 2);
+        return std::format("zoom={}", nav.zoom_step);
+    };
+    const auto volume = [&](const int d) {
+        player.level = std::clamp(player.level + d, 0, 100);
+        return std::format("level={}", player.level);
+    };
+    auto result = std::string();
+    switch(gesture) {
+    case KeyGesture::tap:
+        switch(button) {
+        case KeyButton::left:
+            result = jump(screen == "hud" ? "nav" : "hud");
+            break;
+        case KeyButton::center:
+            result = screen == "nav" ? zoom(1) : volume(-10);
+            break;
+        case KeyButton::right:
+            result = screen == "nav" ? zoom(-1) : volume(10);
+            break;
+        }
+        break;
+    case KeyGesture::double_tap:
+        switch(button) {
+        case KeyButton::left:
+            result = jump(screen == "music" ? "nav" : "music");
+            break;
+        case KeyButton::center:
+            player.next();
+            result = std::format("next track: {}", player.track() != nullptr ? player.track()->title : "none");
+            break;
+        case KeyButton::right:
+            player.prev();
+            result = std::format("prev track: {}", player.track() != nullptr ? player.track()->title : "none");
+            break;
+        }
+        break;
+    case KeyGesture::hold:
+        switch(button) {
+        case KeyButton::left:
+            result = jump("auto");
+            break;
+        case KeyButton::center:
+            player.paused = !player.paused;
+            result        = std::format("paused={}", player.paused);
+            break;
+        case KeyButton::right:
+            result = route_action();
+            break;
+        }
+        break;
+    }
+    LOG_INFO(logger, "key {} {} on {}: {}", buttons[size_t(button)], gestures[size_t(gesture)], screen, result);
+}
+
+// with a destination: cancel; else guide to the waiting share, else to the first saved place
+auto App::route_action() -> std::string {
+    if(nav.have_dest) {
+        nav.cancel_route();
+        return "route cancelled";
+    }
+    if(const auto s = std::exchange(phone.share, std::nullopt)) {
+        phone.guide_to(s->ll, s->name, s->addr);
+        return std::format("guide to the share '{}'", s->name);
+    }
+    if(!phone.places.empty()) {
+        const auto& p = phone.places.front();
+        phone.guide_to(p.ll, p.name, p.addr);
+        return std::format("guide to the place '{}'", p.name);
+    }
+    return "nothing: no share, no saved place";
 }
 
 // HU screen keys: the phone's screen buttons (auto / hud / nav / music)

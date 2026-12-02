@@ -37,6 +37,17 @@ Switching to a shared place while guiding takes two holds (cancel, then start).
 A shared place is deleted 60 s after it arrives (real time), so a forgotten share is never picked by the key.
 The HU must show that a share is waiting and the time left (design: mock first). The phone shows the same.
 
+## Implementation
+- Codes: `1`..`9` = (left, center, right) x (tap, double tap, hold): `1` left tap, `2` left double, `3` left hold, `4` center tap, ... `9` right hold.
+  The same names on the dev keyboard (kms / wayland) and in `--script` lines.
+  The search option dev keys moved off `1`..`3` to `T` (tolls), `W` (winding), `I` (wide).
+- `App::key_action(KeyButton, KeyGesture)` (`sidecar/src/app.cpp`) is the table, switched on `hu_screen()`;
+  `App::route_action()` is the right hold. Starting guidance goes through `PhoneApi::guide_to()`, the body of `POST /dest`;
+  a share used by the key is cleared (as the phone's `DELETE /share` after `POST /dest`).
+- Every action logs `key <button> <gesture> on <screen>: <result>`; no HU feedback yet (no-ops included: zoom / volume at the end,
+  no share and no saved place).
+- Test: `tests/key-control/run.sh [BUILD_DIR]` runs every cell with `--display none --script` and compares the log lines.
+
 ## Left on the phone
 - reroute: the tracker reroutes by itself when the car leaves the route; from the same spot with the same options it gives the same route
 - heading-up / north-up, search options, shuffle / repeat / range: rarely changed while driving

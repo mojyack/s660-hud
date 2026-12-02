@@ -36,6 +36,14 @@ inline auto quit_signals() -> sigset_t {
     return mask;
 }
 
+// the key control (docs/keyboard-control.md): 3 buttons x 3 gestures
+enum class KeyButton { left,
+                       center,
+                       right };
+enum class KeyGesture { tap,
+                        double_tap,
+                        hold };
+
 // The application: owns the output (display, renderer, text, sound), the
 // simulation clock, and the screens, and runs the main loop in either
 // on-screen (real-time, paced by the display) or headless (fixed-step,
@@ -109,6 +117,8 @@ struct App {
     // the screen on the HU: auto = nav while a route is searched / guided, else the HUD
     auto hu_screen() const -> const char*;
     auto screen_key(const std::string& key) -> bool;
+    auto key_action(KeyButton button, KeyGesture gesture) -> void;
+    auto route_action() -> std::string; // the hold of the right key; what it did, for the log
     auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;
     auto main_loop() -> coop::Async<void>;

@@ -41,6 +41,8 @@ struct PhoneApi {
     // persist: load <data>/settings.json now and keep it up to date
     auto init(App& app, uint16_t port, std::string www_dir, std::string data_dir, bool persist) -> bool;
     auto handle(const HttpRequest& req) -> HttpResponse;
+    // start guidance to a place (POST /dest, the keys' route action)
+    auto guide_to(LatLon ll, std::string name, std::string addr) -> void;
     auto state() const -> nlohmann::json;
     auto static_file(const std::string& path) const -> HttpResponse;
     // the music player's part of /state, and the /music* requests (nullopt: not one)

@@ -383,6 +383,12 @@ auto PhoneApi::static_file(const std::string& path) const -> HttpResponse {
     return {200, content_type(rel), std::move(*body)};
 }
 
+auto PhoneApi::guide_to(const LatLon ll, std::string name, std::string addr) -> void {
+    app->nav.dest_name = std::move(name);
+    dest_addr          = std::move(addr);
+    app->nav.set_dest(ll);
+}
+
 auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
     const auto& m    = req.method;
     const auto& p    = req.path;
@@ -467,9 +473,7 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         if(!ll) {
             return err(400, "lat/lon required");
         }
-        nav.dest_name = str(body, "name").value_or("");
-        dest_addr     = str(body, "addr").value_or("");
-        nav.set_dest(*ll);
+        guide_to(*ll, str(body, "name").value_or(""), str(body, "addr").value_or(""));
         return ok();
     }
     if(m == "POST" && p == "/debug/position") {

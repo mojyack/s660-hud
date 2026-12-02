@@ -190,7 +190,7 @@ struct NavScreen {
     auto update(double real_dt) -> void;
     auto push_rcn(double yaw_dps, double speed_kmh) -> void; // RCN yaw_rate (deg/s, right +), speed_meter (km/h, 0 at rest): the --gnss EKF
     auto render() -> void;
-    // H / 1 / 2 / 3 / D; false for keys that are not the nav screen's
+    // H / T / W / I / D; false for keys that are not the nav screen's
     auto handle_key(const std::string& key) -> bool;
     // route searches; finishes after stop()
     auto router_task() -> coop::Async<void>;
