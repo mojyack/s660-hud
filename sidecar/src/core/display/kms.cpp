@@ -144,8 +144,8 @@ struct KmsDisplay : Display {
                 co_return; // unplugged
             }
             for(auto i = 0; i < n / int(sizeof(input_event)); i += 1) {
-                if(ev[i].type == EV_KEY && ev[i].value == 1 && on_key) {
-                    on_key(ev[i].code);
+                if(ev[i].type == EV_KEY && ev[i].value != 2 && on_key) { // 2: auto repeat
+                    on_key(ev[i].code, ev[i].value == 1);
                 }
             }
         }

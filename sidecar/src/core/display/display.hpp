@@ -22,9 +22,9 @@ struct Display {
     // big monitor): draw the canvas stretched over the whole framebuffer
     bool scaled = false;
 
-    coop::SingleEvent                  presented;
-    std::function<void(uint32_t code)> on_key;   // linux input key code (KEY_*), on press
-    std::function<void()>              on_close; // window closed by the user
+    coop::SingleEvent                                presented;
+    std::function<void(uint32_t code, bool pressed)> on_key;   // linux input key code (KEY_*), press / release
+    std::function<void()>                            on_close; // window closed by the user
 
     EGLDisplay egl_display = EGL_NO_DISPLAY;
     EGLContext egl_context = EGL_NO_CONTEXT;

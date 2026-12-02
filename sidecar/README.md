@@ -23,6 +23,7 @@ sidecar/
   submodules.txt       submod で取り込む依存（cutil, cutil-macros, towl）
   src/                 アプリのソース
     main.cpp, args.hpp       入口・起動オプション
+    key-gesture.hpp          Z / X / C のタップ / ダブルタップ / 長押しの判定（Free3 の模擬）
     app.*                    出力・メインループ・シミュレーション時刻、共通キー（F P S Q）・画面キー（F1〜F4）、スクリプト、録画、統計
     core/                    HUD・音楽と共有する部品
       display/                 出力: KMS（GBM + EGL、ページフリップ）、Wayland（xdg-shell、frame コールバック）、画面なし（EGL surfaceless）
@@ -205,6 +206,7 @@ vkms には GPU が無いので描画は llvmpipe（CPU）になり、地図の�
 | `W` | ワインディング優先 オン / オフ（同上） |
 | `I` | 広い道優先 オン / オフ（同上） |
 | `1`〜`9` | キー操作（Free3）の割り当て表（`docs/keyboard-control.md`）: `1`〜`3` 左、`4`〜`6` 中央、`7`〜`9` 右の、それぞれタップ / ダブルタップ / 長押し |
+| `Z` `X` `C` | 開発用: Free3 の左 / 中央 / 右。押す・離すからタップ / ダブルタップ / 長押しを判定して上と同じ操作をする（`key-gesture.hpp`。`--script` には使えない） |
 | `F` | 早送り ×1 → ×4 → ×16 |
 | `P` | 一時停止 / 再開 |
 | `D` | 経路外へ逸脱（次の右左折を曲がり損ねて直進する。リルートの確認用） |

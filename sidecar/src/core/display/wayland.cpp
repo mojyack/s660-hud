@@ -96,8 +96,8 @@ struct WaylandDisplay : Display,
     }
 
     auto on_wl_keyboard_key(const uint32_t key, const uint32_t state) -> void override {
-        if(state == WL_KEYBOARD_KEY_STATE_PRESSED && on_key) {
-            on_key(key);
+        if(on_key) {
+            on_key(key, state == WL_KEYBOARD_KEY_STATE_PRESSED);
         }
     }
 

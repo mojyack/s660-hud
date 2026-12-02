@@ -218,8 +218,17 @@ auto App::create_display() -> bool {
     // KMS: 480x272 -> the whole output (the HU's 720x480, which it maps back
     // onto its 480x272 panel); a window keeps an integer scale
     stretch         = opts.display != DisplayMode::wayland;
-    display->on_key = [this](const uint32_t code) {
-        if(const auto name = key_name(code); !name.empty()) {
+    display->on_key = [this](const uint32_t code, const bool pressed) {
+        constexpr auto gesture_keys = std::array{KEY_Z, KEY_X, KEY_C};
+        if(const auto it = std::ranges::find(gesture_keys, code); it != gesture_keys.end()) {
+            auto&      d   = key_gestures[size_t(it - gesture_keys.begin())];
+            const auto now = ticks_ns() * 1e-9;
+            if(!pressed) {
+                d.release(now);
+            } else if(const auto g = d.press(now)) {
+                key_action(KeyButton(it - gesture_keys.begin()), *g);
+            }
+        } else if(const auto name = key_name(code); pressed && !name.empty()) {
             handle_key(std::string(name));
         }
     };
@@ -624,6 +633,13 @@ auto App::frame(const double real_dt) -> void {
         start_background();
     }
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
+    // Z / X / C gestures in real time: fast-forward / pause don't change them
+    const auto key_now = ticks_ns() * 1e-9;
+    for(auto i = 0uz; i < key_gestures.size(); i += 1) {
+        if(const auto g = key_gestures[i].update(key_now)) {
+            key_action(KeyButton(i), *g);
+        }
+    }
     nav.update(real_dt);
     update_music(real_dt);
     const auto push_rcn = [this](const Rcn& r) {

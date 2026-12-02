@@ -47,6 +47,15 @@ The HU must show that a share is waiting and the time left (design: mock first).
 - Every action logs `key <button> <gesture> on <screen>: <result>`; no HU feedback yet (no-ops included: zoom / volume at the end,
   no share and no saved place).
 - Test: `tests/key-control/run.sh [BUILD_DIR]` runs every cell with `--display none --script` and compares the log lines.
+- Dev keyboard simulation: `Z` / `X` / `C` = left / center / right (kms and wayland, not `--script`).
+  `Display::on_key(code, pressed)` passes press and release (kms drops auto repeat); other keys act on press only.
+  `KeyGestureDetector` (`sidecar/src/key-gesture.hpp`, one per key, independent) turns them into gestures in real time
+  (`ticks_ns()`, so fast-forward and pause don't change them), then calls `key_action`:
+  - hold: still down `hold_s` (0.5 s) after the press; fires while held
+  - double tap: a second press within `double_s` (0.3 s) of the release; fires on that press
+  - tap: no second press within `double_s` of the release (so a tap comes `double_s` late)
+  - after a hold or a double tap nothing more until the release (a long second press is only the double)
+  `hold_s` / `double_s` are the knobs to match to the Free3 once it arrives. Test: `key-gesture-test.cpp` (meson test `key-gesture`).
 
 ## Left on the phone
 - reroute: the tracker reroutes by itself when the car leaves the route; from the same spot with the same options it gives the same route

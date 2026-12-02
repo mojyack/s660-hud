@@ -19,6 +19,7 @@
 #include "core/render/text.hpp"
 #include "core/sound.hpp"
 #include "hud/hud-screen.hpp"
+#include "key-gesture.hpp"
 #include "music/music-screen.hpp"
 #include "music/stream.hpp"
 #include "nav/clock.hpp"
@@ -37,16 +38,6 @@ inline auto quit_signals() -> sigset_t {
     sigaddset(&mask, SIGTERM);
     return mask;
 }
-
-// the key control (docs/keyboard-control.md): 3 buttons x 3 gestures
-enum class KeyButton { left,
-                       center,
-                       right,
-};
-enum class KeyGesture { tap,
-                        double_tap,
-                        hold,
-};
 
 // the screens on the HU
 enum class Screen {
@@ -98,6 +89,8 @@ struct App {
     // out of it (one screen drawn per frame, plus one dark quad while it runs)
     std::optional<Screen> shown_screen; // nullopt: before the first frame
     Anim                  screen_dip = {0, 0.15f};
+    // the dev keyboard's Z / X / C: the Free3's left / center / right, gestures detected here
+    std::array<KeyGestureDetector, 3> key_gestures;
 
     bool running = true;
 
