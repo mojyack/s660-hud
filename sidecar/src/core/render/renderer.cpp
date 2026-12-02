@@ -62,24 +62,8 @@ auto Renderer::init(const int lw, const int lh) -> bool {
         LOG_WARN(logger, "GL_OES_element_index_uint missing: indexed draws will fail");
     }
 
-    const auto vs = compile(GL_VERTEX_SHADER, vs_src);
-    const auto fs = compile(GL_FRAGMENT_SHADER, fs_src);
-    if(vs == 0 || fs == 0) {
-        return false;
-    }
-    program = glCreateProgram();
-    glAttachShader(program, vs);
-    glAttachShader(program, fs);
-    glBindAttribLocation(program, 0, "a_pos");
-    glBindAttribLocation(program, 1, "a_color");
-    glBindAttribLocation(program, 2, "a_uv");
-    glLinkProgram(program);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    auto ok = GLint(0);
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if(!ok) {
-        LOG_ERROR(logger, "shader link failed");
+    program = make_program(vs_src, fs_src, {"a_pos", "a_color", "a_uv"});
+    if(program == 0) {
         return false;
     }
     glUseProgram(program);
@@ -107,6 +91,34 @@ auto Renderer::init(const int lw, const int lh) -> bool {
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     return true;
+}
+
+auto Renderer::make_program(const char* const vs_src, const char* const fs_src, const std::initializer_list<const char*> attribs) -> GLuint {
+    const auto vs = compile(GL_VERTEX_SHADER, vs_src);
+    const auto fs = compile(GL_FRAGMENT_SHADER, fs_src);
+    if(vs == 0 || fs == 0) {
+        return 0;
+    }
+    auto prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    auto loc = GLuint(0);
+    for(const auto a : attribs) {
+        glBindAttribLocation(prog, loc++, a);
+    }
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    auto ok = GLint(0);
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if(!ok) {
+        auto log = std::array<char, 1024>();
+        glGetProgramInfoLog(prog, log.size(), nullptr, log.data());
+        LOG_ERROR(logger, "shader link failed: {}", log.data());
+        glDeleteProgram(prog);
+        return 0;
+    }
+    return prog;
 }
 
 auto Renderer::deinit() -> void {

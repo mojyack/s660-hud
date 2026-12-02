@@ -19,6 +19,7 @@ auto Display::init_egl(const EGLenum platform, void* const native_display, void*
         EGL_RED_SIZE, 8,
         EGL_GREEN_SIZE, 8,
         EGL_BLUE_SIZE, 8,
+        EGL_DEPTH_SIZE, 16, // the map orders its layers by depth (nav/map/renderer.cpp)
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
         EGL_NONE};
     auto configs = std::array<EGLConfig, 64>();
@@ -67,8 +68,9 @@ auto Display::deinit_egl() -> void {
 
 namespace {
 struct HeadlessDisplay : Display {
-    GLuint fbo = 0;
-    GLuint tex = 0;
+    GLuint fbo   = 0;
+    GLuint tex   = 0;
+    GLuint depth = 0;
 
     auto swap() -> bool override {
         return true;
@@ -82,6 +84,7 @@ struct HeadlessDisplay : Display {
         if(fbo != 0) {
             glDeleteFramebuffers(1, &fbo);
             glDeleteTextures(1, &tex);
+            glDeleteRenderbuffers(1, &depth);
         }
         deinit_egl();
     }
@@ -99,6 +102,10 @@ auto open_headless_display(const int width, const int height) -> std::unique_ptr
     glGenFramebuffers(1, &d->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, d->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, d->tex, 0);
+    glGenRenderbuffers(1, &d->depth);
+    glBindRenderbuffer(GL_RENDERBUFFER, d->depth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, d->depth);
     ensure(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "offscreen framebuffer incomplete");
     return d;
 }

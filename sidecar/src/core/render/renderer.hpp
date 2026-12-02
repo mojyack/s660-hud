@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,7 +36,9 @@ struct Renderer {
     mutable float               alpha = 1; // multiplies every draw's opacity (fades); reset by begin_frame
 
     auto init(int logical_w, int logical_h) -> bool;
-    auto deinit() -> void;
+    // compile + link; attribs get locations 0, 1, ... in order. 0 on failure (logged)
+    static auto make_program(const char* vs_src, const char* fs_src, std::initializer_list<const char*> attribs) -> GLuint;
+    auto        deinit() -> void;
     // start a frame on an out_w x out_h framebuffer: stretch the canvas to it,
     // or fit it keeping the aspect ratio (centered, black around)
     auto begin_frame(int out_w, int out_h, bool stretch) -> void;

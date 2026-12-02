@@ -12,8 +12,9 @@
 #include "tile-reader.hpp"
 
 // TileMap: the real map layer. mmap()s a .nmap file (FORMAT.md) and draws the
-// tiles in view with the app's GLES2 Renderer: water triangles,
-// thick polylines tessellated on the CPU (round joins/caps, casing), and
+// tiles in view: water triangles and thick polylines (round joins/caps,
+// casing) from GPU meshes built once per tile cell (the vertex shader sets
+// the widths for the scale, the depth buffer the layer order), and
 // upright, collision-checked labels through the app's TextCache.
 //
 // Usage:
@@ -49,6 +50,8 @@ struct TileMap final : MapRenderer {
     // a visible tile with its tile-units -> screen affine transform
     struct VisTile {
         nmap::TileView t;
+        uint64_t       key;    // level / column / row (meshes)
+        int            cells;  // its mesh is split into cells x cells chunks (culled each)
         float          ox, oy; // screen position of tile-local (0,0)
         float          xx, xy; // screen delta per tile unit of x
         float          yx, yy; // screen delta per tile unit of y
@@ -80,11 +83,55 @@ struct TileMap final : MapRenderer {
     bool             labels_on = true;
     FrameStats       stats; // of the last draw()
 
+    // A tile's lines and water as GPU meshes in tile units, drawn with one
+    // affine per tile. The tile is divided into cells x cells cells (a level 1
+    // tile is several screens wide); a cell is built when it first comes into
+    // view and culled on its own. Vertices go into fixed-size GL buffers
+    // ("blocks") that are reused after their tile is dropped: a new GL buffer
+    // costs ~1 ms plus ~10 ms/MB of page faults on the first write (Zero 2W).
+    struct MeshVert {
+        int16_t ax, ay, bx, by;         // segment (a == b: a water triangle corner)
+        uint8_t r, g, b, z;             // colour, layer (depth)
+        uint8_t end, side, style, caps; // corner of the segment's quad, width index, butt ends (1 a, 2 b)
+    };
+    static constexpr auto block_verts = 4096; // per block (64 KiB); the shared index buffers cover one block
+    struct MeshChunk {
+        uint16_t block;
+        uint16_t vfirst; // in the block
+        uint16_t prims;
+        bool     tris; // water triangles, else segment quads
+    };
+    struct MeshRef { // a water triangle (area | tri_bit, its first point) or a segment (line, its first point)
+        uint32_t rec, pt;
+    };
+    static constexpr auto tri_bit = uint32_t(1) << 31;
+    struct MeshCell {
+        Box                    box{};                // bounds, tile units
+        int                    first = 0, count = 0; // in TileMesh::refs
+        bool                   built = false;
+        std::vector<MeshChunk> chunks;
+    };
+    struct TileMesh {
+        std::vector<MeshRef>  refs; // by cell
+        std::vector<MeshCell> cells;
+        std::vector<uint16_t> blocks;                   // owned
+        int                   block_used = block_verts; // vertices used in blocks.back()
+        uint64_t              used       = 0;           // draw count at the last use
+    };
+    std::unordered_map<uint64_t, TileMesh> meshes;
+    std::vector<GLuint>                    blocks; // all blocks ever made
+    std::vector<uint16_t>                  free_blocks;
+    GLuint                                 quad_ibo = 0, tri_ibo = 0;
+    uint64_t                               draw_no     = 0;
+    std::array<int, 2>                     shown_level = {-1, -1}; // per slot: the level drawn last
+    std::array<uint64_t, 2>                slot_draw   = {0, 0};   // per slot: draw_no of its last draw
+    GLuint                                 prog        = 0;
+    GLint                                  u_tx = -1, u_to = -1, u_st = -1, u_alpha = -1;
+    std::vector<MeshVert>                  mverts; // build scratch
+    std::vector<int>                       ref_cell;
+
     // per-frame scratch, reused (no per-frame allocation once warmed up)
     std::vector<VisTile>    vis;
-    std::vector<Vertex>     vbuf;
-    std::vector<int>        ibuf;
-    std::vector<FPoint>     pts;
     std::vector<Candidate>  cands;
     std::vector<Box>        placed;
     std::vector<PlacedName> names;
@@ -129,11 +176,14 @@ struct TileMap final : MapRenderer {
     float                                 avoid_hw = 0;
     float                                 clip_x0 = 0, clip_y0 = 0, clip_x1 = 0, clip_y1 = 0; // cull rect (screen + margin)
 
-    auto flush(const Renderer& r) -> void;
-    auto disc(FPoint c, float radius, FColor col) -> void;
-    auto stroke(const FPoint* p, size_t n, float half, FColor col, bool caps) -> void;
-    auto project_line(const VisTile& v, const nmap::LineRec& l) -> size_t;
-    auto draw_lines_pass(const Renderer& r, int pass, double mpp) -> void;
+    auto init_gl() -> bool;
+    auto collect_tiles(const mapns::ViewTransform& vt, uint32_t lvl, int w, int h) -> void;
+    auto mesh(const VisTile& v) -> TileMesh&;
+    auto cell_visible(const VisTile& v, const Box& b) const -> bool;
+    auto build_cell(const VisTile& v, TileMesh& m, MeshCell& c) -> void;
+    auto prepare(uint64_t budget_ns) -> bool;
+    auto evict() -> void;
+    auto draw_meshes(const Renderer& r, double mpp) -> void;
     auto place_labels(int level, double mpp) -> void;
     auto render_labels(const Renderer& r) -> void;
 };
