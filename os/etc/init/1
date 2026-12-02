@@ -2,7 +2,7 @@
 # car mode, stage 1 of barebone-init (os/submodules/daemonfs, docs/os-image.md): file systems and the modules
 # for the first frame. modroot has them uncompressed (the kernel cannot decompress modules)
 mount -a -T /etc/s660/fstab
-# debugging: a root shell on the console (the UART) when the cmdline has s660.shell
+# debugging: a root shell on the console (tty1) when the cmdline has s660.shell
 grep -qw s660.shell /proc/cmdline && setsid -c sh -i </dev/console >/dev/console 2>&1 &
 # the HDMI DDC (EDID): without it vc4 never binds HDMI. virtio_gpu: QEMU
 # Pi 5: DDC on i2c_brcmstb, and the GPU (GL) is v3d (vc4 only scans out). Zero 2W: i2c_bcm2835, vc4 has the GPU

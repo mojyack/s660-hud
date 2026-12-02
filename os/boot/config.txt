@@ -17,6 +17,8 @@ dtoverlay=vc4-kms-v3d
 max_framebuffers=2
 disable_fw_kms_setup=1
 disable_overscan=1
+# the UART (GPIO14/15, the mini UART ttyS0 on the Zero 2W; bluetooth keeps the PL011) is the GNSS receiver's
+# (os/etc/app), not a console. enable_uart=1 fixes the core clock, which the mini UART's baud rate follows
 enable_uart=1
 # speed knob, measure on the Pi: cut-down GPU firmware (smaller, loads faster; no camera/codecs)
 #start_file=start_cd.elf

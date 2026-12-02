@@ -1,4 +1,4 @@
-# one-shot car-mode boot with a root shell on the UART, whatever GPIO26 says: `doas reboot '0 tryboot'`
+# one-shot car-mode boot with a root shell on the console (tty1: the UART is the GNSS receiver's), whatever GPIO26 says: `doas reboot '0 tryboot'`
 # from the normal mode. the next boot uses config.txt again. keep the options in sync with config.txt
 arm_64bit=1
 kernel=kernel8.img

@@ -11,12 +11,35 @@ export NAV_ALSA_DEVICE="plug:\"hdmi:CARD=$card,DEV=0\""
 log=${S660_LOG:-}
 [ -f /data/sidecar/env ] && set -a && . /data/sidecar/env && set +a
 export S660_LOG=$log
-# a GNSS receiver (NMEA) when /data/sidecar/env names it: NAV_GNSS=/dev/ttyUSB0 NAV_GNSS_BAUD=4800 (its USB serial
-# driver comes up in /etc/s660/late: the app waits for the device). its lines go to this boot's gnss.log when logging is on
-# (S660_LOG, /etc/init/2; the monotonic clock of ftavnd's RCN logs in drives/ there)
+# the GNSS receiver (NMEA), NAV_GNSS in /data/sidecar/env:
+#   unset / atgm336h: the ATGM336H on the UART (GPIO14/15, ttyS0), set to 115200 baud and a fix every 100 ms here
+#     (CASIC PCAS01 / PCAS02, not saved: a power cycle brings back its 9600 baud, 1 Hz). PCAS01 goes at both rates:
+#     after an app restart it is already at 115200. in the background (0.26 s, not before the first frame): the app
+#     opens /run/s660-gnss, which appears when it is done (the app retries every second), so they never set the
+#     port's baud rate at the same time
+#   a device, e.g. NAV_GNSS=/dev/ttyUSB0 NAV_GNSS_BAUD=4800 (the PL2303 test module; its USB serial driver comes up
+#     in /etc/s660/late: the app waits for the device): a plain NMEA receiver, used as it is
+#   none: no receiver (the dummy GNSS)
+# its lines go to this boot's gnss.log when logging is on (S660_LOG, /etc/init/2; the monotonic clock of ftavnd's
+# RCN logs in drives/ there)
 set --
-[ -n "${NAV_GNSS:-}" ] && set -- --gnss "$NAV_GNSS" --gnss-baud "${NAV_GNSS_BAUD:-9600}"
-[ -n "${NAV_GNSS:-}" ] && [ -n "${S660_LOG:-}" ] && set -- "$@" --gnss-log "$S660_LOG/gnss.log"
+gnss=${NAV_GNSS:-atgm336h}
+if [ "$gnss" = atgm336h ]; then
+    rm -f /run/s660-gnss
+    (
+        tty=/dev/ttyS0
+        for baud in 9600 115200; do
+            stty -F $tty $baud raw -echo && printf '$PCAS01,5*19\r\n' >$tty
+            sleep 0.1
+        done
+        stty -F $tty 115200 raw -echo && printf '$PCAS02,100*1E\r\n' >$tty
+        ln -s $tty /run/s660-gnss
+    ) &
+    set -- --gnss /run/s660-gnss --gnss-baud 115200
+elif [ "$gnss" != none ]; then
+    set -- --gnss "$gnss" --gnss-baud "${NAV_GNSS_BAUD:-9600}"
+fi
+[ $# -gt 0 ] && [ -n "${S660_LOG:-}" ] && set -- "$@" --gnss-log "$S660_LOG/gnss.log"
 # enforcement points (docs/enforcement.md): the TSV from scripts/orbis-tsv.py, not in git (not redistributed)
 enf=/data/sidecar/enforcement/orbis.tsv
 [ -f "$enf" ] && set -- "$@" --enforcement "$enf"

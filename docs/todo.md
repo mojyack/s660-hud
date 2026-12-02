@@ -22,6 +22,8 @@
   - EKF（`src/nav/pose-ekf.hpp`、`tools/poseval`、`nav-roadmap.md` Phase 4）: 曲がったトンネル・長いトンネルを走ったら poseval で見る（記録の中の欠測を出す）。
     峠道の 60 s の欠測は地図に乗せないと使えない大きさ（トンネルの多い峠道を走ったら確かめる）
   - 受信機を替えたら（ATGM336H）遅れを測り直す（`poseval lag_pos_s=… lag_course_s=…`）
+  - ATGM336H は 10 Hz: EKF の観測の重み（`pose-ekf.hpp` の `sigma_per_hdop`・`r_*`）は 1 Hz のテスト用受信機で合わせたもの。10 倍の観測を同じ分散で入れると、
+    相関のある誤差を信じすぎる。ATGM336H の走行記録を poseval で見て合わせ直す
 
 ## ナビの到着予定
 経緯と今の補正（`src/nav/eta-pace.hpp`）は `nav-roadmap.md` Phase 6。走行記録が増えたら `var/eta-analysis/1129/pace2.py` で再生して調整する。

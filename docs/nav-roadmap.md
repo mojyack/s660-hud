@@ -118,6 +118,7 @@ Valhalla のタイルには、エッジごとに `lanecount` / `classification` 
   静止で標準偏差 0.7〜0.8 m（受信機が静止中に位置を止める）。
   実車の記録（Pi 5 の車載モード、`/data/sidecar/env` の `NAV_GNSS`）: GNSS は `/data/log/N/gnss.log`、RCN は `/data/log/N/drives/`（N は起動ごと、ftavnd `--log-dir`）、
   時刻は両方 CLOCK_MONOTONIC（ftavnd の記録の "open" イベント・gnss.log の "# open" 行）。Zero 2W では USB が HU 用なので受信機をつなげない。
+- ATGM336H（2026-12-02）: Zero 2W の UART につなぎ、車載モードの既定にした（115200 baud・10 Hz。設定と `NAV_GNSS` での切り替えは `os-image.md` の「GNSS」）。
   2026-11-27 の走行（Pi 5 の通常モード、7.5 km、`/data/log/gnss.log` と `/data/log/drives/drive-085947-2.jsonl`）: 全区間 fix（衛星 6〜9、HDOP 中央値 1.1）、
   GNSS の速度は RCN の speed と RMS 1.3 km/h（GNSS が約 1 s 遅れ）、受信機の UTC で見た fix 間の移動は速度と 1 m 以内で一致。
 - 実 GNSS + RCN の推測航法（2026-11-27、`src/nav/dead-reckoning.hpp`、EKF の前の簡易版。2026-11-28 に削除。nav-decisions #36）: 向きは yaw の積分を fix の進路で半分ずつ補正、

@@ -40,8 +40,17 @@
   - `S660_LOG_MIN_FREE=2G`（既定。`K` `M` `G` か KiB の数）: late が起動時に、`/data` の空きがこれより少ない間、番号の小さい起動のディレクトリから消す
     （今の起動の分は消さない。値が読めないときは既定、`df` が失敗したら何も消さない）。走行中は消さない
   - 中身: `dmesg.log`（カーネル・init・アプリ・late。`dmesg -w`）、`ftavnd.log`（ftavnd の出力）、`drives/`（ftavnd の記録 drive-HHMMSS-N.jsonl）、
-    `gnss.log`（`NAV_GNSS` があるとき、アプリの NMEA）。書き続けるので ACC OFF の電源断で失うのは最後の数秒（ext4 の commit）
+    `gnss.log`（GNSS を使うとき（`NAV_GNSS=none` 以外）、アプリの NMEA。ATGM336H の 10 Hz で約 3.5 kB/s = 1 時間 13 MB）。書き続けるので ACC OFF の電源断で失うのは最後の数秒（ext4 の commit）
   - 量: 走行 1 時間で約 35 MB（ほとんど RCN の記録。2026-11-27 の 41 分で 21.8 MB）。`/data`（35 GB）で約 900 時間分
+- **GNSS**（2026-12-02）: UART（GPIO14/15、Zero 2W では mini UART の ttyS0。Bluetooth は PL011 のまま）は GNSS 受信機（ATGM336H）専用で、コンソールにしない
+  （cmdline に `console=serial0` なし、通常モードの serial-getty も出ない）。`enable_uart=1` は残す（mini UART のボーレートが従うコアクロックを固定する）。
+  `/data/sidecar/env` の `NAV_GNSS` で選ぶ（`/etc/s660/app`）:
+  - なし / `atgm336h`（既定）: ATGM336H を 115200 baud・100 ms ごとの測位にしてから使う（CASIC の PCAS01 / PCAS02。保存しないので電源を入れ直すと 9600 baud・1 Hz に戻る）。
+    設定は 0.26 s かかるのでアプリと並行して行い、終わったら `/run/s660-gnss` を作る（アプリはそれを開く。開けなければ 1 秒ごとにやり直す）
+  - デバイス（例: `NAV_GNSS=/dev/ttyUSB0 NAV_GNSS_BAUD=4800`、PL2303 のテスト用受信機）: 設定せずにそのまま読む
+  - `none`: 受信機なし（ダミー GNSS）
+  - 2026-12-02 の測定（Zero 2W の通常モード、115200 baud・10 Hz・全メッセージで 3.5 kB/s）: 60 s ずつ、無負荷と負荷あり（`yes` ×4、SD の読み出し、ssh で 300 MB）で
+    エポックの抜け 0、チェックサムの誤り 0、ドライバの overrun（`/proc/tty/driver/serial` の `oe`）も増えない
 - 車載モードの `/run` `/tmp` は tmpfs、root は ro。ログのほかに
   `/data` に書くのはアプリの状態だけ: `settings.json`（変わったとき。音楽の再生位置で、再生中は 10 秒ごと）、`places.json`（登録地点の編集時）、`music-cache.json`（ライブラリが変わったとき）
 
@@ -133,8 +142,7 @@ Pi のカーネルは QEMU の virt では動かず、QEMU の raspi3b には vc
   最初のフレームが 0.5 s 早くなった（stage 2 → main 0.67 → 0.45 s、main → フレーム 1.31 → 1.03 s）。待つのと同じ効果で、late の終わりは 0.25 s 早い。
   brcmfmac（カーネルが読むファームウェア）も、モジュールの読み込みが idle クラスなので 1 フレーム目の後になる
 - **デバッグ**: 通常モードから `doas reboot '0 tryboot'` で、1 回だけ `tryboot.txt` → `cmdline-debug.txt`（車載 + `s660.shell`）で起動する。
-  UART（ホストの `/dev/ttyUSB0`、115200）に root のシェルが出る。アプリのログは `dmesg`。次の起動は `config.txt` に戻る。
-  通常モードの UART は mojyack で自動ログインする（`/etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf`、SD にだけある）。
+  コンソール（tty1。UART は GNSS 用）に root のシェルが出る。アプリのログは `dmesg`。次の起動は `config.txt` に戻る。
   車載モードのまま tryboot で起動し直す（続けて測る）: stage 2 を止めてから（stage 2 が終わると barebone-init は電源を切る）
   `kill -STOP $(cat /run/s660-stage2.pid); kill -TERM -1; sleep 2; umount /data; sync` のあと
   `python3 -c 'import ctypes;ctypes.CDLL(None).syscall(142,0xfee1dead,672274793,0xA1B2C3D4,b"0 tryboot")'`（`reboot(2)` の RESTART2）。1 行の `( ... ) &` にして、`trap '' HUP TERM` で自分は残す

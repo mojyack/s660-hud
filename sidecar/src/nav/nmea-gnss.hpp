@@ -34,7 +34,7 @@ auto parse_nmea(std::string_view line) -> std::optional<NmeaUpdate>;
 // The RMC date / time is the wall clock (utc_now()): the Zero 2W has no RTC and
 // car mode no NTP. Taken with a fix, or without one when the year is plausible
 // (a receiver that kept its time; a cold one starts at a default date).
-// Between fixes (1 Hz) the position is carried on with the fix's speed and
+// Between fixes (1-10 Hz) the position is carried on with the fix's speed and
 // course (up to 2 s), so the car moves every frame instead of jumping. The time
 // since the fix is counted on the receiver's clock (the RMC time), not from when
 // the line arrived: at 4800 baud a line comes 0.1-0.7 s late (later behind a GSV),
