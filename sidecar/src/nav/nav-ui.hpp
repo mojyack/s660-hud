@@ -71,9 +71,10 @@ struct UiState {
 };
 
 struct Ui {
-    static constexpr auto band_h      = 30.f;  // info band height (bottom of the canvas)
-    static constexpr auto status_h    = 19.f;  // status strip height (top right)
-    static constexpr auto panel_map_h = 148.f; // enlarged map height inside the panel
+    static constexpr auto band_h      = 30.f; // info band height (bottom of the canvas)
+    static constexpr auto status_h    = 19.f; // status strip height (top right)
+    static constexpr auto panel_map_h = 136.f;
+    static constexpr auto notice_y    = 38.f; // notice pill top, under the status pill // enlarged map height inside the panel
 
     // is the left-half enlarge panel shown for this state?
     static auto panel_open(const UiState& s) -> bool {
@@ -115,7 +116,7 @@ struct Ui {
     Anim                    enf = {0, 0.3f};        // enforcement tile: slides in from the right, fades
     Crossfade<UiState::Enf> enf_s;                  // its content (another point crossfades)
     Anim                    enf_over  = {0, 0.25f}; // speed number white -> red
-    float                   enf_flash = 0;          // top line flash on each sound, 1 -> 0 in 0.4 s
+    float                   enf_flash = 0;          // edge flash on each sound, 1 -> 0 in 0.4 s
     uint32_t                enf_beeps = 0;
 
     static constexpr auto enf_tile_w = 76.f, enf_tile_h = 100.f;

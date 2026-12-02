@@ -73,6 +73,7 @@ executable(
         'src/app.cpp',
         'src/core/sound.cpp',
         'src/core/toast.cpp',
+        'src/core/line-icons.cpp',
         'src/core/render/renderer.cpp',
         'src/core/render/text.cpp',
         'src/core/display/display.cpp',

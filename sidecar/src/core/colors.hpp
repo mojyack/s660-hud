@@ -42,16 +42,17 @@ constexpr auto green  = Color{60, 255, 110};
 constexpr auto blue   = Color{60, 140, 255};
 
 // map / navigation
-constexpr auto panel_bg     = Color{14, 20, 34}; // enlarged-panel background
-constexpr auto panel_fg     = Color{20, 28, 46};
-constexpr auto route        = Color{70, 180, 255};   // the active route line
-constexpr auto route_hi     = Color{120, 215, 255};  // route emphasis in the panel
-constexpr auto route_casing = Color{2, 16, 40};      // dark outline under the route
-constexpr auto route_passed = Color{84, 98, 122};    // part of the route already driven
-constexpr auto car_lit      = Color{150, 255, 180};  // own-vehicle marker, left (lit) half
-constexpr auto car_shade    = Color{20, 165, 70};    // ... right (shaded) half
-constexpr auto band_bg      = Color{6, 10, 20, 220}; // info band background (alpha)
-constexpr auto arrow        = Color{90, 255, 150};   // maneuver arrow
+constexpr auto panel_bg       = Color{14, 20, 34};      // enlarged-panel background
+constexpr auto panel_bg_glass = Color{14, 20, 34, 238}; // ... as a glass card (core/glass.hpp)
+constexpr auto panel_fg       = Color{20, 28, 46};
+constexpr auto route          = Color{70, 180, 255};   // the active route line
+constexpr auto route_hi       = Color{120, 215, 255};  // route emphasis in the panel
+constexpr auto route_casing   = Color{2, 16, 40};      // dark outline under the route
+constexpr auto route_passed   = Color{84, 98, 122};    // part of the route already driven
+constexpr auto car_lit        = Color{150, 255, 180};  // own-vehicle marker, left (lit) half
+constexpr auto car_shade      = Color{20, 165, 70};    // ... right (shaded) half
+constexpr auto band_bg        = Color{6, 10, 20, 220}; // info band background (alpha)
+constexpr auto arrow          = Color{90, 255, 150};   // maneuver arrow
 
 // enforcement points (docs/enforcement.md)
 constexpr auto enf_fixed = Color{255, 40, 40}; // オービス

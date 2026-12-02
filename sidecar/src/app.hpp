@@ -75,6 +75,10 @@ struct App {
     FtavnFeed                 vehicle_live;          // live RCN from ftavnd (--vehicle-socket)
     NoiseGain                 noise;                 // the output level from speed / rpm
     const Track*              toast_track = nullptr; // the track last announced
+    int                       toast_album = -1;      // its album, whose cover toast_tex holds (toast_has)
+    std::future<Cover>        toast_cover;
+    GLuint                    toast_tex = 0;
+    bool                      toast_has = false;
     // audio (only with a device; else the player runs on its timer)
     MusicStream           stream;
     int                   tokens = 0, cur_token = -1, follow_token = -1;

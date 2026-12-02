@@ -104,6 +104,12 @@ struct TextCache {
     auto center_top(const FontSize size, const float cy) const -> float {
         return std::round(cy - px(size) * 0.74f);
     }
+    // the top y that centres the ink of `s` (not the font box) on cy: one-line
+    // labels in pills, where the estimate of center_top() shows by a pixel
+    auto ink_top(const FontSize size, const std::string_view s, const float cy) -> float {
+        const auto [top, bottom] = ink_rows(size, s);
+        return std::floor(cy - (top + bottom) / 2.f); // half a px up on a tie: kana carry their weight low
+    }
     // draw `s` with its ink box (not the advance / line box) centred on (cx, cy)
     // (numerals in a round sign)
     auto draw_ink_centered(FontSize size, std::string_view s, float cx, float cy, Color c) -> void;

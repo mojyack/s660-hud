@@ -763,9 +763,9 @@ auto NavScreen::update(const double real_dt) -> void {
                 if(eta_base_sod >= 0) {
                     const auto now_sod = eta_base_sod + clock->sim_time;
                     const auto hm      = std::format("{}:{:02d}", int(now_sod / 3600) % 24, int(now_sod / 60) % 60);
-                    toasts->show({"到着しました", name + " · " + hm + " 着", Toast::Icon::check, colors::green, 8});
+                    toasts->show({"到着しました", name + " · " + hm + " 着", LineIcon::check, colors::green, 8});
                 } else {
-                    toasts->show({"到着しました", name, Toast::Icon::check, colors::green, 8}); // the time is unknown
+                    toasts->show({"到着しました", name, LineIcon::check, colors::green, 8}); // the time is unknown
                 }
             }
             break;

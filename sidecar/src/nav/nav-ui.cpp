@@ -1,9 +1,14 @@
 #include "nav-ui.hpp"
 
+#include "../core/glass.hpp"
+#include "../core/line-icons.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 #include "../core/colors.hpp"
@@ -289,24 +294,50 @@ auto draw_maneuver_icon(GeomBatch& b, const float cx, const float cy, const floa
     }
 }
 
+namespace {
+// centre what was queued into b since vertex `from` in box (its bounding box;
+// scaled down to fit): the maneuver arrows reach out to one side of their centre
+auto fit_geometry(GeomBatch& b, const size_t from, const FRect box) -> void {
+    if(from >= b.v.size()) {
+        return;
+    }
+    auto x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for(auto i = from; i < b.v.size(); i += 1) {
+        const auto p = b.v[i].position;
+        x0 = std::min(x0, p.x), y0 = std::min(y0, p.y), x1 = std::max(x1, p.x), y1 = std::max(y1, p.y);
+    }
+    const auto k  = std::min({1.f, box.w / std::max(1.f, x1 - x0), box.h / std::max(1.f, y1 - y0)});
+    const auto cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const auto tx = std::round(box.x + box.w / 2 - cx), ty = std::round(box.y + box.h / 2 - cy);
+    for(auto i = from; i < b.v.size(); i += 1) {
+        auto& p = b.v[i].position;
+        p       = {cx + (p.x - cx) * k + tx, cy + (p.y - cy) * k + ty};
+    }
+}
+
+} // namespace
+
 auto draw_shield(const Renderer& r, TextCache& text, const FontSize f, const std::string& ref, const float x, const float cy, const bool expressway) -> float {
     const auto tw = float(text.width(f, ref));
     const auto h  = float(text.px(f) + 4);
     const auto w  = std::max(h, tw + 10);
     const auto bg = expressway ? Color{24, 110, 62} : Color{36, 78, 170};
-    r.fill_rect(x, cy - h / 2, w, h, colors::txt);
-    r.fill_rect(x + 2, cy - h / 2 + 2, w - 4, h - 4, bg);
-    text.draw(f, ref, x + w / 2, text.center_top(f, cy), Align::center, colors::txt);
+    const auto y  = std::round(cy - h / 2);
+    r.fill_rect(x, y, w, h, colors::txt);
+    r.fill_rect(x + 2, y + 2, w - 4, h - 4, bg);
+    text.draw_ink_centered(f, ref, std::round(x + w / 2), y + h / 2, colors::txt);
     return w;
 }
 
+// floating cards (core/glass.hpp): the panel on the left half above the band
 auto Ui::panel_rect(const int w, const int h) -> FRect {
-    return FRect{0, 0, w / 2.f, float(h) - band_h};
+    constexpr auto m = glass::margin;
+    return FRect{m, m, w / 2.f - m * 1.5f, float(h) - band_h - m * 3};
 }
 
 auto Ui::panel_map_rect(const int w, const int h) -> FRect {
     const auto p = panel_rect(w, h);
-    return FRect{0, 0, p.w - 2, panel_map_h};
+    return FRect{p.x + 4, p.y + 4, p.w - 8, panel_map_h};
 }
 
 namespace {
@@ -385,8 +416,8 @@ auto Ui::panel_tag_rect(const UiState& s, const int w, const int h) -> FRect {
 
 auto Ui::chrome_rects(const int w, const int h) const -> std::vector<FRect> {
     auto v = std::vector<FRect>();
-    v.push_back({float(w) - status_w, 0, status_w, status_h});
-    v.push_back({0, float(h) - band_h, float(w), band_h});
+    v.push_back({float(w) - status_w, 0, status_w, status_h + 7 + 2 * glass::margin});
+    v.push_back({0, float(h) - band_h - glass::margin, float(w), band_h + glass::margin});
     if(panel.t > 0) {
         auto p = panel_rect(w, h);
         p.w *= panel.value();
@@ -394,7 +425,7 @@ auto Ui::chrome_rects(const int w, const int h) const -> std::vector<FRect> {
     }
     if(notice.t > 0) {
         const auto cx = w * (0.5f + 0.25f * panel.value());
-        v.push_back({cx - 110, status_h + 2, 220, 30});
+        v.push_back({cx - 110, notice_y - 2, 220, 30});
     }
     if(enf.t > 0) {
         v.push_back(enf_tile_rect(w, h));
@@ -527,26 +558,25 @@ auto Ui::draw_notices(const Renderer& r, TextCache& text, const int w) -> void {
     const auto  cx   = w * (0.5f + 0.25f * panel.value());
     const auto  tw   = lerp(float(text.width(FontSize::sm, prev.msg)), float(text.width(FontSize::sm, cur.msg)), k);
     const auto  bw   = std::round(tw + 20);
-    const auto  bh   = 24.f;
-    const auto  by   = std::round(status_h + 4 - 8 * (1 - v));
-    const auto  ty   = text.center_top(FontSize::sm, by + bh / 2 - 1);
+    const auto  bh   = 26.f;
+    const auto  by   = std::round(notice_y - 8 * (1 - v));
     r.set_alpha(v);
-    r.fill_rect(cx - bw / 2, by, bw, bh, colors::band_bg);
-    r.fill_rect(cx - bw / 2, by + bh - 2, bw, 2, mix(prev.col, cur.col, k));
+    glass::panel(batch, std::round(cx - bw / 2 - 4), by, bw + 8, bh, bh / 2);
+    batch.flush(r);
     if(out > 0) {
         r.set_alpha(v * out);
-        text.draw(FontSize::sm, prev.msg, cx, ty, Align::center, prev.col);
+        text.draw(FontSize::sm, prev.msg, cx, text.ink_top(FontSize::sm, prev.msg, by + bh / 2), Align::center, prev.col);
     }
     r.set_alpha(v * in);
-    text.draw(FontSize::sm, cur.msg, cx, ty, Align::center, cur.col);
+    text.draw(FontSize::sm, cur.msg, cx, text.ink_top(FontSize::sm, cur.msg, by + bh / 2), Align::center, cur.col);
     r.set_alpha(1);
 }
 
 auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h) -> void {
-    const auto by = float(h) - band_h;
-    const auto cy = by + band_h / 2 + 1;
-    r.fill_rect(0, by, float(w), band_h, colors::band_bg);
-    r.fill_rect(0, by, float(w), 2, colors::dim);
+    const auto by = float(h) - band_h - glass::margin;
+    const auto cy = by + band_h / 2;
+    glass::panel(batch, glass::margin, by, float(w) - 2 * glass::margin, band_h, band_h / 2);
+    batch.flush(r);
 
     // the arrow / mode crossfades when it changes (the numbers just count)
     band_s.draw([&](const UiState& b, const float a) { draw_band_content(r, text, b, cy, a); });
@@ -556,39 +586,42 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
     auto spd = std::array<char, 16>();
     std::snprintf(spd.data(), spd.size(), "%d", int(std::round(s.speed_mps * 3.6)));
     // red while over the limit of the warned point
-    text.draw(FontSize::lg, spd.data(), w - 40.f, text.center_top(FontSize::lg, cy), Align::right, mix(colors::txt, colors::red, enf_over.value()));
-    text.draw(FontSize::xs, "km/h", w - 4.f, text.center_top(FontSize::xs, cy + 3), Align::right, colors::sub);
+    // the digits centred on their ink, the unit on their baseline
+    const auto sy = text.ink_top(FontSize::lg, "0123456789", cy);
+    text.draw(FontSize::lg, spd.data(), w - 52.f, sy, Align::right, mix(colors::txt, colors::red, enf_over.value()));
+    text.draw(FontSize::xs, "km/h", w - 18.f, sy + float(text.ascent(FontSize::lg) - text.ascent(FontSize::xs)), Align::right, colors::sub);
 }
 
 auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s, const float cy, const float alpha) -> void {
     r.set_alpha(alpha);
-    // label (xs) followed by a value (md) on the same visual centre line
+    // values (md) centred on the digits' ink; labels (xs) on the values' baseline
+    const auto vy    = text.ink_top(FontSize::md, "0123456789", cy);
+    const auto base  = vy + float(text.ascent(FontSize::md));
     const auto label = [&](const float x, const std::string& l) {
-        text.draw(FontSize::xs, l, x, text.center_top(FontSize::xs, cy + 2), Align::left, colors::sub);
+        text.draw(FontSize::xs, l, x, base - float(text.ascent(FontSize::xs)), Align::left, colors::sub);
         return x + text.width(FontSize::xs, l) + 4;
     };
     const auto pair = [&](const float x, const std::string& l, const std::string& value) {
-        text.draw(FontSize::md, value, label(x, l), text.center_top(FontSize::md, cy), Align::left, colors::txt);
+        text.draw(FontSize::md, value, label(x, l), vy, Align::left, colors::txt);
     };
 
     if(!s.has_route) {
         const auto* const msg = s.positioning ? "測位中…" : s.routing ? "探索中…"
                                                                       : "ルートなし";
-        text.draw(FontSize::sm, msg, 10, text.center_top(FontSize::sm, cy), Align::left, colors::sub);
+        text.draw(FontSize::sm, msg, 22, text.center_top(FontSize::sm, cy), Align::left, colors::sub);
     } else if(s.arrived) {
-        text.draw(FontSize::sm, "目的地に到着", 10, text.center_top(FontSize::sm, cy), Align::left, colors::green);
+        text.draw(FontSize::sm, "目的地に到着", 22, text.center_top(FontSize::sm, cy), Align::left, colors::green);
     } else {
         // left: next maneuver icon + distance
         // (off the route the next maneuver's distance means nothing: greyed out)
-        draw_maneuver_icon(batch, 16, cy, 26, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route);
+        draw_maneuver_icon(batch, 28, cy, 24, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route);
         batch.flush(r);
-        text.draw(FontSize::md, s.off_route ? std::string("--") : fmt_distance(s.dist_to_next_m), 34, text.center_top(FontSize::md, cy), Align::left,
+        text.draw(FontSize::md, s.off_route ? std::string("--") : fmt_distance(s.dist_to_next_m), 45, vy, Align::left,
                   s.off_route ? colors::sub : colors::txt);
         // centre: remaining distance + ETA
-        pair(128, "残り", fmt_distance(s.remaining_m));
+        pair(136, "残り", fmt_distance(s.remaining_m));
         // the ETA crossfades between "計測中" and the clock (which then just counts)
-        const auto vx = label(248, "到着");
-        const auto vy = text.center_top(FontSize::md, cy);
+        const auto vx = label(254, "到着");
         for(const auto measuring : {true, false}) {
             const auto a = (measuring == eta_s.cur ? eta_s.in() : 0.f) + (measuring == eta_s.prev && eta_s.prev != eta_s.cur ? eta_s.out() : 0.f);
             if(a <= 0) {
@@ -596,7 +629,7 @@ auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s,
             }
             r.set_alpha(alpha * a);
             if(measuring) {
-                text.draw(FontSize::sm, "計測中", vx, text.center_top(FontSize::sm, cy), Align::left, colors::sub);
+                text.draw(FontSize::sm, "計測中", vx, base - float(text.ascent(FontSize::sm)), Align::left, colors::sub);
             } else {
                 text.draw(FontSize::md, fmt_clock(s.eta_clock_sec >= 0 ? s.eta_clock_sec : eta_last), vx, vy, Align::left, colors::txt);
             }
@@ -613,7 +646,8 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const int w, con
     auto       m  = panel_map_rect(w, h);
     p.x += dx;
     m.x += dx;
-    r.fill_rect(p.x, p.y, p.w, p.h, colors::panel_bg);
+    glass::panel(batch, p.x, p.y, p.w, p.h, glass::radius + 2, 1, colors::panel_bg_glass);
+    batch.flush(r);
 
     // enlarged map around the maneuver point (drawn by the app)
     if(draw_panel_map) {
@@ -622,17 +656,19 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const int w, con
         r.clip(&clip);
         draw_panel_map(m);
         r.clip(nullptr);
+        glass::round_corners(batch, m.x, m.y, m.w, m.h, glass::radius - 2, colors::panel_bg);
+        batch.flush(r);
     } else {
         r.fill_rect(m.x, m.y, m.w, m.h, colors::panel_fg);
     }
-    r.fill_rect(m.x, m.y + m.h - 2, m.w, 2, colors::dim);
 
     // the next point's arrow / distance / names crossfade in (the arrow box
     // stays, or fades over when it changes corner)
     const auto box = [&](const UiState& s, const float a) {
         auto ab = panel_arrow_rect(s, w, h);
         r.set_alpha(a);
-        r.fill_rect(ab.x + dx, ab.y, ab.w, ab.h, colors::band_bg);
+        glass::panel(batch, ab.x + dx, ab.y, ab.w, ab.h, glass::radius);
+        batch.flush(r);
     };
     const auto moved = panel_arrow_rect(panel_s.prev, w, h).x != panel_arrow_rect(panel_s.cur, w, h).x;
     if(panel_s.k.t < 1 && moved) {
@@ -644,9 +680,6 @@ auto Ui::draw_enlarge_panel(const Renderer& r, TextCache& text, const int w, con
         draw_panel_content(r, text, ps, w, h, dx);
     });
     r.set_alpha(1);
-
-    // divider between the panel and the live map on the right
-    r.fill_rect(p.x + p.w - 2, 0, 2, p.h, colors::route);
 }
 
 auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s, const int w, const int h, const float dx) -> void {
@@ -658,18 +691,21 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
     // big maneuver icon in a top corner of the map
     auto ab = panel_arrow_rect(s, w, h);
     ab.x += dx;
+    const auto v0 = batch.v.size();
     draw_maneuver_icon(batch, ab.x + ab.w / 2, ab.y + ab.h / 2, 64, s.next_type, s.next_dir, s.next_turn_degree);
+    fit_geometry(batch, v0, {ab.x + 8, ab.y + 8, ab.w - 16, ab.h - 16});
     batch.flush(r);
     if(s.next_is_highway) {
         auto tg = panel_tag_rect(s, w, h);
         tg.x += dx;
-        r.fill_rect(tg.x, tg.y, tg.w, tg.h, colors::band_bg);
+        glass::panel(batch, tg.x, tg.y, tg.w, tg.h, tg.h / 2);
+        batch.flush(r);
         text.draw(FontSize::xs, "高速", tg.x + tg.w / 2, text.center_top(FontSize::xs, tg.y + tg.h / 2), Align::center, colors::orange);
     }
 
     // row 1: countdown distance + bar
-    const auto tx   = p.x + 8;
-    const auto r1   = m.y + m.h + 19;
+    const auto tx   = p.x + 10;
+    const auto r1   = m.y + m.h + 18;
     const auto dist = fmt_distance(s.dist_to_next_m);
     text.draw(FontSize::lg, dist, tx, text.center_top(FontSize::lg, r1), Align::left, colors::txt);
     {
@@ -679,14 +715,17 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
         const auto bx   = tx + std::max(84.f, float(text.width(FontSize::lg, dist)) + 10);
         const auto bw   = p.x + p.w - 10 - bx;
         if(bw > 20) {
-            r.fill_rect(bx, r1 - 4, bw, 8, colors::dim);
-            r.fill_rect(bx, r1 - 4, bw * f, 8, colors::arrow);
+            batch.round_rect(bx, r1 - 3, bw, 6, 3, colors::dim);
+            if(bw * f >= 1) {
+                batch.round_rect(bx, r1 - 3, bw * f, 6, std::min(3.f, bw * f / 2), colors::arrow);
+            }
+            batch.flush(r);
         }
     }
 
     // rows 2-3: 交差点名 (or JCT/IC) first, else the road; then the direction
-    const auto r2 = r1 + 31;
-    const auto r3 = r2 + 27;
+    const auto r2 = r1 + 29;
+    const auto r3 = r2 + 25;
     // a line that may start with a route-number shield; shrinks, then elides
     const auto name_line = [&](const float cy, const std::string& ref, const std::string& name, FontSize f, const Color col) {
         auto x = tx;
@@ -697,7 +736,7 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
         if(name.empty() || name == ref) {
             return;
         }
-        const auto avail = int(p.x + p.w - 8 - x);
+        const auto avail = int(p.x + p.w - 10 - x);
         if(text.width(f, name) > avail && f != FontSize::xs) {
             f = f == FontSize::md ? FontSize::sm : FontSize::xs;
         }
@@ -726,28 +765,49 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
     }
 }
 
+namespace {
+// the status pill's icon for a chip label (none: the label is drawn as text: dev chips)
+auto chip_icon(const std::string_view l) -> std::optional<LineIcon> {
+    constexpr auto map = std::array<std::pair<std::string_view, LineIcon>, 5>{{
+        {"進行↑", LineIcon::heading_up},
+        {"N↑", LineIcon::north_up},
+        {"有料", LineIcon::toll},
+        {"曲", LineIcon::winding},
+        {"広", LineIcon::wide},
+    }};
+    for(const auto& [k, v] : map) {
+        if(k == l) {
+            return v;
+        }
+    }
+    return std::nullopt;
+}
+} // namespace
+
 auto Ui::draw_status(const Renderer& r, TextCache& text, const int w) -> void {
-    // top-right: heading mode, search conditions, fast-forward, pause. A chip
-    // that comes or goes fades while the strip resizes; a new label
-    // crossfades; on / off fades the colour and draws / retracts the strike.
-    const auto chip_w = [&](const Chip& c) {
-        const auto k = c.label.k.value();
-        return lerp(float(text.width(FontSize::xs, c.label.prev)), float(text.width(FontSize::xs, c.label.cur)), k);
+    // top-right: heading mode, search conditions (icons), fast-forward, pause
+    // (dev: text). A chip that comes or goes fades while the pill resizes; a new
+    // label crossfades; on / off fades the colour and the slash over the icon.
+    constexpr auto icon_px = 20;
+    const auto     label_w = [&](const std::string& l) {
+        return chip_icon(l) ? float(icon_px) : float(text.width(FontSize::xs, l));
     };
-    auto total = 6.f;
+    const auto chip_w = [&](const Chip& c) {
+        return lerp(label_w(c.label.prev), label_w(c.label.cur), c.label.k.value());
+    };
+    auto total = 10.f; // 9 px padding each side, chips 8 apart
     for(const auto& c : chips) {
         total += (chip_w(c) + 8) * c.shown.value();
     }
     total         = std::round(total);
-    status_w      = total;
-    const auto x0 = float(w) - total;
-    r.fill_rect(x0, 0, total, status_h, colors::band_bg);
-    // centre the labels on their ink (not the font box), and strike through
-    // that centre; one reference string, so the row doesn't move with the chips
-    const auto [ink0, ink1] = text.ink_rows(FontSize::xs, "進行有料曲広");
-    const auto y            = std::floor(status_h / 2 - (ink0 + ink1) / 2.f + 0.5f); // half up
-    const auto mid          = y + (ink0 + ink1) / 2.f;
-    auto       x            = x0 + 6;
+    status_w      = total + glass::margin;
+    const auto x0 = float(w) - glass::margin - total;
+    const auto y0 = glass::margin;
+    const auto ph = status_h + 7; // 26
+    const auto cy = y0 + ph / 2;
+    glass::panel(batch, x0, y0, total, ph, ph / 2);
+    batch.flush(r);
+    auto x = x0 + 9;
     for(auto i = size_t(0); i < chips.size(); i += 1) {
         const auto& c = chips[i];
         if(c.shown.t == 0) {
@@ -759,17 +819,21 @@ auto Ui::draw_status(const Renderer& r, TextCache& text, const int w) -> void {
         const auto col = mix(colors::off, i >= 4 ? colors::orange : colors::cyan, on);
         const auto lx  = std::round(x);
         c.label.draw([&](const std::string& l, const float a) {
-            r.set_alpha(sv * a);
-            text.draw(FontSize::xs, l, lx, y, Align::left, col);
+            if(const auto icon = chip_icon(l)) {
+                draw_line_icon(r, *icon, icon_px, lx + icon_px / 2.f, cy, with_a(col, sv * a));
+            } else {
+                r.set_alpha(sv * a);
+                text.draw(FontSize::xs, l, lx, text.ink_top(FontSize::xs, l, cy), Align::left, col);
+                r.set_alpha(1);
+            }
         });
         if(on < 1) {
-            // off: struck through, so "off" doesn't rely on the colour alone
-            r.set_alpha(sv);
-            r.fill_rect(lx - 1, std::floor(mid - 0.5f), (cw + 2) * (1 - on), 2, colors::off);
+            // off: slashed (a gap cut around the slash), so "off" doesn't rely on the colour alone
+            draw_line_icon(r, LineIcon::slash_gap, icon_px, lx + icon_px / 2.f, cy, with_a(with_a(glass::fill, 255.f / glass::fill.a), sv * (1 - on)));
+            draw_line_icon(r, LineIcon::slash, icon_px, lx + icon_px / 2.f, cy, with_a(colors::off, sv * (1 - on)));
         }
         x += (cw + 8) * sv;
     }
-    r.set_alpha(1);
 }
 
 // ---- enforcement points (docs/enforcement.md) ----
@@ -952,14 +1016,13 @@ auto enf_icon_letter(TextCache& text, const EnfKind kind, const float cx, const 
 
 auto Ui::enf_tile_rect(const int w, const int h) -> FRect {
     // bottom right of the live map, above the speed (the same with the panel open)
-    return {float(w) - enf_tile_w - 6, float(h) - band_h - enf_tile_h - 6, enf_tile_w, enf_tile_h};
+    return {float(w) - enf_tile_w - glass::margin, float(h) - band_h - enf_tile_h - glass::margin * 3, enf_tile_w, enf_tile_h};
 }
 
 auto Ui::draw_enf_content(const Renderer& r, TextCache& text, const UiState::Enf& e, const FRect box) -> void {
     const auto cx  = box.x + box.w / 2;
     const auto col = enf_color(e.kind);
     // kind icon
-    batch.rect(box.x, box.y, box.w, 3, col);
     enf_icon_shape(batch, e.kind, cx, box.y + 15);
     // speed-limit sign (white, red ring) or, unknown, the kind's name
     const auto sy = box.y + 48;
@@ -981,8 +1044,11 @@ auto Ui::draw_enf_content(const Renderer& r, TextCache& text, const UiState::Enf
     }
     // remaining distance and its gauge (full at the start, empty at the point)
     text.draw(FontSize::mdb, fmt_distance(e.dist_m), cx, text.center_top(FontSize::mdb, box.y + 81), Align::center, colors::txt);
-    batch.rect(box.x + 8, box.y + box.h - 5, box.w - 16, 2, colors::dim);
-    batch.rect(box.x + 8, box.y + box.h - 5, (box.w - 16) * std::clamp(e.frac, 0.f, 1.f), 2, col);
+    const auto gw = (box.w - 2 * glass::radius) * std::clamp(e.frac, 0.f, 1.f);
+    batch.round_rect(box.x + glass::radius, box.y + box.h - 6, box.w - 2 * glass::radius, 3, 1.5f, colors::dim);
+    if(gw >= 1) {
+        batch.round_rect(box.x + glass::radius, box.y + box.h - 6, gw, 3, std::min(1.5f, gw / 2), col);
+    }
     batch.flush(r);
 }
 
@@ -992,7 +1058,11 @@ auto Ui::draw_enf_tile(const Renderer& r, TextCache& text, const int w, const in
     auto       box = enf_tile_rect(w, h);
     box.x          = std::round(box.x + 24 * (1 - v));
     r.set_alpha(v);
-    batch.round_rect(box.x, box.y, box.w, box.h, 6, colors::band_bg);
+    if(enf_flash > 0) {
+        // each sound while over the limit: the card's edge lights up (2 px under the card)
+        batch.round_rect(box.x - 1, box.y - 1, box.w + 2, box.h + 2, glass::radius + 1, with_a(colors::txt, enf_flash));
+    }
+    glass::panel(batch, box.x, box.y, box.w, box.h, glass::radius);
     batch.flush(r);
     // another point: the content crossfades
     if(enf_s.out() > 0 && enf_s.prev.active) {
@@ -1001,9 +1071,5 @@ auto Ui::draw_enf_tile(const Renderer& r, TextCache& text, const int w, const in
     }
     r.set_alpha(v * (enf_s.prev.active ? enf_s.in() : 1.f));
     draw_enf_content(r, text, enf_s.cur, box);
-    if(enf_flash > 0) {
-        r.set_alpha(v * enf_flash);
-        r.fill_rect(box.x, box.y, box.w, 3, colors::txt);
-    }
     r.set_alpha(1);
 }

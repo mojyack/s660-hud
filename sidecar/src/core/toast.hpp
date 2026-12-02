@@ -3,23 +3,20 @@
 #include <string>
 
 #include "colors.hpp"
+#include "line-icons.hpp"
 #include "render/renderer.hpp"
 #include "render/text.hpp"
 
 // A short notification over any screen (arrival, the song that started, ...):
-// an icon, a title and a sub line, and a gauge showing the time until it goes.
+// an icon (or a picture), a title and a sub line, and a gauge showing the time until it goes.
 // One at a time; a new one replaces the current one. Timed on real time.
 struct Toast {
-    enum class Icon {
-        check, // arrival / done
-        note,  // music
-    };
-
     std::string title;
     std::string sub;
-    Icon        icon     = Icon::check;
+    LineIcon    icon     = LineIcon::check;
     Color       accent   = colors::green;
     double      duration = 6; // seconds
+    GLuint      image    = 0; // a picture instead of the icon (the music cover; set while shown)
 };
 
 struct Toasts {
@@ -30,7 +27,11 @@ struct Toasts {
     static constexpr auto out_s    = 0.3;  // exit motion, within the duration
     GeomBatch             batch;
 
+    double image_at = 0; // when the current toast got its picture (it fades in)
+
     auto show(Toast t) -> void;
+    // the picture of the current toast (0: none); a new one fades in
+    auto set_image(GLuint tex) -> void;
     // remaining fraction 1..0, or nullopt when none is shown
     auto remaining() -> std::optional<float>;
     auto draw(const Renderer& r, TextCache& text) -> void;

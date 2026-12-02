@@ -499,8 +499,26 @@ auto App::update_music(const double real_dt) -> void {
     if(const auto* const t = player.track(); t != toast_track) {
         toast_track = t;
         if(t != nullptr && shown_screen != Screen::music) {
-            toasts.show(Toast{.title = t->title, .sub = library.byline(*t), .icon = Toast::Icon::note, .accent = colors::cyan});
+            toasts.show(Toast{.title = t->title, .sub = library.byline(*t), .icon = LineIcon::note, .accent = colors::cyan});
         }
+    }
+    // the track toast's cover: decoded off the main thread per album, shown (faded in) once it is there.
+    // One decode at a time (replacing a running std::async future would block until it ends)
+    if(toast_cover.valid() && toast_cover.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const auto c = toast_cover.get();
+        if(c.ok) {
+            Renderer::upload(toast_tex, Cover::art_size, Cover::art_size, c.art.data());
+        }
+        toast_has = c.ok;
+    }
+    if(toast_track != nullptr && toast_track->album != toast_album && !toast_cover.valid()) {
+        toast_album = toast_track->album;
+        toast_has   = false;
+        toast_cover = std::async(std::launch::async, load_cover, library.albums[size_t(toast_album)].dir);
+    }
+    if(toasts.cur && toasts.cur->icon == LineIcon::note) {
+        const auto mine = toast_has && toast_track != nullptr && toast_track->album == toast_album;
+        toasts.set_image(mine ? toast_tex : 0);
     }
 }
 
@@ -828,6 +846,9 @@ auto App::deinit() -> void {
     if(renderer != nullptr) {
         music.deinit();
         hud.deinit();
+        if(toast_tex != 0) {
+            glDeleteTextures(1, &toast_tex);
+        }
     }
     sound.deinit();
     text.deinit();
