@@ -3,6 +3,9 @@
 プロジェクト全体の未実装・未決定の一覧。機能ごとにまとめる。終わったら消す（経緯は git と各 docs に残す）。
 ナビの未決事項は `nav-roadmap.md` §6 にある。
 
+## キー操作（`keyboard-control.md`）
+- 割り当ては決定（2026-12-02）。実装: Z / X / C での模擬から（計画は `var/keyboard-control-roadmap.md`、git の外）。実機の Free3 は未着
+
 ## 音楽
 - 音声: Zero 2W で HU の HDMI に長く（1 曲以上）鳴らして音切れが無いか（Zero 2W の画面なしでは約 70 秒で 0 回。
   Pi 5 の車載モードでは 2026-11-29 に約 17 分、案内の SE と重ねても underrun の警告 0 回: `/data/log/9/dmesg.log`）

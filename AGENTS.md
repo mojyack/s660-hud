@@ -14,7 +14,7 @@ the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd
   AGENTS.md         global project rules
   AGENTS.d/INDEX.md situation-specific rules
   docs/*.md         documentations: protocol-spec.md (HU/FTAvn protocol), ftavn-daemon.md, nav-roadmap.md,
-                    nav-beta1-report.md, nav-decisions.md, phone-ui.md, music-hu.md, hud.md, os-image.md;
+                    nav-beta1-report.md, nav-decisions.md, phone-ui.md, music-hu.md, hud.md, os-image.md, keyboard-control.md;
                     todo.md: the project-wide TODO list (add open items there)
   tests/            test scripts/cases
   sidecar/          the app (meson, C++23). executable: sidecar/build/sidecar. details: sidecar/README.md
