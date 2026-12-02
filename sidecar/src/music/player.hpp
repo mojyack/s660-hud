@@ -10,21 +10,27 @@
 // range, repeat). With audio (music/stream.*) the app takes the position and
 // the track ends from the stream; without a device update() runs it on a timer.
 struct Player {
-    enum class Range { album, artist, all };
-    enum class Repeat { none, one, all };
+    enum class Range { album,
+                       artist,
+                       all,
+    };
+    enum class Repeat { none,
+                        one,
+                        all,
+    };
 
     const Library*       lib = nullptr;
     std::vector<int>     queue; // track indices in play order
-    int                  qi      = 0;
-    double               pos     = 0; // s into the current track
-    bool                 paused  = false;
-    Range                range   = Range::album;
+    int                  qi     = 0;
+    double               pos    = 0; // s into the current track
+    bool                 paused = false;
+    Range                range  = Range::album;
     std::optional<Range> shuffle; // never wider than range
     Repeat               repeat = Repeat::all;
     int                  level  = 80; // 0-100, music against the nav sounds (fixed)
-    int                  serial = 0; // +1 whenever a track (re)starts
-    int                  dir    = 1; // the last change: +1 forward, -1 back
-    std::mt19937         rng{1};     // fixed seed: reproducible demos
+    int                  serial = 0;  // +1 whenever a track (re)starts
+    int                  dir    = 1;  // the last change: +1 forward, -1 back
+    std::mt19937         rng{1};      // fixed seed: reproducible demos
 
     auto start(const Library& l) -> void {
         lib = &l;
@@ -110,7 +116,9 @@ struct Player {
     }
     auto prev() -> void {
         if(!queue.empty()) {
-            begin(qi > 0 ? qi - 1 : repeat == Repeat::all ? int(queue.size()) - 1 : 0, -1);
+            begin(qi > 0 ? qi - 1 : repeat == Repeat::all ? int(queue.size()) - 1
+                                                          : 0,
+                  -1);
         }
     }
     auto update(const double dt) -> void {

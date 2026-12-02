@@ -16,7 +16,8 @@
 // what the sentence carries; nullopt for a bad checksum / other sentences.
 struct NmeaUpdate {
     enum class Kind { rmc,
-                      gga } kind;
+                      gga,
+    } kind;
     bool   valid = false; // RMC status A / GGA quality > 0
     LatLon pos;
     double speed_mps  = 0;  // RMC

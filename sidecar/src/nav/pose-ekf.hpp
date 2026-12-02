@@ -62,7 +62,8 @@ struct PoseEkf {
                  ih,
                  ib,
                  ik,
-                 ig };
+                 ig,
+    };
     using Vec = std::array<double, N>;
     using Mat = std::array<Vec, N>;
 

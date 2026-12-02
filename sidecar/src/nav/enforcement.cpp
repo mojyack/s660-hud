@@ -44,7 +44,8 @@ auto EnfDb::load(const std::string& path, std::string& err) -> bool {
            c_ang1,
            c_brg2 = 15,
            c_ang2,
-           c_min };
+           c_min,
+    };
     auto line = std::string();
     auto f    = std::array<std::string_view, c_min>();
     auto row  = 0;

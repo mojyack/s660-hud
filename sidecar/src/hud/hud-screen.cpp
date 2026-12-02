@@ -146,7 +146,8 @@ enum class Ico { water,
                  fuel,
                  turbo,
                  brake,
-                 acc };
+                 acc,
+};
 
 auto icon(GeomBatch& b, const Ico which, const FPoint o, const Color c, const float k = 1) -> void {
     const auto i = Icon{b, o, k, c};

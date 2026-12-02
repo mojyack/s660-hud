@@ -39,10 +39,12 @@ inline auto quit_signals() -> sigset_t {
 // the key control (docs/keyboard-control.md): 3 buttons x 3 gestures
 enum class KeyButton { left,
                        center,
-                       right };
+                       right,
+};
 enum class KeyGesture { tap,
                         double_tap,
-                        hold };
+                        hold,
+};
 
 // The application: owns the output (display, renderer, text, sound), the
 // simulation clock, and the screens, and runs the main loop in either
