@@ -19,9 +19,13 @@ constexpr auto aoa_str      = std::array{"manufacturer", "model", "description",
 // back-to-back hellos that make a wedged HU reset itself (it stopped reading
 // after 27 and 63 frames in the tests)
 constexpr auto hello_burst = 64;
-// a live HU starts AOA about 1 s after we re-bind as a phone. later than this,
-// it was off or booting: its first link stops like after a boot (spec §1.2)
-constexpr auto own_reset_window = std::chrono::seconds(5);
+// the HU answers the hello and ACKs requests in 0.5-2.2 ms
+constexpr auto reply_time = std::chrono::milliseconds(300);
+// spec §1.2: for ~1.5 s after the HU (re)starts its accessory side (boot, its own
+// bus reset), every link dies. a link that died young is followed by one at least
+// this much later (from bind to the next enable takes ~1 s: AOA, re-enumeration)
+constexpr auto link_spacing   = std::chrono::seconds(2);
+constexpr auto bind_to_enable = std::chrono::seconds(1);
 } // namespace
 
 auto link_name(const LinkState s) -> const char* {
@@ -121,18 +125,6 @@ auto Daemon::handle_setup(const usb_ctrlrequest& s) -> void {
         }
         LOG_INFO(logger, "AOA START ({}) -> re-enumerating as accessory", all);
         rec_event(std::format("AOA START {}", all));
-        // is the coming link one we started (spec §1.2)?
-        const auto now   = Clock::now();
-        const auto reset = next_link == NextLink::Reset;
-        const auto ours  = reset && now - reset_at < own_reset_window;
-        link_origin      = ours ? ""
-                           : reset
-                               ? std::format("the HU started AOA {:.1f} s after our reset (it was off or booting)",
-                                             std::chrono::duration<double>(now - reset_at).count())
-                           : resets == 0 && link_ups == 0
-                               ? "first link since ftavnd started"
-                               : "the HU restarted its USB side";
-        next_link        = ours ? NextLink::Ours : NextLink::Hu;
         runner->push_task(reenumerate(true, "AOA START"));
     } else {
         LOG_WARN(logger,
@@ -147,7 +139,15 @@ auto Daemon::reenumerate(const bool as_accessory, const char* const why)
     -> coop::Async<void> {
     if(as_accessory) {
         co_await coop::sleep(std::chrono::milliseconds(50)); // let the status stage of START complete
+    } else {
+        co_await rcn_quiet();
     }
+    // a link that died young may be in the HU's start-up window: the next one
+    // comes after it
+    const auto unbound = std::max<Clock::duration>(std::chrono::milliseconds(200),
+                                                   as_accessory
+                                                       ? Clock::duration()
+                                                       : enabled_at + link_spacing - bind_to_enable - Clock::now());
     stop_link();
     gadget::unbind(); // completes what is still queued on the bulk pair
     bulk.close();
@@ -160,13 +160,9 @@ auto Daemon::reenumerate(const bool as_accessory, const char* const why)
     }
     set_link(as_accessory ? LinkState::Accessory : LinkState::Down, why);
     disabled_at = Clock::now();
-    co_await coop::sleep(std::chrono::milliseconds(200));
+    co_await coop::sleep(unbound);
     if(!gadget::bind(opts.udc)) {
         LOG_ERROR(logger, "re-bind to {} failed", opts.udc);
-    }
-    if(!as_accessory) {
-        next_link = NextLink::Reset;
-        reset_at  = Clock::now();
     }
     reset_pending = false;
 }
@@ -181,17 +177,18 @@ auto Daemon::request_reset(const char* const why) -> void {
 }
 
 auto Daemon::rcn_quiet() -> coop::Async<void> {
-    // the HU keeps its RCN subscription across our links (ftavnd restarted with
-    // the HU on): going away while it sends one wedges it (2 of 16, 2026-11-28).
-    // leave right after an RCN and its ACK, in the ~95 ms gap to the next one.
-    // no RCN within a period: it is not streaming (it just booted)
-    const auto mark  = Clock::now();
-    const auto until = mark + std::chrono::milliseconds(120);
-    while(last_rcn < mark && Clock::now() < until && bulk.is_open()) {
-        co_await coop::sleep(std::chrono::milliseconds(1));
-    }
-    if(last_rcn < mark) {
+    // the HU keeps its RCN subscription across our links (spec §1.2): going away
+    // while it sends one wedges it (2 of 16, 2026-11-28). leave right after an
+    // RCN and its ACK, in the ~95 ms gap to the next one
+    const auto streaming = [this] {
+        return bulk.is_open() && !rcn_times.empty() && Clock::now() - rcn_times.back() < std::chrono::milliseconds(150);
+    };
+    if(!streaming()) {
         co_return;
+    }
+    const auto last = last_rcn;
+    while(streaming() && last_rcn == last) {
+        co_await coop::sleep(std::chrono::milliseconds(1));
     }
     while(!txq.empty() && bulk.is_open()) {
         co_await coop::sleep(std::chrono::milliseconds(1));
@@ -220,15 +217,6 @@ auto Daemon::on_enable() -> void {
     }
     stop_link();
     bulk.close();
-    // only the first enabled period after AOA START: a later one comes from the
-    // HU resetting the bus by itself (after a hello burst, for one)
-    link_ours = next_link == NextLink::Ours;
-    if(!link_ours && link_origin.empty()) {
-        link_origin = "the HU reset the bus";
-    }
-    if(link_ours) {
-        next_link = NextLink::Hu;
-    }
     runner->push_task(bulk_session(), &link_tasks);
 }
 
@@ -256,67 +244,36 @@ auto Daemon::bulk_session() -> coop::Async<void> {
     runner->push_task(reader_task(), &link_io[1]);
     runner->push_task(writer_task(), &link_io[2]);
 
-    // hello until the HU answers (UNK 201 "ZZZ"); a wedged HU never does (spec
-    // §1.2). a burst of hellos overruns a wedged HU's reader: it then resets the
-    // bus and restarts AOA itself, and answers on the new link
+    // the hello: the HU answers with UNK(201, "ZZZ"). no answer: the link died
+    // (spec §1.2), and a new one is fine. a wedged HU keeps not answering on new
+    // links; a burst of hellos overruns its reader, and it resets the bus and
+    // restarts AOA itself
+    rcn_times.clear();
     hello_at = Clock::now();
     set_link(LinkState::Hello, "bulk open");
-    auto burst_sent = false;
-    // re-enumerate the HU's first link before it stops, once: if the link after
-    // that stops too, the watchdog finds it (no loop of re-enumerations)
-    const auto discard = !link_ours && !last_discarded && !opts.no_usb && !opts.keep_first_link;
-    // the HU answers the hello in 1-2 ms. right after it boots, its first link
-    // may never answer and stop reading: the hello's write times out after 5 s
-    // (2 of 3 IG cycles, 2026-11-28). a link to discard is not waited for
-    const auto hello_given_up = [&] {
-        return discard && link == LinkState::Hello && Clock::now() - hello_at > std::chrono::milliseconds(300);
-    };
-    while(link == LinkState::Hello && !hello_given_up()) {
-        if(Clock::now() - hello_at > std::chrono::seconds(30)) {
-            request_reset("no reply to the hello for 30 s");
-            co_return;
-        }
-        if(!burst_sent && Clock::now() - hello_at > std::chrono::seconds(4)) {
-            burst_sent = true;
-            LOG_WARN(logger, "no reply to the hello for 4 s, the HU may be wedged: "
-                             "sending a burst of {} hellos",
-                     hello_burst);
-            rec_event("hello burst");
-            // the HU resets itself on the burst; its next link stops like any
-            // link it starts (spec §1.2): discard that one too
-            last_discarded = false;
-            for(auto i = 0; i < hello_burst; i += 1) {
-                send_frame(ftavn::hello_frame(), "hello burst");
-            }
-        }
-        send_frame(ftavn::hello_frame(), "hello");
-        for(auto i = 0; i < 300 && link == LinkState::Hello && !hello_given_up(); i += 1) {
-            co_await coop::sleep(std::chrono::milliseconds(10));
-        }
+    send_frame(ftavn::hello_frame(), "hello");
+    while(link == LinkState::Hello && Clock::now() - hello_at < reply_time) {
+        co_await coop::sleep(std::chrono::milliseconds(1));
     }
-    const auto answered = link == LinkState::Up;
-    if(!answered && !hello_given_up()) {
+    if(link == LinkState::Up) {
+        hello_missed = false;
+        co_await on_link_up();
         co_return;
     }
-    if(discard) {
-        last_discarded = true;
-        first_resets += 1;
-        sent_subs.clear(); // nothing asked on this link: no watchdog probe on it
-        const auto why = answered ? link_origin : link_origin + " (no reply to the hello in 300 ms)";
-        LOG_INFO(logger, "re-enumerating at once, without using the link: {}", why);
-        rec_event(std::format("re-enumerating unused: {}", why));
-        if(answered) {
-            co_await rcn_quiet();
-        }
-        if(!reset_pending) {
-            reset_pending = true;
-            runner->push_task(reenumerate(false, "the HU's first link"));
-        }
+    if(!hello_missed) {
+        hello_missed = true;
+        request_reset("no reply to the hello");
         co_return;
     }
-    last_discarded = false;
-    link_origin.clear();
-    co_await on_link_up();
+    hello_missed = false; // alternate with a plain reset: no loop of bursts
+    LOG_WARN(logger, "no reply to the hello on two links, the HU may be wedged: sending a burst of {} hellos", hello_burst);
+    rec_event("hello burst");
+    for(auto i = 0; i < hello_burst; i += 1) {
+        send_frame(ftavn::hello_frame(), "hello burst");
+    }
+    // the HU resets the bus about 1.6 s later (DISABLE cancels this task)
+    co_await coop::sleep(std::chrono::seconds(10));
+    request_reset("no reset after the hello burst");
 }
 
 auto Daemon::reader_task() -> coop::Async<void> {

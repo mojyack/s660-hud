@@ -5,14 +5,14 @@
 //   subscriptions -> RCN/VNN/VSN/ODN/CSI streams, RCN from a recorded drive
 //   log; the smartphone-mode handshake (ADR, CSN, CDI, IMR, CTR) after PSN;
 //   reassembles IMG; checks that the phone ACKs every HU frame (CSN with 1).
-//   CON clears the CNR subscriptions (spec §3). --stall-link SEC: the first link
-//   after a boot (start-up, --off-for) stops SEC s after the hello: it sends
-//   nothing more, reads one request, does not ACK it and reads no more (spec
-//   §1.2), until the phone re-enumerates. A request that arrives while an RCN
+//   CON clears the CNR subscriptions (spec §3). --start-window SEC: a link that
+//   comes up within SEC s of a boot (start-up, --off-for) is dead: it answers the
+//   hello, reads one request, does not ACK it and reads no more (spec §1.2),
+//   until the phone re-enumerates. A request that arrives while an RCN
 //   waits for the phone's ACK, or within 3 ms before the next RCN, is handled but
 //   never ACKed (spec §2.4).
 // usage: doas hu-sim [--rcn-log FILE [--rcn-from N]] [--duration SEC] [--off-at
-// SEC --off-for SEC] [--drop-rcn-at SEC] [--stall-link SEC] [--quiet]
+// SEC --off-for SEC] [--drop-rcn-at SEC] [--start-window SEC] [--quiet]
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -42,9 +42,9 @@ struct Args {
     double      off_for  = 15;
     size_t      rcn_from = 0; // start at this RCN sample of --rcn-log
     double      drop_rcn =
-        -1;                 // forget the RCN subscription at this time (as the HU sometimes does)
-    double stall_link = -1; // the first link after a boot stops this long after the hello
-    bool   quiet      = false;
+        -1;                  // forget the RCN subscription at this time (as the HU sometimes does)
+    double start_window = 0; // links that come up this long after a boot die
+    bool   quiet        = false;
 };
 
 auto args = Args();
@@ -118,12 +118,12 @@ struct Hu {
                                    hello = 0, nacks_sent = 0, crossed = 0;
     uint8_t                        rcn_id = 0; // the last RCN sent
     Clock::time_point              rcn_at;
-    bool                           no_ack      = false; // the request being handled crossed an RCN
-    bool                           phone_mode  = false;
-    bool                           stall_armed = false;                    // this link stalls (the first after a boot)
-    std::atomic<bool>              stalled     = false;                    // stopped reading
-    std::atomic<Clock::time_point> stall_at    = Clock::time_point::max(); // goes silent
-    int                            stalls      = 0;
+    bool                           no_ack     = false; // the request being handled crossed an RCN
+    bool                           phone_mode = false;
+    Clock::time_point              boot_at    = Clock::now();
+    std::atomic<bool>              stalled    = false;                    // stopped reading
+    std::atomic<Clock::time_point> stall_at   = Clock::time_point::max(); // goes silent
+    int                            stalls     = 0;
 
     auto write(const Bytes& f) -> bool {
         auto       lock = std::lock_guard(wlock);
@@ -210,11 +210,6 @@ struct Hu {
             hello += 1;
             say("hello -> UNK(201, ZZZ)");
             reply(unk_frame(0xff, 201, "ZZZ"));
-            if(stall_armed) {
-                stall_armed = false;
-                stall_at    = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                                 std::chrono::duration<double>(args.stall_link));
-            }
             return;
         }
         const auto* const t = find_message(f.cmd);
@@ -415,11 +410,13 @@ struct Hu {
             (a & 0x80 ? ep_in : ep_out) = a;
         }
         libusb_free_config_descriptor(cfg);
-        dev      = h;
-        alive    = true;
-        stalled  = false;
-        stall_at = Clock::time_point::max();
-        img      = Reassembler{.header_size = Img::header_size};
+        dev     = h;
+        alive   = true;
+        stalled = false;
+        // in the start-up window: dead from the first request on
+        const auto dead = Clock::now() - boot_at < std::chrono::duration<double>(args.start_window);
+        stall_at        = dead ? Clock::now() : Clock::time_point::max();
+        img             = Reassembler{.header_size = Img::header_size};
         say("accessory open (in {:#x}, out {:#x}, speed {})", ep_in, ep_out,
             libusb_get_device_speed(libusb_get_device(h)));
         return true;
@@ -502,15 +499,15 @@ auto main(const int argc, char** const argv) -> int {
             args.rcn_from = std::stoul(val());
         } else if(a == "--drop-rcn-at") {
             args.drop_rcn = std::stod(val());
-        } else if(a == "--stall-link") {
-            args.stall_link = std::stod(val());
+        } else if(a == "--start-window") {
+            args.start_window = std::stod(val());
         } else if(a == "--quiet") {
             args.quiet = true;
         } else {
             std::println(
                 stderr,
                 "usage: hu-sim [--rcn-log FILE [--rcn-from N]] [--duration SEC] "
-                "[--off-at SEC [--off-for SEC]] [--drop-rcn-at SEC] [--stall-link SEC] "
+                "[--off-at SEC [--off-for SEC]] [--drop-rcn-at SEC] [--start-window SEC] "
                 "[--quiet]");
             return 2;
         }
@@ -522,8 +519,7 @@ auto main(const int argc, char** const argv) -> int {
         say("{} RCN samples from {}", hu.rcn.size(), args.rcn_log);
         hu.rcn_next = args.rcn_from;
     }
-    auto off_done  = false;
-    hu.stall_armed = args.stall_link >= 0; // the boot
+    auto off_done = false;
     while(args.duration <= 0 || now_s() < args.duration) {
         if(!hu.connect()) {
             std::this_thread::sleep_for(500ms);
@@ -554,7 +550,7 @@ auto main(const int argc, char** const argv) -> int {
             std::this_thread::sleep_for(
                 std::chrono::duration<double>(args.off_at + args.off_for - now_s()));
             say("power on");
-            hu.stall_armed = args.stall_link >= 0;
+            hu.boot_at = Clock::now();
         }
     }
     hu.disconnect();

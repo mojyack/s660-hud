@@ -48,19 +48,6 @@ enum class LinkState {
 
 auto link_name(LinkState s) -> const char*;
 
-// where the coming accessory link comes from (spec §1.2): the first link after
-// the HU restarted its USB side (it booted, it reset the bus, or ftavnd just
-// started) stops 0-6 s after the link-up, one that follows our own
-// re-enumeration does not. Hu links are re-enumerated as soon as the hello is
-// answered.
-//   Hu --reenumerate(false)--> Reset --AOA START within 5 s--> Ours --enable--> Hu
-//                                    --AOA START later-------> Hu
-enum class NextLink {
-    Hu,    // the HU starts it by itself (why: Daemon::link_origin)
-    Reset, // we re-bound as a phone at Daemon::reset_at: the HU's AOA START decides
-    Ours,  // AOA START came soon after our re-bind: the next enabled period is ours
-};
-
 struct Options {
     std::string udc;
     std::string speed     = "full-speed";
@@ -73,9 +60,8 @@ struct Options {
     std::vector<std::string>   subscribe;  // "RCN:100", "CSI:1000", ...
     std::map<std::string, int> ack_values = {
         {"CSN", 1}}; // auto-ACK result value per command (CSN: phone app running)
-    std::string tz              = "Asia/Tokyo";
-    bool        no_usb          = false; // socket only (tests)
-    bool        keep_first_link = false; // never re-enumerate the HU's first link (tests)
+    std::string tz     = "Asia/Tokyo";
+    bool        no_usb = false; // socket only (tests)
 };
 
 // result of a request (one frame, or the whole fragment sequence)
@@ -154,13 +140,7 @@ struct Daemon {
     int                                link_ups      = 0; // successful hellos since start
     int                                resets        = 0; // re-enumerations to phase 1
     bool                               reset_pending = false;
-    // which links to use as they are (NextLink)
-    NextLink          next_link = NextLink::Hu;
-    Clock::time_point reset_at;               // NextLink::Reset: when we re-bound as a phone
-    bool              link_ours      = false; // this enabled period
-    bool              last_discarded = false; // the previous link-up was re-enumerated unused
-    std::string       link_origin;            // why this link is not ours (log)
-    int               first_resets = 0;       // links re-enumerated unused
+    bool                               hello_missed  = false; // the previous link never answered the hello
 
     auto usb_init() -> bool;
     auto ep0_task() -> coop::Async<void>;
@@ -199,7 +179,7 @@ struct Daemon {
     // frame as the APK)
     auto request(std::string cmd, ftavn::Bytes payload,
                  uint8_t dseq = ftavn::dseq_single, int retries = 3,
-                 bool wait = true) -> coop::Async<Result>;
+                 bool wait = true, Clock::duration timeout = std::chrono::seconds(1)) -> coop::Async<Result>;
     // a fragmented message (logical payload), fragment by fragment
     auto request_fragmented(std::string cmd, ftavn::Bytes logical,
                             size_t header_size, size_t max_frame, int retries = 3)

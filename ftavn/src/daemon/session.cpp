@@ -83,11 +83,13 @@ auto Daemon::alloc_id() -> uint8_t {
 }
 
 auto Daemon::rcn_gap(const size_t size) -> coop::Async<void> {
-    const auto hz = rcn_hz();
-    if(hz < 2) {
+    // from the first RCN: the HU streams them right after the hello when it
+    // kept a subscription from the previous link (spec §1.2)
+    if(rcn_times.empty() || Clock::now() - rcn_times.back() > 1s) {
         co_return; // no RCN stream to cross
     }
-    const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1 / hz));
+    const auto n      = rcn_times.size();
+    const auto period = n < 2 ? Clock::duration(100ms) : (rcn_times.back() - rcn_times.front()) / int(n - 1);
     // the frame on the wire (full-speed ~1 B/us) and the HU's ACK (2-10 ms) must end before the next RCN
     const auto busy = std::chrono::microseconds(mps == 64 ? size : size / 8) + 20ms;
     const auto rcn  = last_rcn;
@@ -103,7 +105,7 @@ auto Daemon::rcn_gap(const size_t size) -> coop::Async<void> {
 }
 
 auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
-                     const int retries, const bool wait)
+                     const int retries, const bool wait, const Clock::duration timeout)
     -> coop::Async<Result> {
     auto res = Result();
     if(link != LinkState::Up && link != LinkState::Hello) {
@@ -138,7 +140,7 @@ auto Daemon::request(std::string cmd, ftavn::Bytes payload, const uint8_t dseq,
         // a stopped link (spec §1.2) reads the first request and never ACKs it.
         // the HU ACKs in 0.5-2.2 ms (161 of 161, 2026-11-28): don't wait 1 s
         const auto first = !link_verified && link == LinkState::Up;
-        if(!(co_await co::wait(w.ev, first ? 300ms : 1s)) || !w.got) {
+        if(!(co_await co::wait(w.ev, first ? 300ms : timeout)) || !w.got) {
             res.kind = Result::Kind::Timeout;
             if(first && link == LinkState::Up && !opts.no_usb) {
                 rec_event(std::format("no ACK for the first request ({}) in 300 ms", cmd));
@@ -408,15 +410,13 @@ auto Daemon::rcn_hz() const -> double {
 }
 
 namespace {
-// how long a new link is watched closely: on the first link after the HU
-// restarted its USB side (it reset the bus, or it booted), the HU often stops
-// answering 0-6 s after the link-up (it reads one more frame, never ACKs it,
-// and stops reading). a link we re-enumerate ourselves is fine (spec §1.2)
+// how long a new link is watched closely: a link that is up while the HU
+// (re)starts its accessory side dies; it stops sending and reading (spec §1.2)
 constexpr auto link_check_time = 10s;
 
 enum class Probe {
     Rcn,   // RCN stopped: re-subscribe if the HU answers
-    Early, // a new link went silent for 1 s
+    Early, // RCN stopped on a new link: dead, or a client sent CON
     Idle,  // nothing received for 5 s
 };
 
@@ -425,13 +425,11 @@ auto probe_task(Daemon* const d, bool* const busy, const Probe why)
     // CON: a request the HU always ACKs (spec §3). it also cancels the CNR
     // subscriptions, so subscribe again after it. only sent while the HU is
     // silent: a request crossing a frame of the HU loses its ACK
-    const auto r = co_await d->request("CON", {}, ftavn::dseq_single,
-                                       why == Probe::Early ? 0 : 3);
+    const auto early = why == Probe::Early;
+    const auto r     = co_await d->request("CON", {}, ftavn::dseq_single, early ? 0 : 3, true, early ? 300ms : 1s);
     if(d->link == LinkState::Up) {
         if(r.kind == Result::Kind::Timeout) {
-            d->request_reset(why == Probe::Early
-                                 ? "the HU stopped answering after the link-up"
-                                 : "the HU does not answer CON");
+            d->request_reset(early ? "the HU went silent after the link-up" : "the HU does not answer CON");
         } else if(!d->sent_subs.empty()) {
             if(why == Probe::Rcn) {
                 LOG_WARN(logger, "no RCN for 3 s, the HU answers: subscribing again");
@@ -449,7 +447,7 @@ auto probe_task(Daemon* const d, bool* const busy, const Probe why)
 auto Daemon::watchdog_task() -> coop::Async<void> {
     auto probing = false;
     while(true) {
-        co_await coop::sleep(500ms);
+        co_await coop::sleep(100ms);
         const auto now = Clock::now();
         if(opts.no_usb) {
             continue;
@@ -468,15 +466,16 @@ auto Daemon::watchdog_task() -> coop::Async<void> {
             if(probing) {
                 break;
             }
-            const auto want_rcn = sent_subs.contains("RCN");
-            if(want_rcn && now - last_rcn > 3s && now - last_resub > 5s) {
+            const auto rcn = sent_subs.find("RCN");
+            // RCN comes every interval (100 ms: at most 116 ms apart in 41 min)
+            if(rcn != sent_subs.end() && link_verified && now - up_at < link_check_time &&
+               now - last_rx > std::chrono::milliseconds(rcn->second * 2 + 100)) {
+                probing = true;
+                runner->push_task(probe_task(this, &probing, Probe::Early));
+            } else if(rcn != sent_subs.end() && now - last_rcn > 3s && now - last_resub > 5s) {
                 probing    = true;
                 last_resub = now;
                 runner->push_task(probe_task(this, &probing, Probe::Rcn));
-            } else if(now - up_at < link_check_time && now - last_rx > 1s &&
-                      !subs_busy) {
-                probing = true;
-                runner->push_task(probe_task(this, &probing, Probe::Early));
             } else if(now - last_rx > 5s) {
                 probing = true;
                 runner->push_task(probe_task(this, &probing, Probe::Idle));

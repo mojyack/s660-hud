@@ -8,9 +8,10 @@
   Pi 5 の車載モードでは 2026-11-29 に約 17 分、案内の SE と重ねても underrun の警告 0 回: `/data/log/9/dmesg.log`）
 
 ## FTAvn デーモン（`ftavn-daemon.md` §9）
-- こちらから再列挙した link（使う link）が hello を読まずに止まった（2026-11-29 の `/data/log/10/ftavnd.log`: 最初の link を捨てた後の 2 本目。
-  hello の書き込みが 5 s でタイムアウト → 再列挙 → 3 本目で RCN。bind から RCN の購読の ACK まで 8.7 s、log 9 は 2.4 s）。これまでの IG の入れ直し（§8.1）では 2 本目は止まらなかった。
-  使う link でも hello の書き込みが 300 ms ほどで終わらなければ（HU が読んでいない）すぐ再列挙するか決める（書き込みは終わって応答だけ来ない、固まった HU の連打とは分ける）
+- link の作りを変えた（2026-12-02: 「HU 側から始まった link を捨てる」をやめ、どの link も使って hello・最初の要求を 300 ms で見る。若い link が死んだら次の link を 2 s 空ける。spec §1.2 の起動窓）。
+  実車で確かめる: 車載モードの起動から RCN までの時間（`/data/log/N/ftavnd.log`。前の作りは bind から 2.4 / 8.7 / 3.9 / 3.9 / 2.4 s、新しい作りの見込みは約 3.1 s、HU が窓に入らなければ約 1.1 s）、
+  死んだ link が 2 本続かないこと（起動窓の終わりが最初の link の 2 s 後より遅ければ `link_spacing` を延ばす）、HU が点いたままの ftavnd の起動し直し（最初の link をそのまま使う。前の購読の RCN とすれ違わないか）、
+  hello の連打が 2 本続けて hello に答えないときに出て回復すること
 
 ## ナビの測位（`nav-roadmap.md` Phase 4）
 - 実 GNSS（記録・11-27 の走行は `nav-roadmap.md` Phase 4）の残り:
