@@ -4,11 +4,16 @@
 // "payload": .., "t": ..}; TX: {"dir": "TX", "note": "req CNR", "hex": .., "t":
 // ..}
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
 #include <format>
+#include <thread>
 
+#include <unistd.h>
+
+#include "../protocol/rcn.hpp"
 #include "daemon.hpp"
 #include "log.hpp"
 
@@ -96,6 +101,41 @@ auto Daemon::rec_close() -> void {
         fclose(rec);
         rec = nullptr;
     }
+}
+
+namespace {
+auto rec_syncing = std::atomic_bool(false); // not a member: the thread may outlive the Daemon
+} // namespace
+
+auto Daemon::rec_rcn(const ftavn::Frame& f) -> void {
+    if(rec == nullptr) {
+        return;
+    }
+    const auto r = ftavn::decode_rcn(f.payload);
+    if(!r || !r->speed) {
+        return;
+    }
+    if(*r->speed >= 10) {
+        rec_moving = true;
+        return;
+    }
+    if(*r->speed != 0 || !rec_moving || rec_syncing.exchange(true)) {
+        return;
+    }
+    rec_moving = false;
+    fflush(rec);
+    // off this thread: writing back to the SD can take a while
+    const auto fd = dup(fileno(rec));
+    std::thread([fd] {
+        const auto t0 = Clock::now();
+        syncfs(fd);
+        close(fd);
+        LOG_INFO(logger, "stopped: synced in {} ms",
+                 std::chrono::duration_cast<std::chrono::milliseconds>(
+                     Clock::now() - t0)
+                     .count());
+        rec_syncing = false;
+    }).detach();
 }
 
 namespace {

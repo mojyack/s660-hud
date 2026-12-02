@@ -251,6 +251,10 @@ struct Daemon {
     auto rec_tx(const ftavn::Bytes& frame, const std::string& note) -> void;
     auto rec_event(const std::string& text) -> void;
     auto rec_mark_open() -> void;
+    // syncfs when the car stops (RCN speed 10+ km/h, then 0): a power cut loses
+    // only what came after the last stop (ext4's delayed allocation, todo.md)
+    bool rec_moving = false;
+    auto rec_rcn(const ftavn::Frame& f) -> void;
 
     auto run() -> int;
 };

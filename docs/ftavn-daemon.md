@@ -18,7 +18,7 @@ HUD の表示・ギア推定・単位の換算など、使う側の都合は入�
 | 動作モード | 起動オプション `--mode vehicle\|phone`（既定 vehicle = HDMI 用）と、実行中の `{"op":"mode"}` |
 | 権限と起動 | root で動かす。車載モードは `os/etc/late` が起動し、終わったら 1 s 後に起動し直す（2026-11-28 ユーザー）。通常モード（開発）では手で動かす（systemd のユニットは置かない）。ソケットは 0666 |
 | 範囲 | デーモン + 型付きの全メッセージ + ソケット + CLI + アプリの切り替え + ループバックの HU 役。実車は後のセッション |
-| `proto/` | 実車で確認した後にユーザーと決める（まだ消さない） |
+| `proto/` | 当分残す（2026-12-02 ユーザー） |
 
 ## 2. ソース
 ```
@@ -101,6 +101,10 @@ proto/session.py と同じ形式（`app --vehicle-log` と `proto/hud/rcn_feed.p
 - `--log FILE`: 1 つのファイルに追記
 - どちらも、開いたときに `{"event": "open: monotonic <s> boot_id <id>", "t": 0}` を書く（`t` = 0 の CLOCK_MONOTONIC と起動の ID）。
   アプリの `--gnss-log` も同じ時計なので、同じ起動の RCN と GNSS を並べられる（車載モードの時計は 1970 年から始まる）
+- 停車で `syncfs`（2026-12-02）: 記録中に RCN の speed が 10 km/h 以上になった後 0 になったら、記録のファイルシステムをディスクに書き出す（別スレッド、
+  前の書き出しが終わっていなければ飛ばす。ログ（INFO）に `stopped: synced in N ms`）。電源断で記録の末尾が NUL になり、最後の書き込みから 20〜30 s 分が
+  消えていた（2026-11-29 の `/data/log/9`・`10`。ext4 の遅延割り当て）ので、失うのを最後の停車の後だけにする。同じ `/data` の `gnss.log`・`dmesg.log`・`ftavnd.log` も書き出される。
+  確認（2026-12-02、x86、dummy_hcd、`hu-sim --rcn-log var/captures/drive3/drive-150631-1.jsonl --rcn-from 2550`）: 停車の RCN で 1 回だけ書き出し、未 ACK 0
 
 ## 4. ソケット
 `/run/ftavn.sock`、0666。1 行 1 JSON オブジェクト（UTF-8、`\n` 区切り）。1 行 16 MB まで。つないだ直後に
@@ -256,7 +260,6 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # オフライン: ログ�
 
 ## 9. 残っていること
 - phone モード: PDI → PSN(0) → CDR と IMR が来ないときの PSN(2) は実車で確認、IMR が来ず画像は未確認（§8.1）
-- `proto/` を消すかどうか（todo.md）
 
 実車での最初の確認（ユーザーが車にいて、確認を取ってから）:
 ```sh

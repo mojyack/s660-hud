@@ -40,7 +40,7 @@
   - `S660_LOG_MIN_FREE=2G`（既定。`K` `M` `G` か KiB の数）: late が起動時に、`/data` の空きがこれより少ない間、番号の小さい起動のディレクトリから消す
     （今の起動の分は消さない。値が読めないときは既定、`df` が失敗したら何も消さない）。走行中は消さない
   - 中身: `dmesg.log`（カーネル・init・アプリ・late。`dmesg -w`）、`ftavnd.log`（ftavnd の出力）、`drives/`（ftavnd の記録 drive-HHMMSS-N.jsonl）、
-    `gnss.log`（GNSS を使うとき（`NAV_GNSS=none` 以外）、アプリの NMEA。ATGM336H の 10 Hz で約 3.5 kB/s = 1 時間 13 MB）。書き続けるので ACC OFF の電源断で失うのは最後の数秒（ext4 の commit）
+    `gnss.log`（GNSS を使うとき（`NAV_GNSS=none` 以外）、アプリの NMEA。ATGM336H の 10 Hz で約 3.5 kB/s = 1 時間 13 MB）。ACC OFF の電源断で失うのは最後の停車の後の分（ftavnd が停車で `/data` を `syncfs` する: `ftavn-daemon.md` §3.5）。それより後は末尾が NUL になることがある（読むときは `tr -d '\0'`）
   - 量: 走行 1 時間で約 35 MB（ほとんど RCN の記録。2026-11-27 の 41 分で 21.8 MB）。`/data`（35 GB）で約 900 時間分
 - **GNSS**（2026-12-02）: UART（GPIO14/15、Zero 2W では mini UART の ttyS0。Bluetooth は PL011 のまま）は GNSS 受信機（ATGM336H）専用で、コンソールにしない
   （cmdline に `console=serial0` なし、通常モードの serial-getty も出ない）。`enable_uart=1` は残す（mini UART のボーレートが従うコアクロックを固定する）。

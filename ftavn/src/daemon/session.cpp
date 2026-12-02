@@ -236,6 +236,7 @@ auto Daemon::on_frame(ftavn::Frame f, const ftavn::Bytes& raw) -> void {
                std::format("auto-ACK {}", f.cmd));
     if(f.cmd == "RCN") {
         last_rcn = last_rx;
+        rec_rcn(f);
         rcn_times.push_back(last_rx);
         while(rcn_times.size() > 64) {
             rcn_times.pop_front();
