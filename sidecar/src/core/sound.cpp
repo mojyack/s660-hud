@@ -12,26 +12,36 @@
 namespace {
 constexpr auto pi2 = 2.0 * std::numbers::pi;
 
-// append a sine tone of `freq` Hz for `dur` seconds with a short attack and an
-// exponential decay, at amplitude `amp`, starting at time offset `at` seconds.
-auto tone(std::vector<float>& buf, const int rate, const double at, const double dur,
-          const double freq, const double amp, const double decay = 8.0, const double square_mix = 0.0) -> void {
+// add a note at time `at` (s) for `dur` s: a sine of `freq` Hz whose pitch
+// starts `drop` x higher and settles within ~4 ms (a mallet / a pop), plus a
+// partial at `partial` x freq (relative amplitude `pamp`, its own decay); a
+// 1.5 ms attack, exponential decays, a 20 ms release ending at 0 (no click)
+struct Note {
+    double freq, amp, dur;
+    double decay   = 9;
+    double partial = 3.9, pamp = 0.18, pdecay = 40; // the marimba's 4th-ish overtone
+    double drop = 0.15;
+};
+
+auto note(std::vector<float>& buf, const int rate, const double at, const Note& n) -> void {
     const auto start = size_t(at * rate);
-    const auto n     = size_t(dur * rate);
-    if(buf.size() < start + n) {
-        buf.resize(start + n, 0.0f);
+    const auto len   = size_t(n.dur * rate);
+    if(buf.size() < start + len) {
+        buf.resize(start + len, 0.0f);
     }
-    for(auto i = size_t(0); i < n; i += 1) {
-        const auto t   = double(i) / rate;
-        const auto atk = std::min(1.0, t / 0.005);                        // 5 ms attack
-        const auto rel = std::min(1.0, double(n - 1 - i) / rate / 0.015); // 15 ms release, ends at 0 (no click)
-        const auto env = atk * rel * std::exp(-decay * t);
-        const auto s   = std::sin(pi2 * freq * t);
-        const auto sq  = s >= 0 ? 1.0 : -1.0;
-        const auto v   = (s * (1.0 - square_mix) + sq * square_mix) * env * amp;
-        buf[start + i] += float(v);
+    auto ph = 0.0, ph2 = 0.0;
+    for(auto i = size_t(0); i < len; i += 1) {
+        const auto t = double(i) / rate;
+        const auto f = n.freq * (1 + n.drop * std::exp(-t / 0.004));
+        ph += pi2 * f / rate;
+        ph2 += pi2 * f * n.partial / rate;
+        const auto atk = std::min(1.0, t / 0.0015);
+        const auto rel = std::min(1.0, double(len - 1 - i) / rate / 0.02);
+        const auto v   = std::sin(ph) * std::exp(-n.decay * t) + n.pamp * std::sin(ph2) * std::exp(-n.pdecay * t);
+        buf[start + i] += float(v * atk * rel * n.amp);
     }
 }
+
 } // namespace
 
 auto se_name(const Se kind) -> const char* {
@@ -56,37 +66,31 @@ auto se_name(const Se kind) -> const char* {
 }
 
 auto Sound::init(const bool open_device) -> void {
-    // --- synthesize ---
-    auto& prenotice = pcm[size_t(Se::prenotice)];
-    tone(prenotice, rate, 0.00, 0.22, 784.0, 0.35);  // G5
-    tone(prenotice, rate, 0.18, 0.40, 1046.5, 0.35); // C6 (rising = "heads up")
-
-    auto& imminent = pcm[size_t(Se::imminent)];
-    for(auto i = 0; i < 3; i += 1) {                              // three quick higher beeps = act soon
-        tone(imminent, rate, i * 0.13, 0.11, 1174.7, 0.33, 14.0); // D6
+    // --- synthesize --- (marimba-like notes, soft attacks. Each keeps its
+    // shape: rising, three quick, falling, ...)
+    constexpr auto a5 = 880.0, c6 = 1046.5, d6 = 1174.7, e6 = 1318.5, g5 = 784.0, g6 = 1568.0, c7 = 2093.0;
+    const auto     mallet = [&](const Se kind, const double at, const double freq, const double amp, const double dur = 0.35, const double decay = 9) {
+        note(pcm[size_t(kind)], rate, at, {.freq = freq, .amp = amp * 1.15, .dur = dur, .decay = decay});
+    };
+    mallet(Se::prenotice, 0.00, g5, 0.30); // rising = "heads up"
+    mallet(Se::prenotice, 0.16, c6, 0.30);
+    for(auto i = 0; i < 3; i += 1) { // three quick higher notes = act soon
+        mallet(Se::imminent, i * 0.13, d6, 0.26, 0.2, 14);
     }
-
-    auto& pass = pcm[size_t(Se::pass)];
-    tone(pass, rate, 0.0, 0.12, 880.0, 0.25, 16.0); // short soft blip
-
-    auto& reroute = pcm[size_t(Se::reroute)];
-    tone(reroute, rate, 0.00, 0.20, 1318.5, 0.30, 7.0, 0.25); // E6 (buzzier)
-    tone(reroute, rate, 0.18, 0.34, 880.0, 0.30, 7.0, 0.25);  // A5 (descending = warning)
-
-    auto& arrive = pcm[size_t(Se::arrive)];
-    tone(arrive, rate, 0.00, 0.30, 1046.5, 0.30, 5.0); // C6
-    tone(arrive, rate, 0.14, 0.30, 1318.5, 0.30, 5.0); // E6
-    tone(arrive, rate, 0.28, 0.55, 1568.0, 0.32, 4.0); // G6 (major arpeggio)
-
-    // enforcement point: E6 / C6 alternating, a little square (alarm-like,
-    // unlike any guidance sound; docs/enforcement.md)
-    auto& enf_first = pcm[size_t(Se::enf_first)];
+    mallet(Se::pass, 0, a5, 0.24, 0.18, 16); // one short note
+    mallet(Se::reroute, 0.00, e6, 0.28);     // descending = something changed
+    mallet(Se::reroute, 0.17, a5, 0.28, 0.45);
+    mallet(Se::arrive, 0.00, c6, 0.26); // major arpeggio, the top note rings
+    mallet(Se::arrive, 0.13, e6, 0.26);
+    mallet(Se::arrive, 0.26, g6, 0.26);
+    mallet(Se::arrive, 0.39, c7, 0.24, 0.8, 4);
+    // enforcement point: E6 / C6 alternating (alarm-like, unlike any guidance
+    // sound; docs/enforcement.md); over the limit: faster and longer
     for(auto i = 0; i < 4; i += 1) {
-        tone(enf_first, rate, i * 0.14, 0.13, i % 2 == 0 ? 1318.5 : 1046.5, 0.28, 6.0, 0.3);
+        mallet(Se::enf_first, i * 0.14, i % 2 == 0 ? e6 : c6, 0.28, 0.2, 11);
     }
-    auto& enf_over = pcm[size_t(Se::enf_over)]; // the same, faster and longer
     for(auto i = 0; i < 6; i += 1) {
-        tone(enf_over, rate, i * 0.10, 0.09, i % 2 == 0 ? 1318.5 : 1046.5, 0.28, 6.0, 0.3);
+        mallet(Se::enf_over, i * 0.10, i % 2 == 0 ? e6 : c6, 0.28, 0.15, 14);
     }
 
     // --- device ---
