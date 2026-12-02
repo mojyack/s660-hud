@@ -4,6 +4,8 @@ utilize HONDA S660's center display in three ways:
 2. music player
 3. car navigation
 
+before working on this project, read AGENTS.d/{common,project,local}/AGENTS.md.
+
 # directory layout
 single native C++ app built from nav; HUD and music player are added to it as features.
 the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd; the app reads it over a Unix socket.
@@ -55,12 +57,6 @@ the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd
 ## source layout rules
 - put a module in sidecar/src/core/ only when more than one screen uses it; otherwise keep it in its feature dir.
 - create a feature dir when its implementation starts, not before.
-
-# rules
-- no workaround without asking user.
-- to avoid redoing work, ask user for any uncertains.
-- use only english in git-tracked files.
-- keep tests/ complete.
 
 # HU UI: animate every change
 everything drawn on the head unit (nav, HUD, music, notices) must change smoothly, never in a single frame:
