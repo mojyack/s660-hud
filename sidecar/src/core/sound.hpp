@@ -27,6 +27,8 @@ enum class Se {
     arrive,    // 到着
     enf_first, // 取締り地点の警告: 始まり
     enf_over,  // ... 速度超過のまま 1 km / 500 m / 200 m
+    key_done,  // a Free3 key did something
+    key_noop,  // ... did nothing (at the end, nothing to do)
     count,
 };
 

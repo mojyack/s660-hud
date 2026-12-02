@@ -19,6 +19,7 @@
 #include "core/render/text.hpp"
 #include "core/sound.hpp"
 #include "hud/hud-screen.hpp"
+#include "key-feedback.hpp"
 #include "key-gesture.hpp"
 #include "music/music-screen.hpp"
 #include "music/stream.hpp"
@@ -66,6 +67,7 @@ struct App {
     SimClock                  clock;
     NavScreen                 nav;
     Toasts                    toasts;
+    KeyFeedback               key_feedback; // what a Free3 key did
     Library                   library;
     std::future<Library>      library_scan; // --music, on a worker thread
     Player                    player;
@@ -129,6 +131,7 @@ struct App {
     auto hu_mode_name() const -> const char*; // auto / hud / nav / music
     auto screen_key(const std::string& key) -> bool;
     auto key_action(KeyButton button, KeyGesture gesture) -> void;
+    auto key_notice(Screen where, std::string text, LineIcon icon, Color accent, bool sound_ = true, std::string sub = {}) -> void;
     auto route_action() -> std::string; // the hold of the right key; what it did, for the log
     auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;

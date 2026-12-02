@@ -4,7 +4,7 @@
 ナビの未決事項は `nav-roadmap.md` §6 にある。
 
 ## キー操作（`keyboard-control.md`）
-- 割り当ては決定（2026-12-02）。アクションの層（キー `1`〜`9`）は実装済み。次: Z / X / C での模擬（計画は `var/keyboard-control-roadmap.md`、git の外）。実機の Free3 は未着
+- 割り当ては決定（2026-12-02）。アクションの層（キー `1`〜`9`）、Z / X / C での模擬、HU の表示と音（「Feedback」）は実装済み。次: 共有の 60 秒での失効とその表示（計画は `var/keyboard-control-roadmap.md` の 2b、git の外）。実機の Free3 は未着
 
 ## 音楽
 - 音声: Zero 2W で HU の HDMI に長く（1 曲以上）鳴らして音切れが無いか（Zero 2W の画面なしでは約 70 秒で 0 回。

@@ -71,6 +71,7 @@ executable(
     files(
         'src/main.cpp',
         'src/app.cpp',
+        'src/key-feedback.cpp',
         'src/core/sound.cpp',
         'src/core/toast.cpp',
         'src/core/line-icons.cpp',

@@ -346,17 +346,48 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
     constexpr auto buttons  = std::array{"left", "center", "right"};
     constexpr auto gestures = std::array{"tap", "double", "hold"};
     const auto     screen   = hu_screen();
-    const auto     jump     = [&](const std::optional<Screen> mode) {
-        hu_mode = mode;
+    using I                 = LineIcon;
+    // what the HU shows and plays for it (docs/keyboard-control.md "Feedback")
+    const auto done = [&] { sound.play(Se::key_done, clock.sim_time); };
+    const auto noop = [&](std::string text) {
+        key_feedback.pill(std::move(text), I::alert, colors::orange);
+        sound.play(Se::key_noop, clock.sim_time);
+    };
+    const auto jump = [&](const std::optional<Screen> mode) {
+        const auto was_auto = !hu_mode;
+        hu_mode             = mode;
+        if(mode) {
+            done(); // the screen dips: no more is needed
+        } else if(was_auto) {
+            noop("すでに自動切替");
+        } else {
+            if(hu_screen() == screen) {
+                key_feedback.pill("自動切替", I::check, colors::green);
+            }
+            done();
+        }
         return std::format("hu={}", hu_mode_name());
     };
     const auto zoom = [&](const int d) {
-        nav.zoom_step = std::clamp(nav.zoom_step + d, -2, 2);
+        const auto old = std::exchange(nav.zoom_step, std::clamp(nav.zoom_step + d, -2, 2));
+        key_feedback.zoom(nav.zoom_step, old == nav.zoom_step);
+        sound.play(old == nav.zoom_step ? Se::key_noop : Se::key_done, clock.sim_time);
         return std::format("zoom={}", nav.zoom_step);
     };
     const auto volume = [&](const int d) {
-        player.level = std::clamp(player.level + d, 0, 100);
+        const auto old = std::exchange(player.level, std::clamp(player.level + d, 0, 100));
+        key_feedback.volume(player.level, old == player.level);
+        if(old == player.level) {
+            sound.play(Se::key_noop, clock.sim_time); // a change is heard in the music itself
+        }
         return std::format("level={}", player.level);
+    };
+    const auto skip = [&](const bool next) {
+        next ? player.next() : player.prev();
+        if(player.track() == nullptr) { // else the track toast / the music screen shows it
+            key_notice(Screen::music, "曲がありません", I::alert, colors::orange);
+        }
+        return std::format("{} track: {}", next ? "next" : "prev", player.track() != nullptr ? player.track()->title : "none");
     };
     auto result = std::string();
     switch(gesture) {
@@ -379,12 +410,10 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
             result = jump(screen == Screen::music ? Screen::nav : Screen::music);
             break;
         case KeyButton::center:
-            player.next();
-            result = std::format("next track: {}", player.track() != nullptr ? player.track()->title : "none");
+            result = skip(true);
             break;
         case KeyButton::right:
-            player.prev();
-            result = std::format("prev track: {}", player.track() != nullptr ? player.track()->title : "none");
+            result = skip(false);
             break;
         }
         break;
@@ -395,7 +424,12 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
             break;
         case KeyButton::center:
             player.paused = !player.paused;
-            result        = std::format("paused={}", player.paused);
+            if(player.track() == nullptr) {
+                key_notice(Screen::music, "曲がありません", I::alert, colors::orange);
+            } else if(shown_screen != Screen::music) { // the music screen shows it on the cover; no sound: the music itself is heard
+                key_notice(Screen::music, player.paused ? "一時停止" : "再生", player.paused ? I::pause : I::play, colors::cyan, false);
+            }
+            result = std::format("paused={}", player.paused);
             break;
         case KeyButton::right:
             result = route_action();
@@ -408,20 +442,40 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
 
 // with a destination: cancel; else guide to the waiting share, else to the first saved place
 auto App::route_action() -> std::string {
+    using I = LineIcon;
     if(nav.have_dest) {
+        key_notice(Screen::nav, "案内を中止", I::xmark, colors::orange);
         nav.cancel_route();
         return "route cancelled";
     }
+    const auto guide = [&](const LatLon& ll, const std::string& name, const std::string& addr) {
+        phone.guide_to(ll, name, addr);
+        key_notice(Screen::nav, "案内開始", I::location, colors::cyan, true, name);
+    };
     if(const auto s = std::exchange(phone.share, std::nullopt)) {
-        phone.guide_to(s->ll, s->name, s->addr);
+        guide(s->ll, s->name, s->addr);
         return std::format("guide to the share '{}'", s->name);
     }
     if(!phone.places.empty()) {
         const auto& p = phone.places.front();
-        phone.guide_to(p.ll, p.name, p.addr);
+        guide(p.ll, p.name, p.addr);
         return std::format("guide to the place '{}'", p.name);
     }
+    key_notice(Screen::nav, "案内先がありません", I::alert, colors::orange);
     return "nothing: no share, no saved place";
+}
+
+// a key's result that belongs to `where`: there the pill ("text: sub"),
+// elsewhere a toast (sub: its second line, none: one line); the done / no-op sound unless !sound_
+auto App::key_notice(const Screen where, std::string text, const LineIcon icon, const Color accent, const bool sound_, std::string sub) -> void {
+    if(sound_) {
+        sound.play(icon == LineIcon::alert ? Se::key_noop : Se::key_done, clock.sim_time);
+    }
+    if(shown_screen == where) {
+        key_feedback.pill(sub.empty() ? std::move(text) : text + ": " + sub, icon, accent);
+    } else {
+        toasts.show(Toast{.title = std::move(text), .sub = std::move(sub), .icon = icon, .accent = accent, .duration = 3});
+    }
 }
 
 // HU screen keys: the phone's screen buttons (auto / hud / nav / music)
@@ -694,6 +748,8 @@ auto App::frame(const double real_dt) -> void {
     }
     toasts.now += real_dt;
     toasts.draw(*renderer, text);
+    key_feedback.update(real_dt);
+    key_feedback.draw(*renderer, text);
     stat_map_ns += nav.prof_map_ns;
     stat_map_max_ns = std::max(stat_map_max_ns, nav.prof_map_ns);
 

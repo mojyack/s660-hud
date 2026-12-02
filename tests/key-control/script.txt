@@ -1,66 +1,67 @@
 # every cell of the key table (docs/keyboard-control.md) through the Free3 codes 1..9
 # (1-3 left, 4-6 center, 7-9 right; tap / double / hold each). run.sh compares the
-# app's "key ..." log lines with the "#=" comments, in order.
+# app's "key ..." log lines with the "#=" comments, in order; [done] / [noop] / [none]:
+# the key sound played (docs/keyboard-control.md "Feedback")
 0 POST /debug/position {"lat":33.835633,"lon":132.761567}
 # screen jumps (auto with no destination shows the HUD)
-1 1     #= left tap on hud: hu=nav
-2 1     #= left tap on nav: hu=hud
-3 2     #= left double on hud: hu=music
-4 1     #= left tap on music: hu=hud
-5 2     #= left double on hud: hu=music
-6 2     #= left double on music: hu=nav
-7 2     #= left double on nav: hu=music
-8 3     #= left hold on music: hu=auto
+1 1     #= left tap on hud: hu=nav [done]
+2 1     #= left tap on nav: hu=hud [done]
+3 2     #= left double on hud: hu=music [done]
+4 1     #= left tap on music: hu=hud [done]
+5 2     #= left double on hud: hu=music [done]
+6 2     #= left double on music: hu=nav [done]
+7 2     #= left double on nav: hu=music [done]
+8 3     #= left hold on music: hu=auto [done]
 # HUD: volume (80 at start), tracks, play / pause
-9 4     #= center tap on hud: level=70
-10 7    #= right tap on hud: level=80
-11 7    #= right tap on hud: level=90
-12 7    #= right tap on hud: level=100
-13 7    #= right tap on hud: level=100
-14 5    #= center double on hud: next track: none
-15 8    #= right double on hud: prev track: none
-16 6    #= center hold on hud: paused=true
-17 6    #= center hold on hud: paused=false
+9 4     #= center tap on hud: level=70 [none]
+10 7    #= right tap on hud: level=80 [none]
+11 7    #= right tap on hud: level=90 [none]
+12 7    #= right tap on hud: level=100 [none]
+13 7    #= right tap on hud: level=100 [noop]
+14 5    #= center double on hud: next track: none [noop]
+15 8    #= right double on hud: prev track: none [noop]
+16 6    #= center hold on hud: paused=true [noop]
+17 6    #= center hold on hud: paused=false [noop]
 # nav: zoom, clamped at -2..2
 18 F3
-19 4    #= center tap on nav: zoom=1
-20 4    #= center tap on nav: zoom=2
-21 4    #= center tap on nav: zoom=2
-22 7    #= right tap on nav: zoom=1
-23 7    #= right tap on nav: zoom=0
-24 7    #= right tap on nav: zoom=-1
-25 7    #= right tap on nav: zoom=-2
-26 7    #= right tap on nav: zoom=-2
-27 5    #= center double on nav: next track: none
-28 8    #= right double on nav: prev track: none
-29 6    #= center hold on nav: paused=true
-30 3    #= left hold on nav: hu=auto
+19 4    #= center tap on nav: zoom=1 [done]
+20 4    #= center tap on nav: zoom=2 [done]
+21 4    #= center tap on nav: zoom=2 [noop]
+22 7    #= right tap on nav: zoom=1 [done]
+23 7    #= right tap on nav: zoom=0 [done]
+24 7    #= right tap on nav: zoom=-1 [done]
+25 7    #= right tap on nav: zoom=-2 [done]
+26 7    #= right tap on nav: zoom=-2 [noop]
+27 5    #= center double on nav: next track: none [noop]
+28 8    #= right double on nav: prev track: none [noop]
+29 6    #= center hold on nav: paused=true [noop]
+30 3    #= left hold on nav: hu=auto [done]
 # music: volume down to the end
 31 F4
-32 4    #= center tap on music: level=90
-33 5    #= center double on music: next track: none
-34 8    #= right double on music: prev track: none
-35 6    #= center hold on music: paused=false
-36 4    #= center tap on music: level=80
-37 4    #= center tap on music: level=70
-38 4    #= center tap on music: level=60
-39 4    #= center tap on music: level=50
-40 4    #= center tap on music: level=40
-41 4    #= center tap on music: level=30
-42 4    #= center tap on music: level=20
-43 4    #= center tap on music: level=10
-44 4    #= center tap on music: level=0
-45 4    #= center tap on music: level=0
+32 4    #= center tap on music: level=90 [none]
+33 5    #= center double on music: next track: none [noop]
+34 8    #= right double on music: prev track: none [noop]
+35 6    #= center hold on music: paused=false [noop]
+36 4    #= center tap on music: level=80 [none]
+37 4    #= center tap on music: level=70 [none]
+38 4    #= center tap on music: level=60 [none]
+39 4    #= center tap on music: level=50 [none]
+40 4    #= center tap on music: level=40 [none]
+41 4    #= center tap on music: level=30 [none]
+42 4    #= center tap on music: level=20 [none]
+43 4    #= center tap on music: level=10 [none]
+44 4    #= center tap on music: level=0 [none]
+45 4    #= center tap on music: level=0 [noop]
 # route action: nothing -> saved place -> cancel -> share -> cancel -> saved place (the share was used)
-46 9    #= right hold on music: nothing: no share, no saved place
+46 9    #= right hold on music: nothing: no share, no saved place [noop]
 47 F1
 48 POST /places {"lat":33.852064,"lon":132.786433,"name":"道後温泉本館"}
-49 9    #= right hold on hud: guide to the place '道後温泉本館'
-55 9    #= right hold on nav: route cancelled
+49 9    #= right hold on hud: guide to the place '道後温泉本館' [done]
+55 9    #= right hold on nav: route cancelled [done]
 56 POST /share {"url":"x","name":"松山城","fallback_lat":33.845628,"fallback_lon":132.765569}
-57 9    #= right hold on hud: guide to the share '松山城'
-63 9    #= right hold on nav: route cancelled
-64 9    #= right hold on hud: guide to the place '道後温泉本館'
-70 3    #= left hold on nav: hu=auto
-71 1    #= left tap on nav: hu=hud
-72 9    #= right hold on hud: route cancelled
+57 9    #= right hold on hud: guide to the share '松山城' [done]
+63 9    #= right hold on nav: route cancelled [done]
+64 9    #= right hold on hud: guide to the place '道後温泉本館' [done]
+70 3    #= left hold on nav: hu=auto [noop]
+71 1    #= left tap on nav: hu=hud [done]
+72 9    #= right hold on hud: route cancelled [done]

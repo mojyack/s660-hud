@@ -1,7 +1,8 @@
 #!/bin/sh
 # usage: run.sh [BUILD_DIR]   (default sidecar/build; run where the binary runs)
 # every cell of the key table through --script; passes when the app's "key" log
-# lines match the "#=" comments of script.txt
+# lines, each with the key sound it played ([done] / [noop] / [none]), match the
+# "#=" comments of script.txt
 here=$(cd "$(dirname "$0")" && pwd)
 sidecar=$here/../../sidecar
 bin=${1:-$sidecar/build}/sidecar
@@ -17,7 +18,12 @@ echo '[]' > "$tmp/data/places.json"
 
 "$bin" --display none --http-port 0 --data "$tmp/data" --script "$here/script.txt" --max-sim-time 75 > "$tmp/log" 2>&1
 sed -n 's/.*#= //p' "$here/script.txt" > "$tmp/want"
-sed -e 's/\x1b\[[0-9;]*m//g' "$tmp/log" | sed -n 's/.* key \(\(left\|center\|right\) .*\)/\1/p' > "$tmp/got"
+# each action with the key sound it played ("SE key-done" / "SE key-noop", logged
+# just before the action's line), or none
+sed -e 's/\x1b\[[0-9;]*m//g' "$tmp/log" | awk '
+    / SE key-/ { se = $0; sub(/.* SE key-/, "", se); sub(/ .*/, "", se) }
+    / key (left|center|right) / { line = $0; sub(/.* key /, "", line); print line " [" (se == "" ? "none" : se) "]"; se = "" }
+' > "$tmp/got"
 if diff "$tmp/want" "$tmp/got"; then
     echo "key-control: ok ($(wc -l < "$tmp/want") actions)"
 else

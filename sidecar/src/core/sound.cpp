@@ -42,6 +42,10 @@ auto note(std::vector<float>& buf, const int rate, const double at, const Note& 
     }
 }
 
+// a soft pop (the keys): a bigger pitch drop, no overtone
+auto pop(const double freq, const double amp, const double dur, const double decay) -> Note {
+    return {.freq = freq, .amp = amp, .dur = dur, .decay = decay, .pamp = 0, .drop = 0.6};
+}
 } // namespace
 
 auto se_name(const Se kind) -> const char* {
@@ -60,14 +64,18 @@ auto se_name(const Se kind) -> const char* {
         return "enf-first";
     case Se::enf_over:
         return "enf-over";
+    case Se::key_done:
+        return "key-done";
+    case Se::key_noop:
+        return "key-noop";
     default:
         return "?";
     }
 }
 
 auto Sound::init(const bool open_device) -> void {
-    // --- synthesize --- (marimba-like notes, soft attacks. Each keeps its
-    // shape: rising, three quick, falling, ...)
+    // --- synthesize --- (marimba-like notes, soft attacks; the keys' pops are
+    // the same voice. Each keeps its shape: rising, three quick, falling, ...)
     constexpr auto a5 = 880.0, c6 = 1046.5, d6 = 1174.7, e6 = 1318.5, g5 = 784.0, g6 = 1568.0, c7 = 2093.0;
     const auto     mallet = [&](const Se kind, const double at, const double freq, const double amp, const double dur = 0.35, const double decay = 9) {
         note(pcm[size_t(kind)], rate, at, {.freq = freq, .amp = amp * 1.15, .dur = dur, .decay = decay});
@@ -92,6 +100,11 @@ auto Sound::init(const bool open_device) -> void {
     for(auto i = 0; i < 6; i += 1) {
         mallet(Se::enf_over, i * 0.10, i % 2 == 0 ? e6 : c6, 0.28, 0.15, 14);
     }
+    // keys (docs/keyboard-control.md "Feedback"): far shorter and softer than
+    // any guidance sound: a pop when done, two low pops (A3, G3) for a no-op
+    note(pcm[size_t(Se::key_done)], rate, 0, pop(1200, 0.30, 0.06, 60));
+    note(pcm[size_t(Se::key_noop)], rate, 0.00, pop(220, 0.40, 0.10, 28));
+    note(pcm[size_t(Se::key_noop)], rate, 0.11, pop(196, 0.40, 0.10, 28));
 
     // --- device ---
     if(!open_device) {

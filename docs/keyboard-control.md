@@ -44,9 +44,9 @@ The HU must show that a share is waiting and the time left (design: mock first).
 - `App::key_action(KeyButton, KeyGesture)` (`sidecar/src/app.cpp`) is the table, switched on `hu_screen()`;
   `App::route_action()` is the right hold. Starting guidance goes through `PhoneApi::guide_to()`, the body of `POST /dest`;
   a share used by the key is cleared (as the phone's `DELETE /share` after `POST /dest`).
-- Every action logs `key <button> <gesture> on <screen>: <result>`; no HU feedback yet (no-ops included: zoom / volume at the end,
-  no share and no saved place).
-- Test: `tests/key-control/run.sh [BUILD_DIR]` runs every cell with `--display none --script` and compares the log lines.
+- Every action logs `key <button> <gesture> on <screen>: <result>`, and shows / plays what it did (see "Feedback").
+- Test: `tests/key-control/run.sh [BUILD_DIR]` runs every cell with `--display none --script` and compares the log lines,
+  each with the key sound it played (`SE key-done` / `SE key-noop` before it, or none).
 - Dev keyboard simulation: `Z` / `X` / `C` = left / center / right (kms and wayland, not `--script`).
   `Display::on_key(code, pressed)` passes press and release (kms drops auto repeat); other keys act on press only.
   `KeyGestureDetector` (`sidecar/src/key-gesture.hpp`, one per key, independent) turns them into gestures in real time
@@ -56,6 +56,41 @@ The HU must show that a share is waiting and the time left (design: mock first).
   - tap: no second press within `double_s` of the release (so a tap comes `double_s` late)
   - after a hold or a double tap nothing more until the release (a long second press is only the double)
   `hold_s` / `double_s` are the knobs to match to the Free3 once it arrives. Test: `key-gesture-test.cpp` (meson test `key-gesture`).
+
+## Feedback
+Every press tells what it did (or why nothing happened) by screen and sound, so it works without looking.
+Decided with the user on 2026-12-02 (mock videos in `var/`); code: `App::key_action` / `route_action` / `key_notice`,
+`KeyFeedback` (`sidecar/src/key-feedback.*`), the sounds in `core/sound.cpp`.
+
+| Result | Shown | Sound |
+|---|---|---|
+| jump to HUD / Nav / Music, auto that changes the screen | nothing more (the screen dip) | done |
+| auto, the screen stays (auto picks the screen shown) | pill 「自動切替」 | done |
+| auto when already auto | pill 「すでに自動切替」 | no-op |
+| zoom in / out | zoom gauge | done |
+| zoom at the end (+2 / -2) | zoom gauge, amber + shake | no-op |
+| volume -10 / +10 | volume gauge | none (the music is heard) |
+| volume at the end (0 / 100) | volume gauge, amber + shake | no-op |
+| next / prev track | the track toast (Nav / HUD; the music screen shows it) | none |
+| pause / resume | Music: nothing (the cover shows it); else toast 「一時停止」 / 「再生」 | none |
+| next / prev / pause with no tracks | 「曲がありません」 | no-op |
+| route: cancel | 「案内を中止」 | done |
+| route: guide to the share / the first saved place | 「案内開始」 + the name | done |
+| route: no share, no saved place | 「案内先がありません」 | no-op |
+
+- Where: a message about guidance belongs to Nav, one about playback to Music. On that screen it is a pill at the bottom
+  center (icon + text, 「案内開始: <name>」); on the other screens the toast (top left, 3 s; two lines only for 案内開始 + the name).
+  The auto pills show on every screen.
+- Pill: slides up 12 px and fades in, stays 1.2 s after the last press, out in 0.25 s; a new text crossfades (0.15 s) and the
+  width eases. Gauges: at the right edge, slide in from the right (same timing); one widget at a time (a new one replaces the other).
+  - zoom: + / − line icons and five steps; a white capsule slides to the step
+  - volume: ten capsules from the bottom, each grows from a dot to full width as the level passes it (white; the level eases)
+  - a no-op turns the widget amber and shakes it (5 px, 0.35 s)
+- Icons: line icons (`core/line-icons.*`): circled check (done), circled x (cancel), the nav arrow (guidance), a warning
+  triangle (no-op), pause, play. The look is the one of every overlay (`docs/nav-decisions.md` #40).
+- Sounds: `Se::key_done` a soft pop (~1.2 kHz with a pitch drop, 60 ms), `Se::key_noop` two low pops (A3, G3). Like every effect
+  they duck the music while they play; volume changes and playback make none (the music itself answers).
+- Screen jumps by key go through `hu_mode`, the same as the phone's switch: the same dip (`screen_dip`).
 
 ## Left on the phone
 - reroute: the tracker reroutes by itself when the car leaves the route; from the same spot with the same options it gives the same route
