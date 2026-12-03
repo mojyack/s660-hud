@@ -208,6 +208,13 @@ auto PhoneApi::persist_task() -> coop::Async<void> {
     }
 }
 
+auto PhoneApi::expire_share() -> void {
+    if(share && app->real_now - share->at >= share_s - 1e-3) { // 1 ms: real_now is a sum of frame times
+        LOG_INFO(logger, "phone: share '{}' expired", share->name);
+        share.reset();
+    }
+}
+
 auto PhoneApi::state() const -> json {
     const auto& nav   = app->nav;
     const auto  here  = nav.last_fix.pos;
@@ -245,7 +252,8 @@ auto PhoneApi::state() const -> json {
             {"lat", share->ll.lat},
             {"lon", share->ll.lon},
             {"approx", share->approx},
-            {"age_s", (ticks_ns() - share->at_ns) / 1'000'000'000ull},
+            {"age_s", int(app->real_now - share->at)},
+            {"left_s", std::max(0.0, share->at + share_s - app->real_now)},
             {"dist_m", geo::distance_m(here, share->ll)},
         };
     }
@@ -459,8 +467,8 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         if(s.name.empty()) {
             s.name = s.addr.empty() ? "共有された地点" : s.addr;
         }
-        s.at_ns = ticks_ns();
-        share   = s;
+        s.at  = app->real_now;
+        share = s;
         LOG_INFO(logger, "phone: share '{}' / '{}' {:.6f},{:.6f}{}", s.name, s.addr, s.ll.lat, s.ll.lon, s.approx ? " (fallback)" : "");
         return text(200, std::format("ナビに送りました: {}{}", s.name, s.approx ? "（住所から推定した位置）" : ""));
     }

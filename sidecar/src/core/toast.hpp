@@ -1,38 +1,49 @@
 #pragma once
-#include <optional>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "colors.hpp"
 #include "line-icons.hpp"
 #include "render/renderer.hpp"
 #include "render/text.hpp"
 
-// A short notification over any screen (arrival, the song that started, ...):
+// A short notification over any screen (arrival, the song that started, a shared place, ...):
 // an icon (or a picture), a title and a sub line, and a gauge showing the time until it goes.
-// One at a time; a new one replaces the current one. Timed on real time.
 struct Toast {
     std::string title;
     std::string sub;
     LineIcon    icon     = LineIcon::check;
     Color       accent   = colors::green;
-    double      duration = 6; // seconds
-    GLuint      image    = 0; // a picture instead of the icon (the music cover; set while shown)
+    double      duration = 6;  // seconds
+    GLuint      image    = 0;  // a picture instead of the icon (the music cover; set while shown)
+    int         key      = -1; // the caller's tag (the music cover's album)
 };
 
+// Toasts stack down the left edge: a new one goes below the others; when one
+// goes, the ones below slide up. Timed on real time.
 struct Toasts {
-    std::optional<Toast>  cur;
-    double                now      = 0; // real seconds, advanced by the app every frame
-    double                shown_at = 0;
-    static constexpr auto in_s     = 0.35; // entry motion (s)
-    static constexpr auto out_s    = 0.3;  // exit motion, within the duration
+    struct Item {
+        Toast    toast;
+        uint64_t id       = 0;
+        double   shown_at = 0;
+        double   end_at   = 0; // gone at this time (the exit runs in the last out_s)
+        double   image_at = 0; // when it got its picture (it fades in)
+        float    y        = 0; // eased slot position
+    };
+    std::vector<Item>     items;
+    double                now     = 0; // real seconds, advanced by the app every frame
+    double                drawn   = 0; // `now` of the last draw (the slide's time step)
+    uint64_t              next_id = 1;
+    static constexpr auto in_s    = 0.35; // entry motion (s)
+    static constexpr auto out_s   = 0.3;  // exit motion, within the duration
+    static constexpr auto empty_s = 0.15; // the empty gauge stays this long before the exit
     GeomBatch             batch;
 
-    double image_at = 0; // when the current toast got its picture (it fades in)
-
-    auto show(Toast t) -> void;
-    // the picture of the current toast (0: none); a new one fades in
-    auto set_image(GLuint tex) -> void;
-    // remaining fraction 1..0, or nullopt when none is shown
-    auto remaining() -> std::optional<float>;
+    auto show(Toast t) -> uint64_t;
+    // start the exit of toast id now (no-op if it is gone or already leaving)
+    auto dismiss(uint64_t id) -> void;
+    // the picture of toast id (0: none); a new one fades in
+    auto set_image(uint64_t id, GLuint tex) -> void;
     auto draw(const Renderer& r, TextCache& text) -> void;
 };

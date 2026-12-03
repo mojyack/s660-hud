@@ -115,6 +115,14 @@ auto shape(const LineIcon icon) -> Shape {
         return {stroke({{-.6f, 0}, {.6f, 0}}), stroke({{0, -.6f}, {0, .6f}})};
     case LineIcon::minus:
         return {stroke({{-.6f, 0}, {.6f, 0}})};
+    case LineIcon::pin: { // a teardrop (the circle's tangents meet at the tip) with a hole
+        const auto c = FPoint{0, -.25f};
+        const auto t = std::acos(.55f / 1.13f); // circle r .55, the tip 1.13 below its centre
+        auto       v = arc(c, .55f, pi_f / 2 + t, pi_f * 5 / 2 - t, 40);
+        v.insert(v.begin(), FPoint{0, .88f});
+        v.push_back({0, .88f});
+        return {stroke(v), stroke(arc(c, .2f, 0, 2 * pi_f, 24))};
+    }
     case LineIcon::count:
         break;
     }

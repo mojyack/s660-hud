@@ -133,6 +133,7 @@ html.disc .conn .ng { display: inline; }
 .btn { display: flex; align-items: center; justify-content: center; gap: 8px; height: 52px; border-radius: 12px;
     font-size: 17px; font-weight: 600; width: 100%; background: var(--dim); }
 .btn:active { filter: brightness(1.25); }
+.btn:disabled { opacity: .35; pointer-events: none; }
 .btn.primary { background: var(--green); color: #032010; }
 .btn.accent { background: rgba(0, 220, 255, .14); color: var(--cyan); }
 .btn.danger { background: rgba(255, 70, 70, .12); color: var(--red); }
@@ -188,13 +189,19 @@ html.disc .conn .ng { display: inline; }
 html.r-none .rs.r-none, html.r-searching .rs.r-searching, html.r-positioning .rs.r-positioning, html.r-guiding .rs.r-guiding, html.r-error .rs.r-error { display: block; }
 
 /* incoming share banner */
-.share-banner { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: var(--radius);
-    background: rgba(0, 220, 255, .1); border: 1px solid rgba(0, 220, 255, .4); width: 100%; text-align: left; }
+.share-banner { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: var(--radius);
+    background: rgba(0, 220, 255, .1); border: 1px solid rgba(0, 220, 255, .4); width: 100%; text-align: left;
+    max-height: 120px; transition: max-height .3s ease-out, opacity .3s ease-out, margin-top .3s ease-out, padding .3s ease-out, border-width .3s ease-out; }
 .share-banner .main { flex: 1; min-width: 0; }
 .share-banner .k { font-size: 13px; color: var(--cyan); }
 .share-banner .t { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .share-banner svg { width: 22px; height: 22px; color: var(--cyan); flex: none; }
-html:not(.has-share) .share-banner { display: none; }
+/* it shrinks away when the share goes (used, discarded, expired: 60 s) */
+html:not(.has-share) .share-banner { max-height: 0; opacity: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; border-width: 0; pointer-events: none; }
+/* the time left of a share (60 s): a line that shrinks to the left; the 1 s steps of /state glide */
+.drain { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
+.drain i { display: block; height: 100%; background: var(--cyan); transform-origin: left; transition: transform 1s linear; }
+.drain.c-drain { position: static; margin-top: 8px; border-radius: 2px; background: var(--dim); overflow: hidden; }
 
 /* ---------- destination confirm ---------- */
 .src { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sub); margin-top: 4px; }

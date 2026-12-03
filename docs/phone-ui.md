@@ -37,7 +37,8 @@
 ### ホーム
 - タイトル「ホーム」、右上に接続状態（● 接続中 / ● 未接続）
 - 共有の通知（届いているときだけ）: 「共有された地点が届いています」+ 地点名 → 目的地の確認
-  - 共有は届いてから 60 秒で消える（2026-12-02、`keyboard-control.md`）。残り時間の表示は未設計
+  - 共有は届いてから 60 秒で消える（2026-12-02、`keyboard-control.md`）。通知の下端に残り時間の細いバー（シアン、60 秒で左へ縮む。
+    `/state` の 1 秒ごとの値の間は CSS で滑らかに。減るときだけ動き、新しい共有では満タンから）。共有が消えると通知は縮んで消える（2026-12-03）
 - **HU の画面**カード: セグメント [自動|HUD|ナビ|音楽]。自動のときだけ、見出しの右に今の画面（「自動 · ナビ」、画面名はシアン）
 - **案内**カード（タップでナビへ）: 状態ごとに
   - 案内中: 目的地名、残り・到着・所要
@@ -63,7 +64,9 @@
 - **地図**: 向き [ヘディングアップ|ノースアップ]、縮尺のスライダー（5 段階: かなり広く / 広く / 標準 / 詳しく / かなり詳しく。両端に「広域」「詳細」。「速度に合わせて自動で変わります」）
 
 ### 目的地の確認
-- 出どころ: 「Google マップから共有 · N 分前」か「登録地点」
+- 出どころ: 「Google マップから共有 · N 分前」か「登録地点」。共有のときはその下に残り時間のバー（通知と同じ）
+- 開いている共有が消えたとき（失効・キーで使った・別の端末で破棄・新しい共有）: 地点はそのまま表示し、[ここへ案内] を暗くして押せなくする
+  （文言は変えない）。バーと [破棄] は消える。[登録地点に追加] は使える（2026-12-03）
 - 地点名、住所
 - 住所から推定した座標のとき（ショートカットの fallback 座標を使ったとき）は、オレンジの注意「住所から推定した位置です。…」
 - 現在地からの直線距離、座標
@@ -137,7 +140,7 @@
 ### API
 | | |
 |---|---|
-| `GET /state` | `route`（none / positioning（実 GNSS の fix 待ち） / searching / guiding / error）、`dest`（name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m）、`cond`、`orient`（head / north）、`zoom`（−2〜2）、`hu`、`hu_eff`、`share`（name, addr, lat, lon, approx, age_s, dist_m）、`places`（id, name, addr, lat, lon, dist_m）、`pos`、`noise`（road, engine, boost: 今の上げ幅 dB） |
+| `GET /state` | `route`（none / positioning（実 GNSS の fix 待ち） / searching / guiding / error）、`dest`（name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m）、`cond`、`orient`（head / north）、`zoom`（−2〜2）、`hu`、`hu_eff`、`share`（name, addr, lat, lon, approx, age_s, left_s（失効までの秒、小数）, dist_m）、`places`（id, name, addr, lat, lon, dist_m）、`pos`、`noise`（road, engine, boost: 今の上げ幅 dB） |
 | `POST /share {url, name?, addr?, fallback_lat?, fallback_lon?}` | 座標は URL から（`q=lat,lon` → `geocode` の最後 → `daddr` → `@` → `ll`）、無ければ fallback（`approx: true`）。名前・住所は省略すると URL の `q=` / `daddr=` の文字列から取る（〒を除き、最初の語（+「1階」など）が住所、残りが名前）。返事は文（`text/plain`）: 「ナビに送りました: 名前」か、失敗の理由 |
 | `POST /share/address {url}` | URL の文字列から取り出した住所（テキスト、半角の数字、店名・階なし）。無ければダミーの住所。ショートカットが住所から座標を推定するため |
 | `DELETE /share` | 共有を破棄 |

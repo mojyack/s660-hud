@@ -1,6 +1,6 @@
 #!/bin/sh
 # usage: run.sh [BUILD_DIR]   (default sidecar/build; run where the binary runs)
-# every cell of the key table through --script; passes when the app's "key" log
+# every cell of the key table (and the 60 s share expiry) through --script; passes when the app's "key" log
 # lines, each with the key sound it played ([done] / [noop] / [none]), match the
 # "#=" comments of script.txt
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +16,7 @@ for f in "$sidecar"/data/*; do
 done
 echo '[]' > "$tmp/data/places.json"
 
-"$bin" --display none --http-port 0 --data "$tmp/data" --script "$here/script.txt" --max-sim-time 75 > "$tmp/log" 2>&1
+"$bin" --display none --http-port 0 --data "$tmp/data" --script "$here/script.txt" --max-sim-time 205 > "$tmp/log" 2>&1
 sed -n 's/.*#= //p' "$here/script.txt" > "$tmp/want"
 # each action with the key sound it played ("SE key-done" / "SE key-noop", logged
 # just before the action's line), or none

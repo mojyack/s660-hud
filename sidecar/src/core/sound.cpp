@@ -68,6 +68,8 @@ auto se_name(const Se kind) -> const char* {
         return "key-done";
     case Se::key_noop:
         return "key-noop";
+    case Se::share:
+        return "share";
     default:
         return "?";
     }
@@ -100,6 +102,8 @@ auto Sound::init(const bool open_device) -> void {
     for(auto i = 0; i < 6; i += 1) {
         mallet(Se::enf_over, i * 0.10, i % 2 == 0 ? e6 : c6, 0.28, 0.15, 14);
     }
+    mallet(Se::share, 0.00, e6, 0.22, 0.25, 12); // a quick high rising pair = a message came
+    mallet(Se::share, 0.10, 1760.0, 0.20, 0.5, 7);
     // keys (docs/keyboard-control.md "Feedback"): far shorter and softer than
     // any guidance sound: a pop when done, two low pops (A3, G3) for a no-op
     note(pcm[size_t(Se::key_done)], rate, 0, pop(1200, 0.30, 0.06, 60));

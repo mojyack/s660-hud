@@ -65,3 +65,9 @@
 70 3    #= left hold on nav: hu=auto [noop]
 71 1    #= left tap on nav: hu=hud [done]
 72 9    #= right hold on hud: route cancelled [done]
+# a share expires 60 s after it arrives: still there after 59 s, gone at 60 s
+74 POST /share {"url":"x","name":"松山城","fallback_lat":33.845628,"fallback_lon":132.765569}
+133 9   #= right hold on hud: guide to the share '松山城' [done]
+139 9   #= right hold on hud: route cancelled [done]
+140 POST /share {"url":"x","name":"松山城","fallback_lat":33.845628,"fallback_lon":132.765569}
+200 9   #= right hold on hud: guide to the place '道後温泉本館' [done]

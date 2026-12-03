@@ -67,20 +67,30 @@ struct App {
     SimClock                  clock;
     NavScreen                 nav;
     Toasts                    toasts;
-    KeyFeedback               key_feedback; // what a Free3 key did
+    double                    real_now       = 0;  // real seconds since start (the sum of real_dt; headless: frame time)
+    uint64_t                  share_toast    = 0;  // the toast of phone.share (0: none)
+    double                    share_toast_at = -1; // the arrival of the share it shows
+    KeyFeedback               key_feedback;        // what a Free3 key did
     Library                   library;
     std::future<Library>      library_scan; // --music, on a worker thread
     Player                    player;
     MusicScreen               music;
     HudScreen                 hud;
-    SessionLog                vehicle;               // RCN replay (--vehicle-log)
-    FtavnFeed                 vehicle_live;          // live RCN from ftavnd (--vehicle-socket)
-    NoiseGain                 noise;                 // the output level from speed / rpm
+    SessionLog                vehicle;      // RCN replay (--vehicle-log)
+    FtavnFeed                 vehicle_live; // live RCN from ftavnd (--vehicle-socket)
+    NoiseGain                 noise;        // the output level from speed / rpm
+    // song toasts stack, each with its album's cover: the last few albums' covers
+    // ponytail: 4 slots round robin; a 5th album while 4 others are still shown takes the oldest's picture away
+    struct ToastCover {
+        int    album = -1;
+        GLuint tex   = 0;
+        bool   ok    = false;
+    };
     const Track*              toast_track = nullptr; // the track last announced
-    int                       toast_album = -1;      // its album, whose cover toast_tex holds (toast_has)
+    std::array<ToastCover, 4> toast_covers;
+    size_t                    toast_cover_next = 0; // the slot taken next
+    size_t                    toast_cover_slot = 0; // the slot toast_cover decodes into
     std::future<Cover>        toast_cover;
-    GLuint                    toast_tex = 0;
-    bool                      toast_has = false;
     // audio (only with a device; else the player runs on its timer)
     MusicStream           stream;
     int                   tokens = 0, cur_token = -1, follow_token = -1;
@@ -132,6 +142,7 @@ struct App {
     auto screen_key(const std::string& key) -> bool;
     auto key_action(KeyButton button, KeyGesture gesture) -> void;
     auto key_notice(Screen where, std::string text, LineIcon icon, Color accent, bool sound_ = true, std::string sub = {}) -> void;
+    auto update_share_toast() -> void;
     auto route_action() -> std::string; // the hold of the right key; what it did, for the log
     auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;

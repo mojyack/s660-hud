@@ -34,7 +34,8 @@ const S = {
     orient: "head",
     zoom: 0,
     cond: {toll: true, winding: false, wide: false},
-    share: null,         // {name, addr, lat, lon, approx, age_s, dist_m}
+    share: null,         // {name, addr, lat, lon, approx, age_s, left_s, dist_m}
+    lastShare: null,     // the share shown last (the banner keeps its name while it goes away)
     places: [],          // [{id, name, addr, lat, lon, dist_m}]
     // UI only
     editPlaces: false,
@@ -69,6 +70,13 @@ function apply(st) {
         orient: st.orient, zoom: st.zoom, cond: st.cond, share: st.share || null, places: st.places,
         noise: st.noise || S.noise,
     });
+    if (S.share) S.lastShare = S.share;
+    // the share on the confirm screen went (expired, used by the key, discarded, replaced): keep it, say so
+    const c = S.confirm;
+    if (c?.src === "share" && !c.gone) {
+        if (S.share && shareKey(S.share) === shareKey(c.snap)) c.snap = S.share;
+        else c.gone = true;
+    }
     const m = st.music;
     if (m) {
         Object.assign(S, {
@@ -83,6 +91,9 @@ const toUi = {all: "library", album: "album", artist: "artist", off: "off"};
 const repeatUi = {none: "off", one: "track", all: "all"};
 const repeatApi = {off: "none", track: "one", all: "all"};
 const toApi = {library: "all", off: "off", track: "one", album: "album", artist: "artist", all: "all"};
+
+const shareKey = s => s && `${s.name}|${s.lat}|${s.lon}`;
+const shareTime = 60; // s (docs/keyboard-control.md)
 
 let polling = 0;
 async function poll() {
@@ -152,7 +163,7 @@ const libAlbum = () => libArtist()?.albums[S.lib.bi];
 function confirmPlace() {
     const c = S.confirm;
     if (!c) return null;
-    if (c.src === "share") return S.share && {...S.share, src: "share", saved: c.saved};
+    if (c.src === "share") return c.snap && {...c.snap, src: "share", saved: c.saved, gone: c.gone};
     return {...(S.places.find(p => p.id === c.id) || c), approx: false, src: "place"};
 }
 
@@ -171,7 +182,7 @@ function view() {
             eta: !has ? "—" : d.eta_sod < 0 ? "計測中" : clock(d.eta_sod),
             toll: has ? num(d.toll_m < 1000 ? [0, "km"] : dist(d.toll_m)) : "—",
         } : {},
-        share: S.share ? {name: esc(S.share.name)} : {},
+        share: {name: esc(S.lastShare?.name ?? "")},
         zoomLabel: zoomLabels[S.zoom],
         editLabel: S.editPlaces ? "完了" : "編集",
         np: t ? {title: esc(t.title), sub: esc(`${t.artist} — ${t.album_name}`), pos: fmtTime(t.pos), len: fmtTime(t.len)}
@@ -185,7 +196,8 @@ function view() {
             ll: c.lat !== undefined ? llText(c) : "",
             goLabel: S.route !== "none" ? "目的地をここに変更" : "ここへ案内",
             canSave: c.src === "share" && !c.saved,
-            isShare: c.src === "share",
+            live: c.src === "share" && !c.gone,
+            gone: c.gone,
         },
     };
 }
@@ -207,6 +219,14 @@ function render() {
 
     $$("[data-f]").forEach(el => setHTML(el, String(get(V, el.dataset.f) ?? "")));
     $$("[data-show]").forEach(el => { el.style.display = get(V, el.dataset.show) ? "" : "none"; });
+    $$("[data-disable]").forEach(el => { el.disabled = !!get(V, el.dataset.disable); });
+    const left = S.share ? Math.max(0, S.share.left_s) / shareTime : 0;
+    // it only glides down: a new share's full bar is set at once
+    $$("[data-left]").forEach(el => {
+        el.style.transition = left > (el._left ?? 0) ? "none" : "";
+        el.style.transform = `scaleX(${left})`;
+        el._left = left;
+    });
 
     $$("[data-seg]").forEach(seg => {
         const cur = S[seg.dataset.seg];
@@ -352,7 +372,7 @@ document.addEventListener("click", e => {
     const d = t.dataset;
     if (d.tab) { S.stack = []; S.screen = d.tab; return render(); }
     if (d.go) {
-        if (d.go === "confirm") S.confirm = {src: "share"};
+        if (d.go === "confirm") S.confirm = {src: "share", snap: S.share};
         return go(d.go);
     }
     if (d.act) { actions[d.act](t); return render(); }

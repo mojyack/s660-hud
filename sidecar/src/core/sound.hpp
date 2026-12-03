@@ -29,6 +29,7 @@ enum class Se {
     enf_over,  // ... 速度超過のまま 1 km / 500 m / 200 m
     key_done,  // a Free3 key did something
     key_noop,  // ... did nothing (at the end, nothing to do)
+    share,     // a place was shared from the phone
     count,
 };
 

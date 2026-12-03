@@ -553,26 +553,33 @@ auto App::update_music(const double real_dt) -> void {
     if(const auto* const t = player.track(); t != toast_track) {
         toast_track = t;
         if(t != nullptr && shown_screen != Screen::music) {
-            toasts.show(Toast{.title = t->title, .sub = library.byline(*t), .icon = LineIcon::note, .accent = colors::cyan});
+            toasts.show(Toast{.title = t->title, .sub = library.byline(*t), .icon = LineIcon::note, .accent = colors::cyan, .key = t->album});
         }
     }
     // the track toast's cover: decoded off the main thread per album, shown (faded in) once it is there.
     // One decode at a time (replacing a running std::async future would block until it ends)
     if(toast_cover.valid() && toast_cover.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        const auto c = toast_cover.get();
+        const auto c  = toast_cover.get();
+        auto&      tc = toast_covers[toast_cover_slot];
         if(c.ok) {
-            Renderer::upload(toast_tex, Cover::art_size, Cover::art_size, c.art.data());
+            Renderer::upload(tc.tex, Cover::art_size, Cover::art_size, c.art.data());
         }
-        toast_has = c.ok;
+        tc.ok = c.ok;
     }
-    if(toast_track != nullptr && toast_track->album != toast_album && !toast_cover.valid()) {
-        toast_album = toast_track->album;
-        toast_has   = false;
-        toast_cover = std::async(std::launch::async, load_cover, library.albums[size_t(toast_album)].dir);
-    }
-    if(toasts.cur && toasts.cur->icon == LineIcon::note) {
-        const auto mine = toast_has && toast_track != nullptr && toast_track->album == toast_album;
-        toasts.set_image(mine ? toast_tex : 0);
+    const auto slot_of = [this](const int album) { return std::ranges::find(toast_covers, album, &ToastCover::album); };
+    for(const auto& i : toasts.items) {
+        if(i.toast.icon != LineIcon::note || i.toast.key < 0) {
+            continue;
+        }
+        if(const auto s = slot_of(i.toast.key); s != toast_covers.end()) {
+            toasts.set_image(i.id, s->ok ? s->tex : 0);
+        } else if(!toast_cover.valid()) {
+            toast_cover_slot = std::exchange(toast_cover_next, (toast_cover_next + 1) % toast_covers.size());
+            auto& tc         = toast_covers[toast_cover_slot];
+            tc.album         = i.toast.key;
+            tc.ok            = false;
+            toast_cover      = std::async(std::launch::async, load_cover, library.albums[size_t(tc.album)].dir);
+        }
     }
 }
 
@@ -699,11 +706,32 @@ auto App::start_background() -> void {
     }
 }
 
+// the waiting share (docs/keyboard-control.md): a toast for its 60 s, from its
+// arrival; a new share ends the old one's toast, as its use does. Its gauge
+// empties at the expiry, then the toast goes by itself (empty_s + out_s later)
+auto App::update_share_toast() -> void {
+    const auto expired = share_toast_at >= 0 && real_now - share_toast_at >= PhoneApi::share_s - 1e-3;
+    const auto at      = phone.share ? phone.share->at : -1.0;
+    if(at == share_toast_at) {
+        return;
+    }
+    share_toast_at = at;
+    if(const auto id = std::exchange(share_toast, 0); !expired) {
+        toasts.dismiss(id);
+    }
+    if(phone.share) {
+        share_toast = toasts.show(Toast{.title = "地点が共有されました", .sub = phone.share->name, .icon = LineIcon::pin, .accent = colors::cyan, .duration = PhoneApi::share_s + Toasts::empty_s + Toasts::out_s});
+        sound.play(Se::share, clock.sim_time);
+    }
+}
+
 // one frame: script keys, the screen's update and drawing, then recording
 auto App::frame(const double real_dt) -> void {
     if(!background_started && (up_time += real_dt) > 2.5) {
         start_background();
     }
+    real_now += real_dt;
+    phone.expire_share();
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     // Z / X / C gestures in real time: fast-forward / pause don't change them
     const auto key_now = ticks_ns() * 1e-9;
@@ -746,6 +774,7 @@ auto App::frame(const double real_dt) -> void {
     if(screen_dip.t > 0) {
         renderer->fill_rect(0, 0, canvas_w, canvas_h, with_a(colors::bg1, screen_dip.value()));
     }
+    update_share_toast();
     toasts.now += real_dt;
     toasts.draw(*renderer, text);
     key_feedback.update(real_dt);
@@ -902,8 +931,10 @@ auto App::deinit() -> void {
     if(renderer != nullptr) {
         music.deinit();
         hud.deinit();
-        if(toast_tex != 0) {
-            glDeleteTextures(1, &toast_tex);
+        for(auto& c : toast_covers) {
+            if(c.tex != 0) {
+                glDeleteTextures(1, &c.tex);
+            }
         }
     }
     sound.deinit();

@@ -20,8 +20,9 @@ struct PhoneApi {
         std::string name, addr, url;
         LatLon      ll;
         bool        approx = false; // the shortcut's fallback (address geocoded on the phone)
-        uint64_t    at_ns  = 0;
+        double      at     = 0;     // App::real_now when it arrived
     };
+    static constexpr auto share_s = 60.0; // a share is dropped this long after it arrives (docs/keyboard-control.md)
     struct Place {
         int         id = 0;
         std::string name, addr;
@@ -43,6 +44,8 @@ struct PhoneApi {
     auto handle(const HttpRequest& req) -> HttpResponse;
     // start guidance to a place (POST /dest, the keys' route action)
     auto guide_to(LatLon ll, std::string name, std::string addr) -> void;
+    // drop the share once share_s has passed (every frame, before anything uses it)
+    auto expire_share() -> void;
     auto state() const -> nlohmann::json;
     auto static_file(const std::string& path) const -> HttpResponse;
     // the music player's part of /state, and the /music* requests (nullopt: not one)

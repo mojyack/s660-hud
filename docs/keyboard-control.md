@@ -35,7 +35,20 @@ Switching to a shared place while guiding takes two holds (cancel, then start).
 
 ### Shared places expire after 60 s
 A shared place is deleted 60 s after it arrives (real time), so a forgotten share is never picked by the key.
-The HU must show that a share is waiting and the time left (design: mock first). The phone shows the same.
+Decided with the user on 2026-12-03 (mocks in `var/share-mock/`):
+- HU, every screen: a normal toast for the 60 s (pin icon, 「地点が共有されました」 / the place name, cyan). Its gauge is the
+  time left: it empties at the expiry, stays empty for a moment (0.15 s), then the toast leaves as any toast does.
+  A soft chime when it arrives (`Se::share`, a quick rising E6 -> A6); nothing on expiry.
+- Toasts stack down the left edge (every kind, the same kind too, no limit): a new one goes below the others; when one
+  goes, the ones below slide up. The share is the exception: a new share ends the old one (its toast leaves as if expired,
+  the new one goes to the bottom with a new 60 s). Used by the key, accepted or discarded on the phone: the toast leaves.
+- Phone: the share notice (home / nav) and the confirm screen have a thin bar that drains over the 60 s (it only goes
+  down: a new share's bar is full at once). When the share goes the notice shrinks away; an open confirm screen keeps the
+  place, greys out [ここへ案内] (the label stays) and hides [破棄]; [登録地点に追加] still works.
+- `GET /state` `share.left_s`. The shortcut's reply text is unchanged. A share is not saved: a restart drops it.
+- Code: `PhoneApi::expire_share()` (every frame, before script keys and gestures), `App::update_share_toast()`, `Toasts`
+  (`core/toast.*`). The 60 s run on `App::real_now`, the sum of `real_dt` (wall time on a display; frame time headless,
+  so `--script` can test the boundary: `tests/key-control` checks 59 s kept / 60 s gone).
 
 ## Implementation
 - Codes: `1`..`9` = (left, center, right) x (tap, double tap, hold): `1` left tap, `2` left double, `3` left hold, `4` center tap, ... `9` right hold.
@@ -79,7 +92,7 @@ Decided with the user on 2026-12-02 (mock videos in `var/`); code: `App::key_act
 | route: no share, no saved place | 「案内先がありません」 | no-op |
 
 - Where: a message about guidance belongs to Nav, one about playback to Music. On that screen it is a pill at the bottom
-  center (icon + text, 「案内開始: <name>」); on the other screens the toast (top left, 3 s; two lines only for 案内開始 + the name).
+  center (icon + text, 「案内開始: <name>」); on the other screens a toast (top left, stacked under any shown; 3 s; two lines only for 案内開始 + the name).
   The auto pills show on every screen.
 - Pill: slides up 12 px and fades in, stays 1.2 s after the last press, out in 0.25 s; a new text crossfades (0.15 s) and the
   width eases. Gauges: at the right edge, slide in from the right (same timing); one widget at a time (a new one replaces the other).

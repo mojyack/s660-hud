@@ -59,6 +59,7 @@
     <svg><use href="#i-share"/></svg>
     <div class="main"><div class="k">共有された地点が届いています</div><div class="t" data-f="share.name"></div></div>
     <svg><use href="#i-chev"/></svg>
+    <div class="drain"><i data-left></i></div>
   </button>
 </template>
 
@@ -218,6 +219,7 @@
   <div data-inc="disc"></div>
   <div class="scroll">
     <div class="src"><svg width="16" height="16"><use data-src-icon href="#i-share"/></svg><span data-f="c.src"></span></div>
+    <div class="drain c-drain" data-show="c.live"><i data-left></i></div>
     <div class="dest-name" style="margin-top:4px" data-f="c.name"></div>
     <div class="dest-addr" data-f="c.addr"></div>
     <div class="warnbox" data-show="c.approx"><svg><use href="#i-warn"/></svg><div>住所から推定した位置です。数十 m ずれることがあります。</div></div>
@@ -227,9 +229,9 @@
     </dl>
     <div class="chips" data-condchips></div>
     <div class="stack needs-conn" style="margin-top:18px">
-      <button class="btn primary" data-act="go"><svg><use href="#i-nav"/></svg><span data-f="c.goLabel"></span></button>
+      <button class="btn primary" data-act="go" data-disable="c.gone"><svg><use href="#i-nav"/></svg><span data-f="c.goLabel"></span></button>
       <button class="btn accent" data-act="save-place" data-show="c.canSave"><svg><use href="#i-star"/></svg>登録地点に追加</button>
-      <button class="btn ghost" data-act="discard" data-show="c.isShare">破棄</button>
+      <button class="btn ghost" data-act="discard" data-show="c.live">破棄</button>
     </div>
   </div>
 </section>

@@ -23,6 +23,7 @@ enum class LineIcon {
     slash_gap,  // ... under it, in the background colour: cuts the icon around the slash
     plus,       // zoom in
     minus,      // zoom out
+    pin,        // a map pin: a shared place
     count,
 };
 
