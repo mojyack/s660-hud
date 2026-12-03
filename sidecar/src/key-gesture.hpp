@@ -22,7 +22,7 @@ enum class KeyGesture {
 struct KeyGestureDetector {
     // knobs: match them to the Free3 once it arrives
     static constexpr auto hold_s   = 0.5;
-    static constexpr auto double_s = 0.3;
+    static constexpr auto double_s = 0.15;
 
     enum class State {
         idle,
