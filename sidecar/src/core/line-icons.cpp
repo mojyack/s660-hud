@@ -41,6 +41,28 @@ auto disc(const FPoint c, const float r) -> Part {
     return fill(std::move(v));
 }
 
+// a filled ellipse (radii rx, ry) turned by a radians: a note head
+auto ellipse(const FPoint c, const float rx, const float ry, const float a) -> Part {
+    auto v = std::vector<FPoint>();
+    for(auto i = 0; i < 32; i += 1) {
+        const auto t = 2 * pi_f * float(i) / 32;
+        const auto x = rx * std::cos(t), y = ry * std::sin(t);
+        v.push_back({c.x + x * std::cos(a) - y * std::sin(a), c.y + x * std::sin(a) + y * std::cos(a)});
+    }
+    return fill(std::move(v));
+}
+
+// a cubic bezier from a to d (controls b, c)
+auto bezier(const FPoint a, const FPoint b, const FPoint c, const FPoint d, const int n = 16) -> std::vector<FPoint> {
+    auto v = std::vector<FPoint>();
+    for(auto i = 0; i <= n; i += 1) {
+        const auto t = float(i) / float(n), u = 1 - t;
+        const auto k0 = u * u * u, k1 = 3 * u * u * t, k2 = 3 * u * t * t, k3 = t * t * t;
+        v.push_back({k0 * a.x + k1 * b.x + k2 * c.x + k3 * d.x, k0 * a.y + k1 * b.y + k2 * c.y + k3 * d.y});
+    }
+    return v;
+}
+
 // the navigation arrow, scaled by k
 auto nav_arrow(const float k) -> Part {
     return fill({{0, -.85f * k}, {.65f * k, .75f * k}, {0, .38f * k}, {-.65f * k, .75f * k}});
@@ -64,8 +86,9 @@ auto shape(const LineIcon icon) -> Shape {
         return {nav_arrow(1)};
     case LineIcon::alert:
         return {stroke({{0, -.82f}, {.92f, .76f}, {-.92f, .76f}, {0, -.82f}}), stroke({{0, -.25f}, {0, .22f}}), disc({0, .5f}, .09f)};
-    case LineIcon::note:
-        return {disc({-.3f, .52f}, .3f), stroke({{-.02f, .5f}, {-.02f, -.8f}, {.48f, -.55f}})};
+    case LineIcon::note: // a tilted oval head and a curved flag
+        return {ellipse({-.23f, .61f}, .36f, .26f, -22 * pi_f / 180), stroke({{.07f, .52f}, {.07f, -.8f}}),
+                stroke(bezier({.07f, -.8f}, {.11f, -.44f}, {.59f, -.39f}, {.47f, .06f}))};
     case LineIcon::heading_up:
         return {circle(.92f), nav_arrow(.68f)};
     case LineIcon::north_up:
