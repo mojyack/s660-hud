@@ -39,6 +39,8 @@ the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd
                     barebone-init from daemonfs (submodules/, submod),
                     boot/ (config.txt: GPIO26 picks car / normal mode), etc/ (files for /etc, init/: the car-mode init stages),
                     relay/ (the FTAvn relay Pi)
+  case/             3D-printed car case for the Zero 2W + GNSS (FreeCAD): case.FCStd (links boards.FCStd by relative path),
+                    boards.FCStd (measured board models), print/ (slicer overlay, make-3mf.py; stl/gcode are generated)
   proto/            python/C prototypes (FTAvn session, HU simulator, kmsshow, hud.c).
                     reference until ported to sidecar/, then delete
 

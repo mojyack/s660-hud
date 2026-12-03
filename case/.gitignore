@@ -1,0 +1,5 @@
+*.FCBak
+*.orig
+print/*.stl
+print/*.gcode
+print/*.3mf
