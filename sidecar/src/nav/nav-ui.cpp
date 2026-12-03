@@ -578,27 +578,30 @@ auto Ui::draw_info_band(const Renderer& r, TextCache& text, const UiState& s, co
     glass::panel(batch, glass::margin, by, float(w) - 2 * glass::margin, band_h, band_h / 2);
     batch.flush(r);
 
+    // everything sits on one line: the ink bottom of the speed digits, which
+    // are centred in the band (labels, kana and the arrow end on it too)
+    const auto bot = std::round(cy + text.ink_rows(FontSize::lg, "0123456789").second / 2.f -
+                                text.ink_rows(FontSize::lg, "0123456789").first / 2.f);
+
     // the arrow / mode crossfades when it changes (the numbers just count)
-    band_s.draw([&](const UiState& b, const float a) { draw_band_content(r, text, b, cy, a); });
+    band_s.draw([&](const UiState& b, const float a) { draw_band_content(r, text, b, bot, a); });
     r.set_alpha(1);
 
-    // right: speed
+    // right: speed (red while over the limit of the warned point)
     auto spd = std::array<char, 16>();
     std::snprintf(spd.data(), spd.size(), "%d", int(std::round(s.speed_mps * 3.6)));
-    // red while over the limit of the warned point
-    // the digits centred on their ink, the unit on their baseline
-    const auto sy = text.ink_top(FontSize::lg, "0123456789", cy);
-    text.draw(FontSize::lg, spd.data(), w - 52.f, sy, Align::right, mix(colors::txt, colors::red, enf_over.value()));
-    text.draw(FontSize::xs, "km/h", w - 18.f, sy + float(text.ascent(FontSize::lg) - text.ascent(FontSize::xs)), Align::right, colors::sub);
+    text.draw(FontSize::lg, spd.data(), w - 52.f, bot - text.ink_rows(FontSize::lg, "0123456789").second, Align::right,
+              mix(colors::txt, colors::red, enf_over.value()));
+    text.draw(FontSize::xs, "km/h", w - 18.f, bot - text.ink_rows(FontSize::xs, "kmh").second, Align::right, colors::sub);
 }
 
-auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s, const float cy, const float alpha) -> void {
+auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s, const float bot, const float alpha) -> void {
     r.set_alpha(alpha);
-    // values (md) centred on the digits' ink; labels (xs) on the values' baseline
-    const auto vy    = text.ink_top(FontSize::md, "0123456789", cy);
-    const auto base  = vy + float(text.ascent(FontSize::md));
-    const auto label = [&](const float x, const std::string& l) {
-        text.draw(FontSize::xs, l, x, base - float(text.ascent(FontSize::xs)), Align::left, colors::sub);
+    // the top y that puts the ink bottom of `ref` on `bot`
+    const auto on_bot = [&](const FontSize size, const std::string_view ref) { return bot - text.ink_rows(size, ref).second; };
+    const auto vy     = on_bot(FontSize::md, "0123456789");
+    const auto label  = [&](const float x, const std::string& l) {
+        text.draw(FontSize::xs, l, x, on_bot(FontSize::xs, l), Align::left, colors::sub);
         return x + text.width(FontSize::xs, l) + 4;
     };
     const auto pair = [&](const float x, const std::string& l, const std::string& value) {
@@ -608,13 +611,14 @@ auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s,
     if(!s.has_route) {
         const auto* const msg = s.positioning ? "測位中…" : s.routing ? "探索中…"
                                                                       : "ルートなし";
-        text.draw(FontSize::sm, msg, 22, text.center_top(FontSize::sm, cy), Align::left, colors::sub);
+        text.draw(FontSize::sm, msg, 22, on_bot(FontSize::sm, msg), Align::left, colors::sub);
     } else if(s.arrived) {
-        text.draw(FontSize::sm, "目的地に到着", 22, text.center_top(FontSize::sm, cy), Align::left, colors::green);
+        text.draw(FontSize::sm, "目的地に到着", 22, on_bot(FontSize::sm, "目的地に到着"), Align::left, colors::green);
     } else {
         // left: next maneuver icon + distance
         // (off the route the next maneuver's distance means nothing: greyed out)
-        draw_maneuver_icon(batch, 28, cy, 24, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route);
+        // the arrow's ink ends 46 units (+ the outline) below its centre
+        draw_maneuver_icon(batch, 28, bot - 13, 24, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route);
         batch.flush(r);
         text.draw(FontSize::md, s.off_route ? std::string("--") : fmt_distance(s.dist_to_next_m), 45, vy, Align::left,
                   s.off_route ? colors::sub : colors::txt);
@@ -629,7 +633,7 @@ auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s,
             }
             r.set_alpha(alpha * a);
             if(measuring) {
-                text.draw(FontSize::sm, "計測中", vx, base - float(text.ascent(FontSize::sm)), Align::left, colors::sub);
+                text.draw(FontSize::sm, "計測中", vx, on_bot(FontSize::sm, "計測中"), Align::left, colors::sub);
             } else {
                 text.draw(FontSize::md, fmt_clock(s.eta_clock_sec >= 0 ? s.eta_clock_sec : eta_last), vx, vy, Align::left, colors::txt);
             }

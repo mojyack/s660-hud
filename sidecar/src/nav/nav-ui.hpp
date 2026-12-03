@@ -133,7 +133,7 @@ struct Ui {
     float     status_w = 160; // width of the status strip at the last draw
 
     auto draw_info_band(const Renderer& r, TextCache& text, const UiState& s, int w, int h) -> void;
-    auto draw_band_content(const Renderer& r, TextCache& text, const UiState& s, float cy, float alpha) -> void;
+    auto draw_band_content(const Renderer& r, TextCache& text, const UiState& s, float bot, float alpha) -> void;
     auto draw_enlarge_panel(const Renderer& r, TextCache& text, int w, int h, const std::function<void(FRect)>& draw_panel_map) -> void;
     auto draw_panel_content(const Renderer& r, TextCache& text, const UiState& s, int w, int h, float dx) -> void;
     auto draw_status(const Renderer& r, TextCache& text, int w) -> void;
