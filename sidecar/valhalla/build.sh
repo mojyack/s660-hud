@@ -9,6 +9,7 @@
 # rebuild, remove sidecar/third_party/valhalla and sidecar/third_party/prefix first.
 #
 # Env overrides: JOBS (default 2), BUILD_TYPE (default Release),
+# BUILD_DIR / PREFIX_DIR (default third_party/valhalla/build, third_party/prefix),
 # CROSS=1: cross build on the x86 host for the Pi (cross-toolchain.cmake; the
 # Zero 2W cannot compile it). The protoc of the sysroot runs under qemu-user.
 set -euo pipefail
@@ -17,8 +18,8 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)          # sidecar/valhalla
 NAV_DIR=$(cd "$SCRIPT_DIR/.." && pwd)              # app
 SRC_DIR="$NAV_DIR/third_party/valhalla"
-BUILD_DIR="$SRC_DIR/build"
-PREFIX_DIR="$NAV_DIR/third_party/prefix"
+BUILD_DIR="${BUILD_DIR:-$SRC_DIR/build}"
+PREFIX_DIR="${PREFIX_DIR:-$NAV_DIR/third_party/prefix}"
 LOG="$NAV_DIR/../var/logs/valhalla-build.log"
 PATCH_DIR="$SCRIPT_DIR/patches"
 UPSTREAM_COMMIT=$(cat "$SCRIPT_DIR/upstream-commit")
