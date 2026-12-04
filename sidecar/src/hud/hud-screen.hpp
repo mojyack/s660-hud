@@ -23,7 +23,6 @@ struct HudScreen {
         float                brk    = 0; // % of the brake gauge (square-root scale, 10 MPa full)
         float                rpm    = 0;
         float                speed  = 0;  // km/h
-        float                speedm = 0;  // km/h, meter (decimal)
         float                boost  = 0;  // gauge kPa
         float                water  = 0;  // °C
         float                intake = 0;  // °C

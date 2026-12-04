@@ -300,23 +300,22 @@ auto HudScreen::push(const ftavn::Rcn& c, const double t) -> void {
     s.brk            = c.brake_pressure ? brake_scale(float(*c.brake_pressure)) : prev.brk;
     s.rpm            = c.engine_speed ? float(*c.engine_speed) : prev.rpm;
     s.speed          = c.speed ? float(*c.speed) : prev.speed;
-    s.speedm         = c.speed_meter ? float(*c.speed_meter) : prev.speedm;
     s.boost          = c.boost_kpa() ? float(*c.boost_kpa()) : prev.boost;
     s.water          = c.engine_water_temperature ? float(*c.engine_water_temperature) : prev.water;
     s.intake         = c.engine_intake_temperature ? float(*c.engine_intake_temperature) : prev.intake;
     s.batt           = c.b_voltage ? float(*c.b_voltage) : prev.batt;
     s.fuel           = c.moment_fuel_consumption ? (*c.moment_fuel_consumption > 200 || *c.moment_fuel_consumption <= 0 ? -1.f : float(*c.moment_fuel_consumption)) : prev.fuel; // 204.6 / 0: fuel cut, stopped
-    s.gx             = c.horizontal_gravity ? float(-*c.horizontal_gravity / 9.81) : prev.gx;                                                                                    // right turn: pushed left
     s.tq             = c.engine_shaft_torque ? float(*c.engine_shaft_torque) : prev.tq;
     s.sel            = c.binary_information ? c.select() : prev.sel;
-    // longitudinal G from the meter speed over the last 0.3 s (RCN's own value is weak)
-    if(hist_count >= 3) {
-        const auto& o  = hist[(hist_head + hist_n - 3) % hist_n];
-        const auto  dt = float(t - o.t);
-        s.gy           = dt > .05f ? (s.speedm - o.speedm) / 3.6f / dt / 9.81f : prev.gy;
-    }
-    s.gst  = est.push(s.rpm, s.speed);
-    s.gear = est.gear;
+    // G: the car's accelerometer (right turn: pushed left; vertical_gravity is
+    // longitudinal, + when braking), low-passed: both axes jitter per sample
+    const auto     gx = c.horizontal_gravity ? float(-*c.horizontal_gravity / 9.81) : prev.gx;
+    const auto     gy = c.vertical_gravity ? float(-*c.vertical_gravity / 9.81) : prev.gy;
+    constexpr auto gt = .2; // s, at the 10 Hz samples
+    s.gx              = hist_count > 0 ? approach(prev.gx, gx, t - prev.t, gt) : gx;
+    s.gy              = hist_count > 0 ? approach(prev.gy, gy, t - prev.t, gt) : gy;
+    s.gst             = est.push(s.rpm, s.speed);
+    s.gear            = est.gear;
     if(s.acc >= 70 && s.rpm >= 1000 && s.rpm < 8000 && s.speed > 3) {
         bins[size_t((s.rpm - 1000) / bin_rpm)] = s.tq;
     }
@@ -351,7 +350,6 @@ auto HudScreen::sample_at(const double t) const -> Sample {
             s.brk        = lerp(a.brk, b.brk, k);
             s.rpm        = lerp(a.rpm, b.rpm, k);
             s.speed      = lerp(a.speed, b.speed, k);
-            s.speedm     = lerp(a.speedm, b.speedm, k);
             s.boost      = lerp(a.boost, b.boost, k);
             s.water      = lerp(a.water, b.water, k);
             s.intake     = lerp(a.intake, b.intake, k);
