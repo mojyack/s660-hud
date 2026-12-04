@@ -464,8 +464,6 @@ auto HudScreen::render() -> void {
     const auto T       = open_t >= 0 ? std::optional(float(open_t)) : std::nullopt;
     auto       k_sport = sport ? 1.f : 0.f;
     auto       bg_k    = k_sport;
-    auto       acc_w   = std::array<float, 40>();
-    acc_w.fill(k_sport);
     auto       out_a   = 0.f;
     auto       in_T    = std::optional<float>();
     const auto sweep_u = this->sweep_u();
@@ -477,11 +475,7 @@ auto HudScreen::render() -> void {
         const auto kk = ease_io((tt - .08f) / .37f);
         k_sport       = sport ? kk : 1 - kk;
         bg_k          = sport ? ramp(tt, 0, .4f) : 1 - ramp(tt, 0, .4f);
-        for(auto i = 0; i < 40; i += 1) {
-            const auto w = ramp(tt, .1f + .3f * i / 40, .1f);
-            acc_w[i]     = sport ? w : 1 - w;
-        }
-        out_a = 1 - ramp(tt, 0, .22f);
+        out_a         = 1 - ramp(tt, 0, .22f);
         if(tt >= .25f) {
             in_T = tt - .25f;
         }
@@ -518,8 +512,8 @@ auto HudScreen::render() -> void {
         auto cols = std::array<Color, 40>();
         for(auto i = 0; i < 40; i += 1) {
             const auto r0 = rpm_min + (rpm_max - rpm_min) * (i + 1) / 40; // the rpm it lights at
-            cols[i]       = r0 <= rpm_shift ? mix(colors::cyan, colors::red, acc_w[i]) : r0 <= rpm_red ? colors::orange
-                                                                                                       : colors::red;
+            cols[i]       = r0 <= rpm_shift ? colors::cyan : r0 <= rpm_red ? colors::orange
+                                                                           : colors::red;
             const auto lx = x + i * (lw + gap);
             b.round_rect(lx, y, lw, h, 2, with_a(mix(led_off, cols[i], .22f), led_a[i]));
             b.round_rect(lx + 1, y + 1, lw - 2, h - 2, 1.5f, with_a(mix(led_off, cols[i], .12f), led_a[i]));
