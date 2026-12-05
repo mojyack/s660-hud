@@ -360,12 +360,12 @@ auto turns_left(const UiState& s) -> bool {
 auto box_on_right(const UiState& s) -> bool {
     return s.panel_box_side != 0 ? s.panel_box_side > 0 : turns_left(s);
 }
+} // namespace
 
-// a short description when Valhalla gives no junction / road / direction name
-auto maneuver_phrase(const UiState& s) -> std::string {
-    const auto side = is_left(s.next_dir) ? "左" : is_right(s.next_dir) ? "右"
-                                                                        : "";
-    switch(s.next_type) {
+auto maneuver_phrase(const ManeuverType type, const TurnDir dir) -> std::string {
+    const auto side = is_left(dir) ? "左" : is_right(dir) ? "右"
+                                                          : "";
+    switch(type) {
     case ManeuverType::exit:
         return std::string("出口 ") + (*side != 0 ? side : "左") + "方向";
     case ManeuverType::fork:
@@ -379,7 +379,7 @@ auto maneuver_phrase(const UiState& s) -> std::string {
     default:
         break;
     }
-    switch(s.next_dir) {
+    switch(dir) {
     case TurnDir::slight_left:
         return "左方向";
     case TurnDir::left:
@@ -398,7 +398,6 @@ auto maneuver_phrase(const UiState& s) -> std::string {
         return "直進";
     }
 }
-} // namespace
 
 auto Ui::panel_arrow_rect(const UiState& s, const int w, const int h) -> FRect {
     const auto m = panel_map_rect(w, h);
@@ -762,10 +761,10 @@ auto Ui::draw_panel_content(const Renderer& r, TextCache& text, const UiState& s
         }
     } else if(!s.next_toward.empty()) {
         name_line(r2, "", s.next_toward + " 方面", FontSize::md, colors::txt);
-        name_line(r3, "", maneuver_phrase(s), FontSize::sm, colors::sub);
+        name_line(r3, "", maneuver_phrase(s.next_type, s.next_dir), FontSize::sm, colors::sub);
     } else {
         // nothing named: say what to do
-        name_line(r2, "", maneuver_phrase(s), FontSize::md, colors::txt);
+        name_line(r2, "", maneuver_phrase(s.next_type, s.next_dir), FontSize::md, colors::txt);
     }
 }
 

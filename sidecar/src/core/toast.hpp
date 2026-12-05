@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,9 @@ struct Toast {
     double      duration = 6;  // seconds
     GLuint      image    = 0;  // a picture instead of the icon (the music cover; set while shown)
     int         key      = -1; // the caller's tag (the music cover's album)
+    // draws the icon instead of `icon` (the nav's maneuver arrow): queues into b
+    // a mark about `size` px centred at (cx, cy); the toast flushes it with its opacity
+    std::function<void(GeomBatch& b, float cx, float cy, float size)> paint;
 };
 
 // Toasts stack down the left edge: a new one goes below the others; when one

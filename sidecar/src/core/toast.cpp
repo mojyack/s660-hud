@@ -75,7 +75,13 @@ auto Toasts::draw(const Renderer& r, TextCache& text) -> void {
         // the icon, or the picture fading in over it (a rounded thumbnail)
         const auto ix = bx + 28, iy = by + bh / 2;
         const auto pk = t.image != 0 ? ease_out(float((now - it.image_at) / 0.25)) : 0.f;
-        if(pk < 1) {
+        if(pk < 1 && t.paint) {
+            const auto alpha = r.alpha;
+            r.set_alpha(alpha * a * (1 - pk));
+            t.paint(batch, ix, iy, 26);
+            batch.flush(r);
+            r.set_alpha(alpha);
+        } else if(pk < 1) {
             draw_line_icon(r, t.icon, 26, ix, iy, with_a(t.accent, a * (1 - pk)));
         }
         if(pk > 0) {

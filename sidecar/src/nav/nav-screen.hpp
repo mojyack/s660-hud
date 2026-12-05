@@ -91,12 +91,13 @@ constexpr auto route_state_names = std::array{"none", "positioning", "searching"
 // App's clock.
 struct NavScreen {
     // from init()
-    const Options*  opts     = nullptr;
-    const SimClock* clock    = nullptr;
-    Renderer*       renderer = nullptr;
-    TextCache*      text     = nullptr;
-    Sound*          sound    = nullptr;
-    Toasts*         toasts   = nullptr; // set by App after init
+    const Options*  opts         = nullptr;
+    const SimClock* clock        = nullptr;
+    Renderer*       renderer     = nullptr;
+    TextCache*      text         = nullptr;
+    Sound*          sound        = nullptr;
+    Toasts*         toasts       = nullptr; // set by App after init
+    bool            guide_toasts = false;   // set by App every frame: toast the guidance (off the nav screen)
 
     DummyGnss                 gnss;
     std::unique_ptr<NmeaGnss> real_gnss;     // --gnss: the position comes from it (then gnss drives nothing)
@@ -181,8 +182,9 @@ struct NavScreen {
     EnfWarner              enf_warner;
     EnfRoad                enf_road;    // free mode: points measured along the matched road
     MatchTargets           enf_targets; // enf_road.ask for the matcher
-    uint32_t               enf_beeps = 0;
-    Anim                   enf_icons = {0, 0.4f}; // map icons fade in once the data is read
+    uint32_t               enf_beeps   = 0;
+    uint64_t               guide_toast = 0;         // the last guidance toast (a new one replaces it)
+    Anim                   enf_icons   = {0, 0.4f}; // map icons fade in once the data is read
     struct EnfVis {
         FPoint   at;
         float    d2; // squared screen distance from the car
@@ -226,6 +228,7 @@ struct NavScreen {
     auto apply_route(Route route) -> void;
     auto deviate() -> void;
     auto log_guidance(const GuidanceEvent& e) -> void;
+    auto toast_guidance(const GuidanceEvent& e) -> void;
     auto junction_for(size_t maneuver) -> const std::string&;
     auto build_ui_state(const TrackState& track) -> UiState;
     auto panel_view(size_t maneuver, FRect rect) const -> std::optional<MapView>;

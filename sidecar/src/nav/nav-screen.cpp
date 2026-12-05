@@ -371,6 +371,37 @@ auto NavScreen::log_guidance(const GuidanceEvent& e) -> void {
     }
 }
 
+// off the nav screen, a toast for each prenotice / imminent (docs/nav-decisions.md):
+// the arrow, "300m 先 左折" / "まもなく 左折", and the names the panel shows;
+// none for the destination (its arrival has its own)
+auto NavScreen::toast_guidance(const GuidanceEvent& e) -> void {
+    const auto& ms = current_route.maneuvers;
+    if(!guide_toasts || toasts == nullptr || e.maneuver_index >= ms.size() || ms[e.maneuver_index].type == ManeuverType::destination) {
+        return;
+    }
+    const auto& m      = ms[e.maneuver_index];
+    const auto  phrase = maneuver_phrase(m.type, m.dir);
+    auto        title  = e.kind == GuidanceKind::prenotice ? std::format("{} 先 {}", fmt_distance(e.dist_m), phrase) : "まもなく " + phrase;
+    // the junction or the road, then the direction
+    const auto& junction = junction_for(e.maneuver_index);
+    const auto  road     = !m.road_name.empty() ? m.road_name : m.road_ref;
+    const auto  toward   = m.toward.empty() || m.toward == m.road_ref ? std::string() : m.toward + " 方面";
+    const auto  first    = junction.empty() ? road : junction;
+    const auto  second   = !toward.empty() ? toward : junction.empty() ? std::string()
+                                                                       : road;
+    auto        sub      = first.empty() || second.empty() ? first + second : first + " · " + second;
+    toasts->dismiss(guide_toast);
+    guide_toast = toasts->show(Toast{.title  = std::move(title),
+                                     .sub    = std::move(sub),
+                                     .accent = colors::green,
+                                     .paint  = [type = m.type, dir = m.dir, deg = m.turn_degree](GeomBatch& b, const float cx, const float cy, const float size) {
+                                         // its ink fills only ~3/4 of its box and sits low
+                                         // (about -30 .. +46 of its 100 units): centred on the ink
+                                         const auto box = size * 1.25f;
+                                         draw_maneuver_icon(b, cx, cy - box * 0.08f, box, type, dir, deg);
+                                     }});
+}
+
 auto NavScreen::junction_for(const size_t maneuver) -> const std::string& {
     if(junction_route != current_route.id || junction_maneuver != maneuver) {
         junction_route    = current_route.id;
@@ -749,9 +780,11 @@ auto NavScreen::update(const double real_dt) -> void {
         switch(e.kind) {
         case GuidanceKind::prenotice:
             sound->play(Se::prenotice, now);
+            toast_guidance(e);
             break;
         case GuidanceKind::imminent:
             sound->play(Se::imminent, now);
+            toast_guidance(e);
             break;
         case GuidanceKind::pass:
             sound->play(Se::pass, now);

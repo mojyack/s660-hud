@@ -167,5 +167,8 @@ auto draw_maneuver_icon(GeomBatch& b, float cx, float cy, float size, ManeuverTy
 // on cy; returns its width
 auto draw_shield(const Renderer& r, TextCache& text, FontSize f, const std::string& ref, float x, float cy, bool expressway) -> float;
 
+// what to do at a maneuver, in short ("左折", "分岐 右方向"): when nothing is named
+auto maneuver_phrase(ManeuverType type, TurnDir dir) -> std::string;
+
 auto fmt_distance(double meters) -> std::string;      // "300m" / "1.2km" / "123km"
 auto fmt_clock(double seconds_of_day) -> std::string; // "14:05"

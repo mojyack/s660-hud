@@ -753,6 +753,7 @@ auto App::frame(const double real_dt) -> void {
             key_action(KeyButton(i), *g);
         }
     }
+    nav.guide_toasts = shown_screen != Screen::nav;
     nav.update(real_dt);
     update_enf_toast();
     update_music(real_dt);
