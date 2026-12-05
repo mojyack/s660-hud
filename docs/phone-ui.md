@@ -102,6 +102,7 @@
 - **セグメントコントロールのボタンは均等な幅**。収まらないときはラベルを短くする（そのために「アーティスト」→「歌手」、「ライブラリ」→「全曲」、「再生範囲すべて」→「範囲すべて」にした）
 - 決定は緑、確認・補助はシアンの薄い背景、危険な操作は赤の薄い背景。危険な操作（案内中止）は確認シートを出す
 - セーフエリアは `env(safe-area-inset-*)`。`viewport-fit=cover`、`apple-mobile-web-app-capable`、ホーム画面の名前は「HU」
+- ホーム画面アプリ（`navigator.standalone` で判定して `html.standalone`。manifest が無いので `display-mode: standalone` は効かない。ステータスバー black-translucent）では iOS の `100%` が画面下端よりステータスバー分短いので、`#app` の高さは `100vh`。`html` の背景も暗くして、隙間が出ても白くしない
 
 ## 却下した案・変更した点
 | 案 | 結果 | 理由 |

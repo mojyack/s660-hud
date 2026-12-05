@@ -205,12 +205,16 @@ const get = (o, path) => path.split(".").reduce((x, k) => (x == null ? x : x[k])
 // only touch the DOM when the content changed (a rebuilt button can swallow a tap)
 const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
 
+// opened from the home-screen icon (iOS sets navigator.standalone; display-mode needs a manifest)
+const STANDALONE = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+
 // ---------------- render ----------------
 function render() {
     const V = view();
     const root = document.documentElement;
     root.className = [
         P.get("sim") === "1" && "sim",
+        STANDALONE && "standalone",
         !S.conn && "disc",
         `r-${S.route}`,
         S.share && "has-share",

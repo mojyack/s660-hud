@@ -29,6 +29,8 @@ html.sim {
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; }
+/* anything outside #app (e.g. a gap under the home indicator) stays dark, not white */
+html { background: var(--bg1); }
 body {
     font-family: -apple-system, "Hiragino Sans", "Noto Sans CJK JP", system-ui, sans-serif;
     font-size: 17px;
@@ -61,6 +63,10 @@ html.sim .sim-status {
 
 /* ---------- layout ---------- */
 #app { position: absolute; inset: 0; display: flex; flex-direction: column; }
+/* iOS home-screen app with black-translucent: 100% (and inset: 0) stops a status bar's height short of
+   the screen bottom, leaving the home-indicator area unpainted; vh covers the whole screen there */
+html.standalone, html.standalone body { height: 100vh; }
+html.standalone #app { position: fixed; bottom: auto; height: 100vh; }
 .screen { display: none; flex: 1; flex-direction: column; min-height: 0; }
 .screen.on { display: flex; }
 .scroll {
