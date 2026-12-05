@@ -16,9 +16,13 @@
 //   from the one while moving (-0.03 vs -0.17 deg/s), so it is not estimated there either.
 // - observe (each fix): the position, the speed and the course. The receiver reports them
 //   late (2026-11-27, SiRF 1 Hz: the position and the speed 0.4 s behind speed_meter, the
-//   course 0.7 s behind the yaw), so each is compared with the state at its own time: the
+//   course 0.7 s behind the yaw; 2026-12, ATGM336H: 0.1 s and 1.0 s), so each is compared with the state at its own time: the
 //   filter goes back to the snapshot before it in the history (64 RCN samples) and runs
-//   forward again with the inputs kept there. Nothing depends on the fix rate.
+//   forward again with the inputs kept there, applying every kept measurement after that
+//   snapshot (the earlier fixes' ones too: at 5-10 Hz a fix's course is older than the
+//   previous fixes' positions). A measurement is gated once, when it is new; a replay keeps
+//   that decision. Nothing depends on the fix rate. The position corrects only the position
+//   and the speed scale (pos_mask): the heading, the bias and the yaw scale come from the course.
 //   The GNSS speed reads 10-15% under the meter below 5 m/s: not used there.
 // - speed_meter can read 2-3 km/h at rest (a known S660 quirk, the dash meter too; 2026-11-27:
 //   66 s at a light, the wheel speeds 0, the GNSS still): the caller passes 0 when all wheel
@@ -33,13 +37,18 @@ struct PoseEkf {
     static constexpr auto bias0_dps      = -0.17; // initial bias (2026-11-25: -0.165, 11-27: -0.17)
     static constexpr auto scale0         = 0.95;  // initial speed scale (11-25 map: 0.97, 11-27 GNSS: 0.935)
     static constexpr auto gain0          = 1.02;  // initial yaw scale (11-25 map: 1.023, 11-27: 1.03)
-    static constexpr auto sigma_per_hdop = 1.5;   // the fix's position sigma, m per HDOP
+    static constexpr auto sigma_per_hdop = 2;     // the fix's position sigma, m per HDOP (2026-11-27 SiRF: 1.5)
     static constexpr auto reset_after    = 5;     // position fixes rejected in a row: take the next one as it is
+    // the states a position fix corrects: not the heading, the bias and the yaw scale (they come from the
+    // course). The fix's error drifts over many seconds, and at 5-10 Hz (ATGM336H, 2026-12) that drift
+    // pulled them (a winding drive's 60 s outages: p90 59 -> 37 m, max 211 -> 108 m)
+    static constexpr auto pos_mask = std::array<double, 6>{1, 1, 0, 0, 1, 0};
 
-    // 1 sigma; tuned on the 2026-11-27 drive with tools/poseval, checked on 11-29 (2 drives)
+    // 1 sigma; tuned on the 2026-11-27 drive with tools/poseval, checked on 11-29 (2 drives); the lags and the
+    // position sigma retuned for the ATGM336H (2026-12, 3 drives at 3-5 Hz: docs/nav-roadmap.md Phase 4)
     struct Tuning {
-        double lag_pos_s      = 0.4;    // the fix's position / speed are this far behind the RCN
-        double lag_course_s   = 0.7;    // the RMC course
+        double lag_pos_s      = 0.1;    // the fix's position / speed are this far behind the RCN (the 1 Hz SiRF: 0.4)
+        double lag_course_s   = 1.0;    // the RMC course (the 1 Hz SiRF: 0.7)
         double q_heading_deg  = 0.63;   // heading random walk per sqrt(s) (the yaw_rate's noise, 0.244 deg/s steps)
         double q_speed        = 0.05;   // distance noise, share of each step (slip, rounding)
         double q_side_m       = 0.5;    // sideways position noise per sqrt(s)
@@ -76,7 +85,20 @@ struct PoseEkf {
     };
     std::array<Snap, 64> hist; // ring
     size_t               count = 0;
-    bool                 fixed = false; // position and heading known
+
+    // a measurement kept for the replays (the history spans 6.4 s; a fix's measurements
+    // reach back lag_course_s, 64 cover more than 3 s at 10 Hz)
+    struct Meas {
+        double t;
+        int    kind; // 0 position + speed, 1 course
+        LatLon pos;
+        double pos_sigma, speed, course;
+        bool   taken = false; // position: passed the gate
+        bool   reset = false; // position: replaced the state's position
+    };
+    std::array<Meas, 64> meas; // ring, in arrival order
+    size_t               meas_count = 0;
+    bool                 fixed      = false; // position and heading known
     LatLon               origin;
     // kept over a restart (the car's own constants): last estimates
     double bias = bias0_dps * geo::deg2rad, bias_var = std::pow(0.1 * geo::deg2rad, 2);
@@ -173,6 +195,50 @@ struct PoseEkf {
         }
     }
 
+    // a scalar measurement that corrects only the states in `mask` (the others are considered: Schmidt;
+    // Joseph form, so P stays consistent with the suboptimal gain)
+    static auto update1_masked(Vec& x, Mat& P, const Vec& H, const double y, const double r, const Vec& mask) -> void {
+        auto PH = Vec{};
+        for(auto i = 0; i < N; i += 1) {
+            for(auto k = 0; k < N; k += 1) {
+                PH[i] += P[i][k] * H[k];
+            }
+        }
+        auto s = r;
+        for(auto k = 0; k < N; k += 1) {
+            s += H[k] * PH[k];
+        }
+        auto K = Vec{};
+        for(auto i = 0; i < N; i += 1) {
+            K[i] = PH[i] / s * mask[i];
+            x[i] += K[i] * y;
+        }
+        // A = I - K H; P = A P A' + K r K'
+        auto A = Mat{};
+        for(auto i = 0; i < N; i += 1) {
+            for(auto j = 0; j < N; j += 1) {
+                A[i][j] = (i == j ? 1 : 0) - K[i] * H[j];
+            }
+        }
+        auto AP = Mat{};
+        for(auto i = 0; i < N; i += 1) {
+            for(auto j = 0; j < N; j += 1) {
+                for(auto k = 0; k < N; k += 1) {
+                    AP[i][j] += A[i][k] * P[k][j];
+                }
+            }
+        }
+        for(auto i = 0; i < N; i += 1) {
+            for(auto j = 0; j < N; j += 1) {
+                auto a = K[i] * r * K[j];
+                for(auto k = 0; k < N; k += 1) {
+                    a += AP[i][k] * A[j][k];
+                }
+                P[i][j] = a;
+            }
+        }
+    }
+
     // a scalar measurement z = H x + noise (var r); y = the innovation
     static auto update1(Vec& x, Mat& P, const Vec& H, const double y, const double r) -> void {
         auto PH = Vec{};
@@ -205,9 +271,10 @@ struct PoseEkf {
             gain          = x.x[ig];
             gain_var      = x.P[ig][ig];
         }
-        fixed   = false;
-        count   = 1;
-        hist[0] = {t, yaw, v, {}, {}};
+        fixed      = false;
+        count      = 1;
+        meas_count = 0;
+        hist[0]    = {t, yaw, v, {}, {}};
     }
 
     // one RCN sample: yaw_rate (deg/s, right +) and speed_meter (km/h)
@@ -260,63 +327,90 @@ struct PoseEkf {
             s.P[ik][ik]               = scale_var;
             s.P[ig][ig]               = gain_var;
             // the older snapshots are not filtered: start the history here
-            hist[0] = s;
-            count   = 1;
-            fixed   = true;
+            hist[0]    = s;
+            count      = 1;
+            meas_count = 0;
+            fixed      = true;
             return true;
         }
-        // the measurements, oldest first
-        struct M {
-            double t;
-            int    kind; // 0 position + speed, 1 course
+        // this fix's measurements
+        const auto fresh = meas_count;
+        const auto add   = [&](const double t, const int kind) {
+            meas[meas_count % meas.size()] = {t, kind, o.pos, o.pos_sigma, o.speed, o.course};
+            meas_count += 1;
         };
-        auto ms = std::array<M, 2>{M{o.t - tune.lag_pos_s, 0}, M{o.t - tune.lag_course_s, 1}};
-        if(ms[1].t < ms[0].t) {
-            std::swap(ms[0], ms[1]);
+        add(o.t - tune.lag_pos_s, 0);
+        if(moving_course) {
+            add(o.t - tune.lag_course_s, 1);
         }
-        const auto use_course = moving_course;
-        // the snapshot to go back to: the newest one at or before the oldest measurement
+        // the snapshot to go back to: the newest one at or before the oldest new measurement
         // (the oldest one if the history does not reach)
-        const auto n     = std::min(count, hist.size());
-        const auto first = ms[0].t;
-        auto       j     = count - n;
+        auto first = meas[fresh % meas.size()].t;
+        for(auto i = fresh; i < meas_count; i += 1) {
+            first = std::min(first, meas[i % meas.size()].t);
+        }
+        const auto n = std::min(count, hist.size());
+        auto       j = count - n;
         for(auto i = count - n; i < count; i += 1) {
             if(hist[i % hist.size()].t <= first) {
                 j = i;
             }
         }
-        auto       x     = hist[j % hist.size()].x;
-        auto       P     = hist[j % hist.size()].P;
-        auto       t     = hist[j % hist.size()].t;
+        auto x = hist[j % hist.size()].x;
+        auto P = hist[j % hist.size()].P;
+        auto t = hist[j % hist.size()].t;
+        // the new measurements and the kept ones after it (the snapshot has the ones up to its time), oldest first
+        auto       ms   = std::array<size_t, meas.size()>{};
+        auto       mn   = size_t(0);
+        const auto kept = std::min(meas_count, meas.size());
+        for(auto i = meas_count - kept; i < meas_count; i += 1) {
+            if(i >= fresh || meas[i % meas.size()].t > t) {
+                ms[mn] = i;
+                mn += 1;
+            }
+        }
+        std::stable_sort(ms.begin(), ms.begin() + mn, [&](const size_t a, const size_t b) {
+            return meas[a % meas.size()].t < meas[b % meas.size()].t;
+        });
         auto       mi    = size_t(0);
-        const auto apply = [&](const M& m, const double v_meter, const double yaw_dps) {
+        const auto apply = [&](const size_t index, const double v_meter, const double yaw_dps) {
+            auto&      m   = meas[index % meas.size()];
+            const auto now = index >= fresh;
             if(m.kind == 0) {
-                const auto [ze, zn] = to_en(o.pos);
-                const auto r        = o.pos_sigma * o.pos_sigma;
-                // gate (2 dof); a run of rejections is a jump of ours: take the fix
-                const auto ye = ze - x[ie], yn = zn - x[in];
-                const auto a = P[ie][ie] + r, b = P[ie][in], d = P[in][in] + r;
-                const auto m2 = (d * ye * ye - 2 * b * ye * yn + a * yn * yn) / (a * d - b * b);
-                if(m2 <= tune.gate_chi2) {
-                    update1(x, P, Vec{1, 0, 0, 0, 0, 0}, ye, r);
-                    update1(x, P, Vec{0, 1, 0, 0, 0, 0}, zn - x[in], r);
-                    rejected = 0;
-                } else if(rejected += 1, gated += 1; rejected >= reset_after) {
+                const auto [ze, zn] = to_en(m.pos);
+                const auto r        = m.pos_sigma * m.pos_sigma;
+                if(now) {
+                    // gate (2 dof); a run of rejections is a jump of ours: take the fix
+                    const auto ye = ze - x[ie], yn = zn - x[in];
+                    const auto a = P[ie][ie] + r, b = P[ie][in], d = P[in][in] + r;
+                    const auto m2 = (d * ye * ye - 2 * b * ye * yn + a * yn * yn) / (a * d - b * b);
+                    if(m2 <= tune.gate_chi2) {
+                        m.taken  = true;
+                        rejected = 0;
+                    } else if(rejected += 1, gated += 1; rejected >= reset_after) {
+                        m.reset  = true;
+                        rejected = 0;
+                        resets += 1;
+                    }
+                }
+                if(m.taken) {
+                    // the position and the speed scale only: see pos_mask
+                    update1_masked(x, P, Vec{1, 0, 0, 0, 0, 0}, ze - x[ie], r, pos_mask);
+                    update1_masked(x, P, Vec{0, 1, 0, 0, 0, 0}, zn - x[in], r, pos_mask);
+                } else if(m.reset) {
                     x[ie] = ze;
                     x[in] = zn;
                     for(auto k = 0; k < N; k += 1) {
                         P[ie][k] = P[k][ie] = P[in][k] = P[k][in] = 0;
                     }
                     P[ie][ie] = P[in][in] = r;
-                    rejected              = 0;
-                    resets += 1;
                 }
-                if(o.speed >= tune.min_scale_v && v_meter > tune.min_scale_v) {
-                    update1(x, P, Vec{0, 0, 0, 0, v_meter, 0}, o.speed - x[ik] * v_meter, tune.r_speed_mps * tune.r_speed_mps);
+                if(m.speed >= tune.min_scale_v && v_meter > tune.min_scale_v) {
+                    update1(x, P, Vec{0, 0, 0, 0, v_meter, 0}, m.speed - x[ik] * v_meter, tune.r_speed_mps * tune.r_speed_mps);
                 }
-            } else if(use_course) {
-                const auto y  = geo::angle_diff_deg(x[ih] * geo::rad2deg, o.course) * geo::deg2rad;
-                const auto sd = (tune.r_course_deg + tune.r_course_mps / o.speed + tune.r_course_lag_s * std::abs(yaw_dps)) * geo::deg2rad;
+            } else {
+                const auto y  = geo::angle_diff_deg(x[ih] * geo::rad2deg, m.course) * geo::deg2rad;
+                const auto sd = (tune.r_course_deg + tune.r_course_mps / m.speed + tune.r_course_lag_s * std::abs(yaw_dps)) * geo::deg2rad;
                 update1(x, P, Vec{0, 0, 1, 0, 0, 0}, y, sd * sd);
             }
         };
@@ -324,8 +418,8 @@ struct PoseEkf {
             const auto& a = hist[i % hist.size()];
             const auto  b = i + 1 < count ? &hist[(i + 1) % hist.size()] : nullptr;
             // the measurements before the next sample (after the newest: at the newest)
-            while(mi < ms.size() && (b == nullptr || ms[mi].t <= b->t)) {
-                const auto tm = std::max(ms[mi].t, t);
+            while(mi < mn && (b == nullptr || meas[ms[mi] % meas.size()].t <= b->t)) {
+                const auto tm = std::max(meas[ms[mi] % meas.size()].t, t);
                 if(b != nullptr && tm > a.t) {
                     const auto k   = (tm - a.t) / (b->t - a.t);
                     const auto yaw = a.yaw + (b->yaw - a.yaw) * k;
@@ -334,6 +428,11 @@ struct PoseEkf {
                     t = tm;
                     apply(ms[mi], v, yaw);
                 } else {
+                    // after the newest sample: taken there, and the newest snapshot has it from now on
+                    if(b == nullptr) {
+                        auto& mt = meas[ms[mi] % meas.size()].t;
+                        mt       = std::min(mt, a.t);
+                    }
                     apply(ms[mi], a.v, a.yaw);
                 }
                 mi += 1;

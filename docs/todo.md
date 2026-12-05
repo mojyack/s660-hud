@@ -20,13 +20,8 @@
 - 実 GNSS（記録・11-27 の走行は `nav-roadmap.md` Phase 4）の残り:
   - EKF（`src/nav/pose-ekf.hpp`、`tools/poseval`、`nav-roadmap.md` Phase 4）: 曲がったトンネル・長いトンネルを走ったら poseval で見る（記録の中の欠測を出す）。
     峠道の 60 s の欠測は地図に乗せないと使えない大きさ（トンネルの多い峠道を走ったら確かめる）
-  - 受信機を替えたら（ATGM336H）遅れを測り直す（`poseval lag_pos_s=… lag_course_s=…`）
-  - ATGM336H は 10 Hz: EKF の観測の重み（`pose-ekf.hpp` の `sigma_per_hdop`・`r_*`）は 1 Hz のテスト用受信機で合わせたもの。10 倍の観測を同じ分散で入れると、
-    相関のある誤差を信じすぎる。ATGM336H の走行記録を poseval で見て合わせ直す
-  - 2026-12 の ATGM336H の記録（`/data/log/15`・`16`）は全メッセージのせいで 3〜5 Hz（UART に載らない）。2026-12-05 に GGA + RMC だけにし、車載の cmdline に `console=tty1`
-    （それまでカーネルのコンソールが ttyS0 だった）。次の走行で 10 Hz（受信機の UTC で 0.1 s 間隔）と `gnss.log` に NMEA 以外が混ざらないことを確かめる。
-    起動直後に 26〜38 s 何も来ない区間があった（16・18・19）: コンソールを外して直るか見る。直ったら上の 2 つ（遅れ・重み）を 10 Hz の記録でやる
-    （3〜5 Hz の 16 では EKF が位置の fix の半分を gate で捨て、リセット 314 回）
+  - ATGM336H（2026-12-05 に遅れ・重みを合わせ直した: `nav-roadmap.md` Phase 4）: Zero 2W の実機で EKF の負荷を確かめる（観測を全部再生するようにした: fix ごとに 10〜20 個）。
+    衛星の少ない所（市街地・山）で 10 Hz に近い記録が取れたら poseval で見る
 
 ## ナビの到着予定
 経緯と今の補正（`src/nav/eta-pace.hpp`）は `nav-roadmap.md` Phase 6。走行記録が増えたら `var/eta-analysis/1129/pace2.py` で再生して調整する。
