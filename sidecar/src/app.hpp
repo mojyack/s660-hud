@@ -70,6 +70,7 @@ struct App {
     double                    real_now       = 0;  // real seconds since start (the sum of real_dt; headless: frame time)
     uint64_t                  share_toast    = 0;  // the toast of phone.share (0: none)
     double                    share_toast_at = -1; // the arrival of the share it shows
+    uint32_t                  enf_beeps      = 0;  // nav.enf_beeps already toasted
     KeyFeedback               key_feedback;        // what a Free3 key did
     Library                   library;
     std::future<Library>      library_scan; // --music, on a worker thread
@@ -143,6 +144,7 @@ struct App {
     auto key_action(KeyButton button, KeyGesture gesture) -> void;
     auto key_notice(Screen where, std::string text, LineIcon icon, Color accent, bool sound_ = true, std::string sub = {}) -> void;
     auto update_share_toast() -> void;
+    auto update_enf_toast() -> void;
     auto route_action() -> std::string; // the hold of the right key; what it did, for the log
     auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;

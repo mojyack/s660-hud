@@ -123,6 +123,16 @@ auto shape(const LineIcon icon) -> Shape {
         v.push_back({0, .88f});
         return {stroke(v), stroke(arc(c, .2f, 0, 2 * pi_f, 24))};
     }
+    case LineIcon::camera: { // a rounded body with the viewfinder hump on top, a lens
+        constexpr auto x0 = -.9f, x1 = .9f, y0 = -.4f, y1 = .72f, r = .18f;
+        auto           v = std::vector<FPoint>{{.34f, y0}};
+        for(const auto& a : {arc({x1 - r, y0 + r}, r, -pi_f / 2, 0, 6), arc({x1 - r, y1 - r}, r, 0, pi_f / 2, 6),
+                             arc({x0 + r, y1 - r}, r, pi_f / 2, pi_f, 6), arc({x0 + r, y0 + r}, r, pi_f, pi_f * 3 / 2, 6)}) {
+            v.insert(v.end(), a.begin(), a.end());
+        }
+        v.insert(v.end(), {{-.34f, y0}, {-.21f, -.68f}, {.21f, -.68f}, {.34f, y0}});
+        return {stroke(v), stroke(arc({0, .16f}, .32f, 0, 2 * pi_f, 32))};
+    }
     case LineIcon::count:
         break;
     }

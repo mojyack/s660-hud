@@ -706,6 +706,19 @@ auto App::start_background() -> void {
     }
 }
 
+// an enforcement warning sounded (docs/enforcement.md): off the nav screen a
+// toast with the point's kind, distance and limit (the nav shows its tile)
+auto App::update_enf_toast() -> void {
+    if(std::exchange(enf_beeps, nav.enf_beeps) == nav.enf_beeps || shown_screen == Screen::nav) {
+        return;
+    }
+    const auto& e = nav.ui_state.enf;
+    toasts.show(Toast{.title  = std::format("{} {} 先", enf_name(e.kind), fmt_distance(e.dist_m)),
+                      .sub    = e.limit_kmh > 0 ? std::format("制限 {} km/h", e.limit_kmh) : "",
+                      .icon   = LineIcon::camera,
+                      .accent = enf_color(e.kind)});
+}
+
 // the waiting share (docs/keyboard-control.md): a toast for its 60 s, from its
 // arrival; a new share ends the old one's toast, as its use does. Its gauge
 // empties at the expiry, then the toast goes by itself (empty_s + out_s later)
@@ -741,6 +754,7 @@ auto App::frame(const double real_dt) -> void {
         }
     }
     nav.update(real_dt);
+    update_enf_toast();
     update_music(real_dt);
     const auto push_rcn = [this](const Rcn& r) {
         if(r.yaw_rate && (r.speed_meter || r.speed)) {

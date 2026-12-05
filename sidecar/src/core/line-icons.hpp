@@ -24,6 +24,7 @@ enum class LineIcon {
     plus,       // zoom in
     minus,      // zoom out
     pin,        // a map pin: a shared place
+    camera,     // an enforcement point (a speed camera, a past place of enforcement)
     count,
 };
 
