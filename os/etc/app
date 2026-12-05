@@ -12,8 +12,10 @@ log=${S660_LOG:-}
 [ -f /data/sidecar/env ] && set -a && . /data/sidecar/env && set +a
 export S660_LOG=$log
 # the GNSS receiver (NMEA), NAV_GNSS in /data/sidecar/env:
-#   unset / atgm336h: the ATGM336H on the UART (GPIO14/15, ttyS0), set to 115200 baud and a fix every 100 ms here
-#     (CASIC PCAS01 / PCAS02, not saved: a power cycle brings back its 9600 baud, 1 Hz). PCAS01 goes at both rates:
+#   unset / atgm336h: the ATGM336H on the UART (GPIO14/15, ttyS0), set to 115200 baud, a fix every 100 ms and only
+#     GGA + RMC (all the app reads) here (CASIC PCAS01 / PCAS02 / PCAS03, not saved: a power cycle brings back its
+#     9600 baud, 1 Hz, every sentence). with every sentence (GSV for ~25 GPS + BeiDou satellites) a fix is ~940 bytes:
+#     115200 baud can't carry 10 of them a second and the receiver skipped fixes (3-5 Hz). PCAS01 goes at both rates:
 #     after an app restart it is already at 115200. in the background (0.26 s, not before the first frame): the app
 #     opens /run/s660-gnss, which appears when it is done (the app retries every second), so they never set the
 #     port's baud rate at the same time
@@ -32,7 +34,7 @@ if [ "$gnss" = atgm336h ]; then
             stty -F $tty $baud raw -echo && printf '$PCAS01,5*19\r\n' >$tty
             sleep 0.1
         done
-        stty -F $tty 115200 raw -echo && printf '$PCAS02,100*1E\r\n' >$tty
+        stty -F $tty 115200 raw -echo && printf '$PCAS02,100*1E\r\n$PCAS03,1,0,0,0,1,0,0,0,0,0,,,0,0,,,,0*32\r\n' >$tty
         ln -s $tty /run/s660-gnss
     ) &
     set -- --gnss /run/s660-gnss --gnss-baud 115200

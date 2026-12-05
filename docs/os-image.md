@@ -40,12 +40,14 @@
   - `S660_LOG_MIN_FREE=2G`（既定。`K` `M` `G` か KiB の数）: late が起動時に、`/data` の空きがこれより少ない間、番号の小さい起動のディレクトリから消す
     （今の起動の分は消さない。値が読めないときは既定、`df` が失敗したら何も消さない）。走行中は消さない
   - 中身: `dmesg.log`（カーネル・init・アプリ・late。`dmesg -w`）、`ftavnd.log`（ftavnd の出力）、`drives/`（ftavnd の記録 drive-HHMMSS-N.jsonl）、
-    `gnss.log`（GNSS を使うとき（`NAV_GNSS=none` 以外）、アプリの NMEA。ATGM336H の 10 Hz で約 3.5 kB/s = 1 時間 13 MB）。ACC OFF の電源断で失うのは最後の停車の後の分（ftavnd が停車で `/data` を `syncfs` する: `ftavn-daemon.md` §3.5）。それより後は末尾が NUL になることがある（読むときは `tr -d '\0'`）
+    `gnss.log`（GNSS を使うとき（`NAV_GNSS=none` 以外）、アプリの NMEA。ATGM336H の GGA + RMC・10 Hz で約 1.6 kB/s = 1 時間 6 MB）。ACC OFF の電源断で失うのは最後の停車の後の分（ftavnd が停車で `/data` を `syncfs` する: `ftavn-daemon.md` §3.5）。それより後は末尾が NUL になることがある（読むときは `tr -d '\0'`）
   - 量: 走行 1 時間で約 35 MB（ほとんど RCN の記録。2026-11-27 の 41 分で 21.8 MB）。`/data`（35 GB）で約 900 時間分
 - **GNSS**（2026-12-02）: UART（GPIO14/15、Zero 2W では mini UART の ttyS0。Bluetooth は PL011 のまま）は GNSS 受信機（ATGM336H）専用で、コンソールにしない
-  （cmdline に `console=serial0` なし、通常モードの serial-getty も出ない）。`enable_uart=1` は残す（mini UART のボーレートが従うコアクロックを固定する）。
+  （車載の cmdline は `console=tty1`、通常モードの serial-getty も出ない）。`console=` がないと device tree の stdout-path（serial0）がカーネルのコンソールになる:
+  2026-12-05 までの車載モードはそうで、`/dev/console` への書き込み（`unix_chkpwd` のメッセージなど）が受信機の線に出て `gnss.log` にも混ざっていた。`enable_uart=1` は残す（mini UART のボーレートが従うコアクロックを固定する）。
   `/data/sidecar/env` の `NAV_GNSS` で選ぶ（`/etc/s660/app`）:
-  - なし / `atgm336h`（既定）: ATGM336H を 115200 baud・100 ms ごとの測位にしてから使う（CASIC の PCAS01 / PCAS02。保存しないので電源を入れ直すと 9600 baud・1 Hz に戻る）。
+  - なし / `atgm336h`（既定）: ATGM336H を 115200 baud・100 ms ごとの測位・GGA と RMC だけ（アプリが読むのはこの 2 つ）にしてから使う（CASIC の PCAS01 / PCAS02 / PCAS03。保存しないので電源を入れ直すと 9600 baud・1 Hz・全メッセージに戻る）。
+    全メッセージだと屋外（GPS + BeiDou で衛星 25 前後、GSV が 8 行）で 1 回の測位が約 940 バイトになり、115200 baud に 10 回 / s 載らず受信機が測位を間引いた（2026-12 の走行で 3〜5 Hz）。
     設定は 0.26 s かかるのでアプリと並行して行い、終わったら `/run/s660-gnss` を作る（アプリはそれを開く。開けなければ 1 秒ごとにやり直す）
   - デバイス（例: `NAV_GNSS=/dev/ttyUSB0 NAV_GNSS_BAUD=4800`、PL2303 のテスト用受信機）: 設定せずにそのまま読む
   - `none`: 受信機なし（ダミー GNSS）

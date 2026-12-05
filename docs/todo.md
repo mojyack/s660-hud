@@ -23,6 +23,10 @@
   - 受信機を替えたら（ATGM336H）遅れを測り直す（`poseval lag_pos_s=… lag_course_s=…`）
   - ATGM336H は 10 Hz: EKF の観測の重み（`pose-ekf.hpp` の `sigma_per_hdop`・`r_*`）は 1 Hz のテスト用受信機で合わせたもの。10 倍の観測を同じ分散で入れると、
     相関のある誤差を信じすぎる。ATGM336H の走行記録を poseval で見て合わせ直す
+  - 2026-12 の ATGM336H の記録（`/data/log/15`・`16`）は全メッセージのせいで 3〜5 Hz（UART に載らない）。2026-12-05 に GGA + RMC だけにし、車載の cmdline に `console=tty1`
+    （それまでカーネルのコンソールが ttyS0 だった）。次の走行で 10 Hz（受信機の UTC で 0.1 s 間隔）と `gnss.log` に NMEA 以外が混ざらないことを確かめる。
+    起動直後に 26〜38 s 何も来ない区間があった（16・18・19）: コンソールを外して直るか見る。直ったら上の 2 つ（遅れ・重み）を 10 Hz の記録でやる
+    （3〜5 Hz の 16 では EKF が位置の fix の半分を gate で捨て、リセット 314 回）
 
 ## ナビの到着予定
 経緯と今の補正（`src/nav/eta-pace.hpp`）は `nav-roadmap.md` Phase 6。走行記録が増えたら `var/eta-analysis/1129/pace2.py` で再生して調整する。
