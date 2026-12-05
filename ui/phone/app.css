@@ -101,11 +101,13 @@ html.disc .conn .ng { display: inline; }
 /* ---------- tab bar ---------- */
 .tabbar {
     display: flex; border-top: 1px solid var(--line); background: rgba(6, 10, 20, .96);
+    /* as UITabBar (HIG): 49 pt of tabs above the whole home-indicator inset */
     padding-bottom: var(--safe-bottom);
 }
 .tabbar button {
-    flex: 1; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    flex: 1; height: 49px; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 3px; font-size: 12px; color: var(--off);
+    padding-top: 7px; /* icon + label below the centre, as in the iOS tab bars (checked on an iPhone Xs) */
 }
 .tabbar svg { width: 26px; height: 26px; }
 .tabbar button.on { color: var(--cyan); }
