@@ -98,7 +98,8 @@ auto main(const int argc, const char* const* const argv) -> int {
         T(lag_course_s)
         T(q_heading_deg)
         T(q_speed)
-        T(q_side_m) T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(r_course_lag_s) T(gate_chi2) T(min_course_v) T(min_scale_v);
+        T(q_side_m)
+        T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(r_course_lag_s) T(gate_chi2) T(min_course_v) T(min_scale_v) T(sats_ref) T(sats_pow) T(sats_course);
 #undef T
         if(k == "pos_m") {
             pos_m = std::stod(v);
@@ -128,6 +129,7 @@ auto main(const int argc, const char* const* const argv) -> int {
         auto in      = std::ifstream(argv[1]);
         auto line    = std::string();
         auto hdop    = 0.0;
+        auto sats    = 0;
         auto offsets = std::vector<double>();
         while(std::getline(in, line)) {
             const auto sp = line.find(' ');
@@ -141,6 +143,7 @@ auto main(const int argc, const char* const* const argv) -> int {
             }
             if(u->kind == NmeaUpdate::Kind::gga) {
                 hdop = u->valid ? u->hdop : 0;
+                sats = u->valid ? u->satellites : 0;
                 continue;
             }
             if(u->utc < 0) {
@@ -155,7 +158,7 @@ auto main(const int argc, const char* const* const argv) -> int {
                 off = std::min(off, offsets[i]);
             }
             auto e = Event{t, true};
-            e.fix  = {u->utc + off, u->pos, (hdop > 0 ? hdop : 2.5) * pos_m, u->speed_mps, u->speed_mps > 1.0 ? u->course_deg : -1};
+            e.fix  = {u->utc + off, u->pos, (hdop > 0 ? hdop : 2.5) * pos_m, u->speed_mps, u->speed_mps > 1.0 ? u->course_deg : -1, sats};
             e.hdop = hdop;
             events.push_back(e);
         }

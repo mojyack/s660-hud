@@ -59,8 +59,9 @@ struct NmeaGnss final : PositionSource {
     std::atomic<bool>      quit = false;
     std::mutex             mutex;
     Fix                    fix;               // newest (under mutex)
-    uint64_t               fix_ns  = 0;       // when it arrived (ticks_ns)
-    double                 fix_utc = -1;      // its RMC time, -1 = none
+    uint64_t               fix_ns   = 0;      // when it arrived (ticks_ns)
+    double                 fix_utc  = -1;     // its RMC time, -1 = none
+    int                    fix_sats = 0;      // satellites in use (the GGA before it), 0 = unknown
     std::array<double, 32> offsets;           // ticks (s) - RMC time of the last RMC lines (ring)
     size_t                 offset_count = 0;  // RMC lines seen
     double                 utc          = -1; // newest RMC time (under mutex), -1 = none yet

@@ -190,6 +190,7 @@ auto NmeaGnss::read_port(const int fd) -> void {
     auto buf     = std::string();
     auto had_fix = false;
     auto hdop    = 0.0;
+    auto sats    = 0;
     auto chunk   = std::array<char, 512>();
     while(!quit) {
         auto pfd = pollfd{fd, POLLIN, 0};
@@ -213,6 +214,7 @@ auto NmeaGnss::read_port(const int fd) -> void {
             if(const auto u = parse_nmea(line)) {
                 if(u->kind == NmeaUpdate::Kind::gga) {
                     hdop = u->valid ? u->hdop : 0;
+                    sats = u->valid ? u->satellites : 0;
                 } else {
                     if(u->valid != had_fix) {
                         LOG_INFO(logger, "gnss: {}", u->valid ? "fix" : "no fix");
@@ -241,6 +243,7 @@ auto NmeaGnss::read_port(const int fd) -> void {
                         fallback     = u->pos;
                         fix_ns       = ticks_ns();
                         fix_utc      = u->utc;
+                        fix_sats     = sats;
                         fix_seq += 1;
                     }
                     fix.valid = u->valid;
@@ -302,11 +305,13 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
     auto fix_t = 0.0;
     auto seq   = uint64_t(0);
     auto fb    = LatLon();
+    auto sats  = 0;
     {
         const auto lock = std::lock_guard(mutex);
         f               = fix;
         seq             = fix_seq;
         fb              = fallback;
+        sats            = fix_sats;
         // the fix's time on ticks: its RMC time on the receiver's clock (the least
         // delayed receive time minus RMC time), else when it arrived
         fix_t = double(fix_ns) / 1e9;
@@ -330,7 +335,7 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
         taken_seq      = seq;
         taken          = Taken{f.pos, fix_t, f.speed, f.heading, f.accuracy};
         // the course is noise when slow (f.heading is the last one then)
-        ekf.observe({fix_t, f.pos, f.accuracy / hdop_m * PoseEkf::sigma_per_hdop, f.speed, f.speed > 1.0 ? f.heading : -1});
+        ekf.observe({fix_t, f.pos, f.accuracy / hdop_m * PoseEkf::sigma_per_hdop, f.speed, f.speed > 1.0 ? f.heading : -1, sats});
         if(old) {
             const auto nw       = predict(now, true).pos;
             const auto [de, dn] = geo::delta_en(*old, nw);
@@ -347,6 +352,7 @@ auto NmeaGnss::sample(const double sim_time) -> Fix {
         return f;
     }
     auto p = predict(now, f.valid);
+    p.gnss = f.valid;
     if(!p.valid && !f.valid) {
         p.pos = fb; // lost without dead reckoning: the last fix (or place())
     }

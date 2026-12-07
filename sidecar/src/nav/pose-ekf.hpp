@@ -71,6 +71,14 @@ struct PoseEkf {
         double gate_chi2      = 16;     // a position innovation beyond this (2 dof) is not taken
         double min_course_v   = 3;      // m/s: the course is used from here
         double min_scale_v    = 5;      // m/s: the speed is used from here
+        // fewer satellites, less trust: the position (and the course) sigma x (sats_ref / sats)^sats_pow below sats_ref.
+        // The HDOP does not show it: going into a tunnel (2026-12-06 log 25) the satellites fell 17 -> 3 at HDOP
+        // 1.9-2.2 while the fix drifted 24 m off the road and its course 7 deg off, and the filter went along
+        // (tools/poseval on the 13 ATGM336H drives: log 25's tunnel exit +31 -> +0.3 m off the road, the others'
+        // outages the same; the 1 Hz SiRF (12 satellites at most) gets less of its fixes: 60 s outages p90 52 -> 60 m)
+        double sats_ref    = 12; // 0: off
+        double sats_pow    = 3;
+        double sats_course = 1; // 1: the course too
     };
     Tuning tune;
 
@@ -102,6 +110,7 @@ struct PoseEkf {
         int    kind; // 0 position + speed, 1 course
         LatLon pos;
         double pos_sigma, speed, course;
+        double trust = 1;     // the sigma's multiplier for the satellites (sats_factor())
         bool   taken = false; // position: passed the gate
         bool   reset = false; // position: replaced the state's position
     };
@@ -120,6 +129,7 @@ struct PoseEkf {
         double pos_sigma; // m
         double speed;     // m/s, < 0 = none
         double course;    // deg, < 0 = none
+        int    sats = 0;  // satellites in use (GGA), 0 = unknown
     };
     struct State {
         double e, n, heading_deg, speed, sigma; // sigma: position, m (sqrt of the larger eigenvalue)
@@ -316,6 +326,14 @@ struct PoseEkf {
         }
     }
 
+    // the fix's sigma multiplier for `sats` satellites (0 = unknown: 1)
+    auto sats_factor(const int sats) const -> double {
+        if(tune.sats_ref <= 0 || sats <= 0 || sats >= tune.sats_ref) {
+            return 1;
+        }
+        return std::pow(tune.sats_ref / sats, tune.sats_pow);
+    }
+
     // a fix; returns false if the filter could not take it (no recent RCN)
     auto observe(const Obs& o) -> bool {
         if(count == 0 || o.t - newest().t > stale_s) {
@@ -350,8 +368,9 @@ struct PoseEkf {
         }
         // this fix's measurements
         const auto fresh = meas_count;
+        const auto k     = sats_factor(o.sats);
         const auto add   = [&](const double t, const int kind) {
-            meas[meas_count % meas.size()] = {t, kind, o.pos, o.pos_sigma, o.speed, o.course};
+            meas[meas_count % meas.size()] = {t, kind, o.pos, o.pos_sigma * k, o.speed, o.course, kind == 1 && tune.sats_course == 0 ? 1.0 : k};
             meas_count += 1;
         };
         add(o.t - tune.lag_pos_s, 0);
@@ -436,7 +455,7 @@ struct PoseEkf {
                 }
             } else {
                 const auto y  = geo::angle_diff_deg(x[ih] * geo::rad2deg, m.course) * geo::deg2rad;
-                const auto sd = (tune.r_course_deg + tune.r_course_mps / m.speed + tune.r_course_lag_s * std::abs(yaw_dps)) * geo::deg2rad;
+                const auto sd = (tune.r_course_deg + tune.r_course_mps / m.speed + tune.r_course_lag_s * std::abs(yaw_dps)) * m.trust * geo::deg2rad;
                 update1(x, P, Vec{0, 0, 1, 0, 0, 0}, y, sd * sd);
             }
         };
