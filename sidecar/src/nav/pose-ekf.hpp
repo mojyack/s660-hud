@@ -394,7 +394,7 @@ struct PoseEkf {
         auto P = hist[j % hist.size()].P;
         auto t = hist[j % hist.size()].t;
         // the new measurements and the kept ones after it (the snapshot has the ones up to its time), oldest first
-        auto       ms   = std::array<size_t, meas.size()>{};
+        auto       ms   = std::array<size_t, std::tuple_size_v<decltype(meas)>>{};
         auto       mn   = size_t(0);
         const auto kept = std::min(meas_count, meas.size());
         for(auto i = meas_count - kept; i < meas_count; i += 1) {
