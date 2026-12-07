@@ -1,4 +1,4 @@
-// parse_nmea(): checksum, coordinates, units; PoseEkf (meson test 'nmea-gnss')
+// parse_nmea(): checksum, coordinates, units; PoseEkf, also after an outage (meson test 'nmea-gnss')
 #include <cassert>
 #include <cmath>
 #include <vector>
@@ -93,6 +93,43 @@ auto main() -> int {
         assert(!ekf.at(460.0));
         ekf.push(470, 0, 36);
         assert(!ekf.fixed && std::abs(ekf.scale - 1 / 1.08) < 0.003 && std::abs(ekf.gain - 1.03) < 0.01);
+    }
+
+    // PoseEkf after an outage: straight north at 20 m/s with the filter's own constants, fixes at 10 Hz,
+    // none from 30 s to 38 s, then `east(t)` metres east of the car (2026-12-06 log 25: 88 m off, walking back)
+    {
+        const auto drive = [](const auto east, auto check) {
+            auto       ekf   = PoseEkf();
+            const auto o     = LatLon{33.9, 132.76};
+            const auto at_ll = [&](const double e, const double n) {
+                return LatLon{o.lat + n / geo::earth_radius_m * geo::rad2deg, o.lon + e / (geo::earth_radius_m * std::cos(o.lat * geo::deg2rad)) * geo::rad2deg};
+            };
+            auto next_fix = 1.0;
+            for(auto i = 0; i <= 600; i += 1) {
+                const auto t = i * 0.1;
+                ekf.push(t, PoseEkf::bias0_dps / PoseEkf::gain0, 20 / PoseEkf::scale0 * 3.6);
+                if(t >= next_fix + 0.1 - 1e-9) {
+                    const auto tf = next_fix;
+                    const auto tp = tf - ekf.tune.lag_pos_s;
+                    if(tf < 30 || tf >= 38) {
+                        ekf.observe({tf, at_ll(tf >= 38 ? east(tf) : 0, 20 * tp), 1.6, 20, 0});
+                    }
+                    next_fix += 0.1;
+                }
+                if(t >= 38) {
+                    const auto s = *ekf.at(t);
+                    check(t, ekf.to_latlon(s.e, s.n), at_ll(0, 20 * t));
+                }
+            }
+        };
+        // the fix walks back at 7 m/s: the filter stays near the car (it takes the fix once inside the gate,
+        // ~13 m off here)
+        drive([](const double t) { return std::max(0.0, 80 - 7 * (t - 38)); }, [](const double, const LatLon p, const LatLon car) { assert(geo::distance_m(p, car) < 15); });
+        // the fix holds 40 m off (the dead reckoning was wrong): taken within 2 s
+        drive([](const double) { return 40.0; }, [](const double t, const LatLon p, const LatLon car) {
+            if(t >= 40) {
+                assert(std::abs(geo::distance_m(p, car) - 40) < 3);
+            } });
     }
     return 0;
 }

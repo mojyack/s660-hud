@@ -15,7 +15,7 @@
 // KEY=VALUE: PoseEkf::Tuning members, pos_m (fix sigma = HDOP x this, default sigma_per_hdop),
 // est=0 (the bias and the scales stay at their initial values), init_bias / init_scale / init_gain=
 // (other initial values), from=SEC (outages from this long after the first fix), csv=PATH (the EKF's estimates
-// at each fix: t, bias deg/s, scale, sigma, error).
+// at each fix: t, bias deg/s, scale, sigma, error, speed, yaw scale, lat, lon).
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -97,7 +97,8 @@ auto main(const int argc, const char* const* const argv) -> int {
         T(lag_pos_s)
         T(lag_course_s)
         T(q_heading_deg)
-        T(q_speed) T(q_side_m) T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(r_course_lag_s) T(gate_chi2) T(min_course_v) T(min_scale_v);
+        T(q_speed)
+        T(q_side_m) T(q_bias_dps) T(q_scale) T(q_gain) T(r_speed_mps) T(r_course_deg) T(r_course_mps) T(r_course_lag_s) T(gate_chi2) T(min_course_v) T(min_scale_v);
 #undef T
         if(k == "pos_m") {
             pos_m = std::stod(v);
@@ -252,7 +253,8 @@ auto main(const int argc, const char* const* const argv) -> int {
             const auto& x   = ekf.newest();
             const auto  s   = ekf.at(o.t - ekf.tune.lag_pos_s);
             const auto  err = s ? geo::distance_m(ekf.to_latlon(s->e, s->n), o.pos) : NAN;
-            std::println(out, "{:.2f},{:.4f},{:.4f},{:.2f},{:.2f},{:.2f},{:.4f}", o.t, x.x[PoseEkf::ib] * geo::rad2deg, x.x[PoseEkf::ik], s ? s->sigma : NAN, err, o.speed, x.x[PoseEkf::ig]);
+            const auto  pe  = s ? ekf.to_latlon(s->e, s->n) : LatLon{NAN, NAN};
+            std::println(out, "{:.2f},{:.4f},{:.4f},{:.2f},{:.2f},{:.2f},{:.4f},{:.7f},{:.7f}", o.t, x.x[PoseEkf::ib] * geo::rad2deg, x.x[PoseEkf::ik], s ? s->sigma : NAN, err, o.speed, x.x[PoseEkf::ig], pe.lat, pe.lon);
         }
         if(t_first < 0) {
             t_first = o.t;

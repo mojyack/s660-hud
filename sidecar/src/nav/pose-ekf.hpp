@@ -39,6 +39,15 @@ struct PoseEkf {
     static constexpr auto gain0          = 1.02;  // initial yaw scale (11-25 map: 1.023, 11-27: 1.03)
     static constexpr auto sigma_per_hdop = 2;     // the fix's position sigma, m per HDOP (2026-11-27 SiRF: 1.5)
     static constexpr auto reset_after    = 5;     // position fixes rejected in a row: take the next one as it is
+    // after an outage the receiver's fixes can start far off and walk back (2026-12-06, log 25: out of a 7 s
+    // tunnel the ATGM336H was 88 m off at HDOP 0.8 and took 12 s to come back, the dead reckoning was right).
+    // For settle_s after one, a run of rejected fixes resets the position only once the fix holds still against
+    // the filter (moves less than steady_m over steady_s): a wrong dead reckoning keeps its offset, a fix
+    // that walks back does not
+    static constexpr auto outage_s = 3.0;  // no fix for longer than this is an outage
+    static constexpr auto settle_s = 30.0; // the fixes are watched this long after it
+    static constexpr auto steady_s = 1.0;
+    static constexpr auto steady_m = 3.0;
     // the states a position fix corrects: not the heading, the bias and the yaw scale (they come from the
     // course). The fix's error drifts over many seconds, and at 5-10 Hz (ATGM336H, 2026-12) that drift
     // pulled them (a winding drive's 60 s outages: p90 59 -> 37 m, max 211 -> 108 m)
@@ -274,6 +283,7 @@ struct PoseEkf {
         fixed      = false;
         count      = 1;
         meas_count = 0;
+        run_count  = 0; // the offsets were against the old state
         hist[0]    = {t, yaw, v, {}, {}};
     }
 
@@ -311,6 +321,11 @@ struct PoseEkf {
         if(count == 0 || o.t - newest().t > stale_s) {
             return false;
         }
+        if(last_fix_t >= 0 && o.t - last_fix_t > outage_s) {
+            settle_until = o.t - tune.lag_pos_s + settle_s;
+            run_count    = 0;
+        }
+        last_fix_t               = o.t;
         const auto moving_course = o.course >= 0 && o.speed >= tune.min_course_v;
         if(!fixed) {
             // start: needs a course (the yaw only gives the heading relative)
@@ -385,12 +400,23 @@ struct PoseEkf {
                     const auto a = P[ie][ie] + r, b = P[ie][in], d = P[in][in] + r;
                     const auto m2 = (d * ye * ye - 2 * b * ye * yn + a * yn * yn) / (a * d - b * b);
                     if(m2 <= tune.gate_chi2) {
-                        m.taken  = true;
-                        rejected = 0;
-                    } else if(rejected += 1, gated += 1; rejected >= reset_after) {
-                        m.reset  = true;
-                        rejected = 0;
-                        resets += 1;
+                        m.taken   = true;
+                        rejected  = 0;
+                        run_count = 0;
+                    } else {
+                        rejected += 1;
+                        gated += 1;
+                        const auto settling = m.t < settle_until;
+                        if(settling) {
+                            run[run_count % run.size()] = {m.t, ye, yn};
+                            run_count += 1;
+                        }
+                        if(rejected >= reset_after && (!settling || steady(m.t, ye, yn))) {
+                            m.reset   = true;
+                            rejected  = 0;
+                            run_count = 0;
+                            resets += 1;
+                        }
                     }
                 }
                 if(m.taken) {
@@ -494,6 +520,26 @@ struct PoseEkf {
         return State{x[ie], x[in], h, x[ik] * v, std::sqrt(std::max(l, 0.0))};
     }
 
+    // the offset (fix - state, m) of the run of rejected fixes at `t` held within steady_m since steady_s before
+    auto steady(const double t, const double ye, const double yn) const -> bool {
+        const auto n = std::min(run_count, run.size());
+        for(auto i = run_count; i > run_count - n; i -= 1) {
+            const auto& r = run[(i - 1) % run.size()];
+            if(r.t <= t - steady_s) {
+                return std::hypot(ye - r.ye, yn - r.yn) <= steady_m;
+            }
+        }
+        return false; // the run is younger than steady_s
+    }
+
     int    rejected = 0;          // position measurements not taken in a row
     size_t gated = 0, resets = 0; // statistics
+    // after an outage (settle_s)
+    struct Offset {
+        double t, ye, yn;
+    };
+    double                 last_fix_t   = -1;
+    double                 settle_until = -1;
+    std::array<Offset, 64> run; // ring: the rejected fixes' offsets in a row while settling
+    size_t                 run_count = 0;
 };
