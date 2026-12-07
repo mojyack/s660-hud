@@ -366,7 +366,10 @@ auto NavScreen::log_guidance(const GuidanceEvent& e) -> void {
         LOG_INFO(logger, "ARRIVE t={:.2f} dist_to_dest={:.1f}m", e.time, e.dist_m);
         break;
     case GuidanceKind::reroute:
-        LOG_INFO(logger, "REROUTE reason=offroute t={:.2f} off={:.0f}m", e.time, e.dist_m);
+        LOG_INFO(logger, "REROUTE reason={} t={:.2f} off={:.0f}m", track.joining ? "road" : "offroute", e.time, e.dist_m);
+        break;
+    case GuidanceKind::research:
+        LOG_INFO(logger, "REROUTE reason=research t={:.2f} off={:.0f}m", e.time, e.dist_m);
         break;
     }
 }
@@ -444,11 +447,12 @@ auto NavScreen::build_ui_state(const TrackState& track) -> UiState {
         s.rerouting   = track.rerouting;
         // away from the route already before the tracker's 3 s confirmation:
         // tell the user at once, and close the panel (its countdown would sit at 0m)
-        s.off_route = (!track.on_route || track.off_route_m > RouteTracker::off_dist_m) && !track.arrived;
-        if(s.off_route) {
+        s.joining   = track.joining && !track.arrived;
+        s.off_route = (!track.on_route || track.off_route_m > RouteTracker::off_dist_m) && !track.arrived && !s.joining;
+        if(s.off_route || s.joining) {
             s.approaching = false;
         }
-        s.rerouted       = !s.rerouting && !s.off_route && real_time < rerouted_until;
+        s.rerouted       = !s.rerouting && !s.off_route && !s.joining && real_time < rerouted_until;
         s.dist_to_next_m = track.dist_to_next_m;
         s.remaining_m    = track.remaining_m;
         s.eta_clock_sec  = track.eta_s >= 0 && eta_base_sod >= 0 ? eta_base_sod + clock->sim_time + track.eta_s : -1;
@@ -752,6 +756,8 @@ auto NavScreen::update(const double real_dt) -> void {
         }
     }
 
+    // on a mapped road (the joining's B, route-tracker.hpp): the match of a recent fix is close
+    tracker.on_road = match.valid && match.dist_m <= RouteTracker::join_m && std::abs(match.time - last_fix.time) <= 2.0;
     // the tracker works on the raw fix (its own route snap)
     auto events = std::vector<GuidanceEvent>();
     track       = tracker.update(last_fix, now, events);
@@ -759,7 +765,7 @@ auto NavScreen::update(const double real_dt) -> void {
     // where the car is drawn (and the map / phone / searches see it): on the
     // route while following it, else on the matched road, else the raw fix
     {
-        if(tracker.has && track.off_route_m <= RouteTracker::off_dist_m) {
+        if(tracker.has && !track.joining && track.off_route_m <= RouteTracker::off_dist_m) {
             std::tie(match_te, match_tn) = geo::delta_en(track.snapped, last_fix.pos);
         } else if(match.valid && match.dist_m <= 60) {
             std::tie(match_te, match_tn) = geo::delta_en(match.pos, match.fix_pos);
@@ -807,6 +813,11 @@ auto NavScreen::update(const double real_dt) -> void {
             LOG_INFO(logger, "reroute from {:.5f},{:.5f} heading {:.0f}", last_fix.pos.lat, last_fix.pos.lon, last_fix.heading);
             request_route(last_fix.pos, last_fix.heading);
             rerouted_until = real_time + 2.5; // "new route" notice once it is in
+            break;
+        case GuidanceKind::research:
+            // off the roads, far from the last search: quietly (the notice stays)
+            LOG_INFO(logger, "research from {:.5f},{:.5f} heading {:.0f}", last_fix.pos.lat, last_fix.pos.lon, last_fix.heading);
+            request_route(last_fix.pos, last_fix.heading);
             break;
         }
     }
@@ -990,7 +1001,7 @@ auto NavScreen::update_enforcement(const double now, const double real_dt) -> vo
     } else if(!tracker.has) {
         enf_hits_valid = false;
     }
-    const auto on_route = tracker.has && !track.arrived && track.off_route_m <= RouteTracker::off_dist_m;
+    const auto on_route = tracker.has && !track.arrived && !track.joining && track.off_route_m <= RouteTracker::off_dist_m;
     // off the route: along the matched road while the match is near the car (else straight lines)
     enf_road.valid = !on_route && match.valid && match.dist_m <= 60 && geo::distance_m(match.pos, last_fix.pos) <= 100;
     if(on_route) {

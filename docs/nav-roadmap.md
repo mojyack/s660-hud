@@ -218,6 +218,7 @@ Valhalla のタイルには、エッジごとに `lanecount` / `classification` 
 - Valhalla をフォークし、AutoCost に `winding_factor`（curvature の高いエッジを優遇）と `wide_factor`（lanecount ≥2 を優遇、低い道路種別を減点）を追加する。有料道路は `use_tolls` を使う。
 - 長距離の探索では、Valhalla の階層化（上位道路網への移行）によってワインディング優先が効きにくくなる。この挙動を確認し、必要なら階層移行のパラメータを調整する。
 - リルート: map matching の結果で経路外が N 秒続いたら、ワーカースレッドで再探索する。
+  - 道路の外（駐車場・地図に無い道）でルートが離れた所から始まるときはリルートせず「道路へ出てください」（2026-12-07、`nav-decisions.md` #45、`RouteTracker` の joining）
 - β1（2026-11-23）: Valhalla をフォーク（upstream 固定 + パッチ）してライブラリで組み込み。`winding_factor`・`wide_factor` を AutoCost に追加、有料は `exclude_tolls`。階層化の問題は `disable_hierarchy_pruning` で解消（四国 154km で 0.6 秒以内）。日本向けの既定速度。リルートは 0.05 秒以内。
 
 ### Phase 6: 案内と SE

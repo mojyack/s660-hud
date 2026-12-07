@@ -168,6 +168,7 @@ enum class GuidanceKind {
     pass,      // 通過
     arrive,    // 到着
     reroute,   // リルート要求
+    research,  // 道路の外から探し直す（音・通知なし）
 };
 
 struct GuidanceEvent {
@@ -190,6 +191,8 @@ inline auto guidance_kind_name(const GuidanceKind k) -> const char* {
         return "arrive";
     case GuidanceKind::reroute:
         return "reroute";
+    case GuidanceKind::research:
+        return "research";
     }
     return "?";
 }
@@ -208,4 +211,5 @@ struct TrackState {
     // --- added by task 06 ---
     double off_route_m = 0;     // distance from the snapped point (m)
     bool   rerouting   = false; // a reroute was requested and no new route arrived yet
+    bool   joining     = false; // off the roads: the route starts away from the car ("道路へ出てください")
 };

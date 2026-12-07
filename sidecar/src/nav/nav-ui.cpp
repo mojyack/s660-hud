@@ -440,6 +440,8 @@ auto notice_for(const UiState& s) -> Ui::Notice {
         return {"測位中…", colors::cyan};
     } else if(s.rerouting) {
         return {"再探索中…", colors::cyan};
+    } else if(s.joining) {
+        return {"道路へ出てください", colors::cyan}; // also over a quiet search (research)
     } else if(s.routing) {
         return {"探索中…", colors::cyan};
     } else if(s.off_route) {
@@ -463,7 +465,7 @@ auto band_differs(const UiState& a, const UiState& b) -> bool {
         return true;
     }
     return mode(a) == 3 && (a.next_type != b.next_type || a.next_dir != b.next_dir || a.next_turn_degree != b.next_turn_degree ||
-                            a.off_route != b.off_route);
+                            a.off_route != b.off_route || a.joining != b.joining);
 }
 
 // a different point in the panel (a new search that keeps the same next point doesn't fade)
@@ -617,10 +619,10 @@ auto Ui::draw_band_content(const Renderer& r, TextCache& text, const UiState& s,
         // left: next maneuver icon + distance
         // (off the route the next maneuver's distance means nothing: greyed out)
         // the arrow's ink ends 46 units (+ the outline) below its centre
-        draw_maneuver_icon(batch, 28, bot - 13, 24, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route);
+        draw_maneuver_icon(batch, 28, bot - 13, 24, s.next_type, s.next_dir, s.next_turn_degree, !s.off_route && !s.joining);
         batch.flush(r);
-        text.draw(FontSize::md, s.off_route ? std::string("--") : fmt_distance(s.dist_to_next_m), 45, vy, Align::left,
-                  s.off_route ? colors::sub : colors::txt);
+        text.draw(FontSize::md, s.off_route || s.joining ? std::string("--") : fmt_distance(s.dist_to_next_m), 45, vy, Align::left,
+                  s.off_route || s.joining ? colors::sub : colors::txt);
         // centre: remaining distance + ETA
         pair(136, "残り", fmt_distance(s.remaining_m));
         // the ETA crossfades between "計測中" and the clock (which then just counts)

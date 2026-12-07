@@ -11,6 +11,9 @@ auto RouteTracker::set_route(const Route& r) -> void {
     off_since   = -1;
     pending     = false;
     first       = true;
+    joining     = false;
+    road_since  = -1;
+    near_along  = -1;
     last_pass_t = -1e9;
     along       = 0;
     cur         = 0;
@@ -151,6 +154,7 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
 
     // a fresh route that starts behind us (reroute picked up late): the
     // maneuvers we are already past are done, silently
+    const auto fresh = first;
     if(first) {
         while(cur < guided.size() && route.maneuvers[guided[cur]].type != ManeuverType::destination && along >= g_along[cur] + pass_m) {
             stage[cur] = Stage{true, true, true, true};
@@ -159,9 +163,37 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
         first = false;
     }
 
+    // joining: a fresh route starting away from the car (see the header)
+    if(fresh) {
+        search_at = fix.pos;
+        joining   = d_off > join_m;
+    }
+    if(joining) {
+        const auto moved = geo::distance_m(fix.pos, search_at);
+        road_since       = on_road && fix.gnss ? (road_since < 0 ? sim_time : road_since) : -1;
+        near_along       = d_off <= off_dist_m ? (near_along < 0 ? along : near_along) : -1;
+        if(d_off <= join_m || (near_along >= 0 && along - near_along >= follow_m)) {
+            joining = false; // A
+        } else if(!pending && moved >= research_gap && road_since >= 0 && sim_time - road_since >= road_time_s) {
+            pending    = true; // B
+            reroute_at = sim_time;
+            out.push_back({GuidanceKind::reroute, sim_time, cur < guided.size() ? guided[cur] : 0, d_off});
+        } else if(!pending && fix.gnss && moved >= research_m) {
+            pending    = true; // C
+            reroute_at = sim_time;
+            out.push_back({GuidanceKind::research, sim_time, cur < guided.size() ? guided[cur] : 0, d_off});
+        } else if(pending && sim_time - reroute_at >= reroute_retry) {
+            pending = false; // no new route came: may ask again
+        }
+    }
+    st.joining = joining;
+
     // off-route detection -> reroute request (once, retried while still off)
-    const auto off_now = d_off > off_dist_m;
-    if(!fix.gnss) {
+    const auto off_now = d_off > off_dist_m && !joining;
+    if(joining) {
+        off_since = -1;
+        off_route = false;
+    } else if(!fix.gnss) {
         off_since = -1; // counted again from the next fix
     } else if(off_now) {
         if(off_since < 0) {
@@ -180,10 +212,10 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
         off_route = false;
     }
     st.on_route  = !off_route;
-    st.rerouting = pending;
+    st.rerouting = pending && !joining;
 
     // guidance: only while we are on the road the route follows
-    if(!off_now) {
+    if(!off_now && !joining) {
         // pass: 20 m beyond the point (the destination is handled by arrival)
         while(cur < guided.size() && route.maneuvers[guided[cur]].type != ManeuverType::destination && along >= g_along[cur] + pass_m) {
             if(stage[cur].activated && !stage[cur].pass) {
@@ -233,7 +265,7 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
         st.next_maneuver  = guided[cur];
         st.dist_to_next_m = std::max(0.0, d);
         // enlarge panel: from the prenotice distance until passed (not for the destination)
-        st.approaching = m.type != ManeuverType::destination && d <= prenotice_m(m.is_highway) && !off_route;
+        st.approaching = m.type != ManeuverType::destination && d <= prenotice_m(m.is_highway) && !off_route && !joining;
     } else {
         st.next_maneuver  = route.maneuvers.empty() ? 0 : route.maneuvers.size() - 1;
         st.dist_to_next_m = st.remaining_m;
@@ -241,7 +273,7 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
 
     // arrival: close to the destination along the route, or at its very end
     const auto to_dest = geo::distance_m(fix.pos, route.shape.back());
-    if(!off_now && (st.remaining_m <= arrive_m || along >= total - 1.0 || (to_dest <= arrive_m && st.remaining_m < 200))) {
+    if(!off_now && !joining && (st.remaining_m <= arrive_m || along >= total - 1.0 || (to_dest <= arrive_m && st.remaining_m < 200))) {
         arrived = true;
         out.push_back({GuidanceKind::arrive, sim_time, route.maneuvers.empty() ? 0 : route.maneuvers.size() - 1, to_dest});
         st.approaching = false;

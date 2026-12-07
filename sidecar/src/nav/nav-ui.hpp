@@ -26,6 +26,7 @@ struct UiState {
     bool   positioning = false; // a search waits for the GNSS fix
     bool   rerouting   = false; // ... because we left the route
     bool   off_route   = false; // away from the route (no search yet)
+    bool   joining     = false; // off the roads, the route starts away (route-tracker.hpp)
     bool   rerouted    = false; // a reroute has just delivered a new route
     bool   north_up    = false;
     bool   paused      = false;
