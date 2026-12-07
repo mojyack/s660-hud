@@ -202,8 +202,10 @@ auto NavScreen::apply_route(Route route) -> void {
         route_error    = route.error.empty() ? std::string("empty route") : route.error;
         route_error_at = real_time;
         LOG_WARN(logger, "route #{} failed: {}", route.id, route_error);
+        tell_search_failed();
         return;
     }
+    reroute_in = search_why == SearchWhy::reroute;
     route_error.clear();
     LOG_INFO(logger, "route ready: {:.1f} km, {:.0f} s, {} maneuvers", route.length_m / 1000.0, route.duration_s, route.maneuvers.size());
     drop_route();
@@ -255,6 +257,7 @@ auto NavScreen::place(const LatLon p) -> void {
 }
 
 auto NavScreen::set_dest(const LatLon to) -> void {
+    user_search();
     dest      = to;
     have_dest = true;
     tracker.pace.reset(); // a new trip: measure the pace again
@@ -263,11 +266,13 @@ auto NavScreen::set_dest(const LatLon to) -> void {
 }
 
 auto NavScreen::reroute() -> void {
+    user_search();
     route_error.clear();
     request_route(last_fix.pos, moving_heading());
 }
 
 auto NavScreen::cancel_route() -> void {
+    user_search();
     have_dest = false;
     routing   = false;
     wait_fix  = false;
@@ -403,6 +408,62 @@ auto NavScreen::toast_guidance(const GuidanceEvent& e) -> void {
                                          const auto box = size * 1.25f;
                                          draw_maneuver_icon(b, cx, cy - box * 0.08f, box, type, dir, deg);
                                      }});
+}
+
+// a search the user asked for (a destination, a re-search, the end): no reroute is out any more
+auto NavScreen::user_search() -> void {
+    search_why     = SearchWhy::user;
+    reroute_in     = false;
+    reroute_failed = false;
+    if(toasts != nullptr) {
+        toasts->dismiss(std::exchange(reroute_toast, 0));
+    }
+}
+
+// a search failed: Se::no_route, and off the nav screen a toast (the nav shows its
+// notice). A reroute's failure is told once: its retries (route-tracker.hpp) stay quiet
+auto NavScreen::tell_search_failed() -> void {
+    const auto why = search_why;
+    if(toasts != nullptr) {
+        toasts->dismiss(std::exchange(reroute_toast, 0));
+    }
+    if(why == SearchWhy::quiet || (why == SearchWhy::reroute && reroute_failed)) {
+        return;
+    }
+    reroute_failed = why == SearchWhy::reroute;
+    sound->play(Se::no_route, clock->sim_time);
+    if(toasts != nullptr && guide_toasts) {
+        auto sub      = why == SearchWhy::reroute ? std::string("前のルートのまま案内します") : dest_name;
+        reroute_toast = toasts->show({"経路が見つかりません", std::move(sub), LineIcon::alert, colors::orange, 8});
+    }
+}
+
+// a reroute's route is in and tracked: Se::reroute, and off the nav screen the
+// "searching" toast gives way to the new route's (remaining, arrival and its change)
+auto NavScreen::tell_reroute() -> void {
+    if(!reroute_in || !tracker.has) {
+        return;
+    }
+    reroute_in     = false;
+    reroute_failed = false;
+    sound->play(Se::reroute, clock->sim_time);
+    if(toasts == nullptr) {
+        return;
+    }
+    toasts->dismiss(std::exchange(reroute_toast, 0));
+    if(!guide_toasts) {
+        return;
+    }
+    auto       sub = std::format("残り {}", fmt_distance(track.remaining_m));
+    const auto eta = track.eta_s >= 0 && eta_base_sod >= 0 ? eta_base_sod + clock->sim_time + track.eta_s : -1.0;
+    if(eta >= 0) {
+        sub += std::format(" · {} 着", fmt_clock(eta));
+        if(eta_before >= 0) {
+            const auto d = int(std::lround((eta - eta_before) / 60));
+            sub += d == 0 ? std::string("（±0 分）") : std::format("（{:+} 分）", d);
+        }
+    }
+    reroute_toast = toasts->show({"新しいルートで案内します", std::move(sub), LineIcon::location, colors::green, 6});
 }
 
 auto NavScreen::junction_for(const size_t maneuver) -> const std::string& {
@@ -809,18 +870,30 @@ auto NavScreen::update(const double real_dt) -> void {
             }
             break;
         case GuidanceKind::reroute:
-            sound->play(Se::reroute, now);
+            // the sound waits for the result (tell_reroute / tell_search_failed)
             LOG_INFO(logger, "reroute from {:.5f},{:.5f} heading {:.0f}", last_fix.pos.lat, last_fix.pos.lon, last_fix.heading);
+            search_why = SearchWhy::reroute;
+            reroute_in = false;
             request_route(last_fix.pos, last_fix.heading);
             rerouted_until = real_time + 2.5; // "new route" notice once it is in
+            if(!reroute_failed) {
+                eta_before = ui_state.eta_clock_sec;
+                if(toasts != nullptr && guide_toasts) {
+                    toasts->dismiss(reroute_toast);
+                    reroute_toast = toasts->show({"ルートを外れました", "再探索中…", LineIcon::alert, colors::orange, 30});
+                }
+            }
             break;
         case GuidanceKind::research:
             // off the roads, far from the last search: quietly (the notice stays)
+            search_why = SearchWhy::quiet;
+            reroute_in = false;
             LOG_INFO(logger, "research from {:.5f},{:.5f} heading {:.0f}", last_fix.pos.lat, last_fix.pos.lon, last_fix.heading);
             request_route(last_fix.pos, last_fix.heading);
             break;
         }
     }
+    tell_reroute();
     if(track.arrived && arrived_at < 0) {
         arrived_at = now;
         LOG_INFO(logger, "arrived at t={:.2f}", now);

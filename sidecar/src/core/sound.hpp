@@ -23,7 +23,8 @@ enum class Se {
     prenotice, // 予告  (300m / 1km ahead)
     imminent,  // 直前  (100m / 300m ahead)
     pass,      // 通過
-    reroute,   // リルート
+    reroute,   // リルート: the new route is in
+    no_route,  // 探索の失敗
     arrive,    // 到着
     enf_first, // 取締り地点の警告: 始まり
     enf_over,  // ... 速度超過のまま 1 km / 500 m / 200 m

@@ -135,6 +135,18 @@ struct NavScreen {
     double                      route_error_at = -1; // real-time seconds when it failed
     double                      real_time      = 0;  // accumulated real frame time
     double                      rerouted_until = -1; // real time until which the "new route" notice shows
+    // what the newest search is for: a reroute's result is told (sound, toast off
+    // the nav screen), a quiet one's not (docs/nav-decisions.md)
+    enum class SearchWhy {
+        user,
+        reroute,
+        quiet,
+    };
+    SearchWhy search_why     = SearchWhy::user;
+    bool      reroute_in     = false; // a reroute's route came in: told once the tracker has it
+    bool      reroute_failed = false; // a reroute's failure was told: its retries stay quiet until one works
+    double    eta_before     = -1;    // the arrival clock when the car left the route (s of day, -1 = unknown)
+    uint64_t  reroute_toast  = 0;     // "searching", then the reroute's result
 
     // live state
     Fix                   last_fix;
@@ -229,6 +241,9 @@ struct NavScreen {
     auto deviate() -> void;
     auto log_guidance(const GuidanceEvent& e) -> void;
     auto toast_guidance(const GuidanceEvent& e) -> void;
+    auto user_search() -> void;
+    auto tell_search_failed() -> void;
+    auto tell_reroute() -> void;
     auto junction_for(size_t maneuver) -> const std::string&;
     auto build_ui_state(const TrackState& track) -> UiState;
     auto panel_view(size_t maneuver, FRect rect) const -> std::optional<MapView>;

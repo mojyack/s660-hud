@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Check a headless sidecar log (task 08-final, items 5 and 6).
-#   - every GUIDE/REROUTE/ARRIVE event has a matching "SE <kind>" at the same sim time
+#   - every GUIDE/ARRIVE event has a matching "SE <kind>" at the same sim time; a REROUTE
+#     (offroute) is answered later by its result: "SE reroute" (the new route) or "SE no-route"
+#     (failed; the retries after a failure stay quiet until one works)
 #   - per guidance class (street / highway): how late each threshold crossing fired
 #     (300/100 m on streets, 1000/300 m on highways; pass = 20 m after the point)
 #   - PANEL open/close: each guided maneuver (except the destination) opens the
@@ -10,7 +12,7 @@ import re
 import sys
 
 guide_re = re.compile(r'GUIDE (\w+) maneuver=#(\d+) type=(\S+?)( hw)? dist=(-?\d+)m t=([\d.]+)')
-se_re = re.compile(r'SE (\w+) t=([\d.]+)')
+se_re = re.compile(r'SE (prenotice|imminent|pass|arrive|reroute|no-route) t=([\d.]+)')  # the guidance's
 reroute_re = re.compile(r'REROUTE reason=(\w+) t=([\d.]+)')
 arrive_re = re.compile(r'ARRIVE t=([\d.]+)')
 panel_re = re.compile(r'PANEL (open|close) maneuver=#(\d+)(?: dist=(\d+)m)? t=([\d.]+)')
@@ -40,13 +42,26 @@ def check(path):
         elif m := panel_re.search(line):
             cur['panel'].append((m.group(1), int(m.group(2)), float(m.group(4))))
 
-    ok_se = sorted(events) == sorted(ses)
+    ok_se = sorted(e for e in events if e[0] != 'reroute') == sorted(e for e in ses if e[0] not in ('reroute', 'no-route'))
+    # a reroute's result: one SE after its event, the event's retries quiet after a no-route
+    open_t, failed = None, False
+    for t, k in sorted([(t, 'event') for k, t in events if k == 'reroute'] + [(t, k) for k, t in ses if k in ('reroute', 'no-route')]):
+        if k == 'event':
+            ok_se &= open_t is None or failed
+            open_t = t
+        elif k == 'reroute':
+            ok_se &= open_t is not None
+            open_t, failed = None, False
+        else:  # no-route: a reroute's, or a search the user asked for
+            if open_t is not None:
+                open_t, failed = None, True
+    ok_se &= open_t is None or failed
     counts = {}
     for k, _ in ses:
         counts[k] = counts.get(k, 0) + 1
     print(f'## {path}')
     print(f'- SE total {len(ses)} {counts}; GUIDE/REROUTE/ARRIVE events {len(events)}; '
-          f'one SE per event at the same sim time: {"OK" if ok_se else "MISMATCH"}')
+          f'one SE per event at the same sim time (reroutes: at the result): {"OK" if ok_se else "MISMATCH"}')
     if not ok_se:
         print('  only events:', sorted(set(events) - set(ses))[:10])
         print('  only SE:', sorted(set(ses) - set(events))[:10])

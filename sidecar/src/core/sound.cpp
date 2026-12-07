@@ -58,6 +58,8 @@ auto se_name(const Se kind) -> const char* {
         return "pass";
     case Se::reroute:
         return "reroute";
+    case Se::no_route:
+        return "no-route";
     case Se::arrive:
         return "arrive";
     case Se::enf_first:
@@ -78,7 +80,7 @@ auto se_name(const Se kind) -> const char* {
 auto Sound::init(const bool open_device) -> void {
     // --- synthesize --- (marimba-like notes, soft attacks; the keys' pops are
     // the same voice. Each keeps its shape: rising, three quick, falling, ...)
-    constexpr auto a5 = 880.0, c6 = 1046.5, d6 = 1174.7, e6 = 1318.5, g5 = 784.0, g6 = 1568.0, c7 = 2093.0;
+    constexpr auto c5 = 523.3, e5 = 659.3, a5 = 880.0, c6 = 1046.5, d6 = 1174.7, e6 = 1318.5, g5 = 784.0, g6 = 1568.0, c7 = 2093.0;
     const auto     mallet = [&](const Se kind, const double at, const double freq, const double amp, const double dur = 0.35, const double decay = 9) {
         note(pcm[size_t(kind)], rate, at, {.freq = freq, .amp = amp * 1.15, .dur = dur, .decay = decay});
     };
@@ -90,6 +92,9 @@ auto Sound::init(const bool open_device) -> void {
     mallet(Se::pass, 0, a5, 0.24, 0.18, 16); // one short note
     mallet(Se::reroute, 0.00, e6, 0.28);     // descending = something changed
     mallet(Se::reroute, 0.17, a5, 0.28, 0.45);
+    mallet(Se::no_route, 0.00, e5, 0.22, 0.15, 16); // two light taps and a lower one, under the guidance sounds = it did not work
+    mallet(Se::no_route, 0.12, e5, 0.22, 0.15, 16);
+    mallet(Se::no_route, 0.26, c5, 0.26, 0.5, 7);
     mallet(Se::arrive, 0.00, c6, 0.26); // major arpeggio, the top note rings
     mallet(Se::arrive, 0.13, e6, 0.26);
     mallet(Se::arrive, 0.26, g6, 0.26);
