@@ -161,7 +161,9 @@ auto RouteTracker::update(const Fix& fix, const double sim_time, std::vector<Gui
 
     // off-route detection -> reroute request (once, retried while still off)
     const auto off_now = d_off > off_dist_m;
-    if(off_now) {
+    if(!fix.gnss) {
+        off_since = -1; // counted again from the next fix
+    } else if(off_now) {
         if(off_since < 0) {
             off_since = sim_time;
         }

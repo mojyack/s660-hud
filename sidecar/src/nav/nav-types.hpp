@@ -14,6 +14,7 @@ struct Fix {
     double speed    = 0;   // m/s
     double accuracy = 5.0; // meters (1-sigma); DummyGnss is "perfect"
     bool   valid    = false;
+    bool   gnss     = true; // false: the receiver has no fix now (dead reckoning, or standing at the last position)
 };
 
 // ---- search conditions (input to Router) ----

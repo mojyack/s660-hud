@@ -12,7 +12,10 @@
 //   pass:                 20 m past it
 //   arrive:               within 25 m of the destination, or at the route end
 //   reroute:              > 30 m off the route for 3 s (sim time); not repeated
-//                         while waiting for the new route (retried after 15 s)
+//                         while waiting for the new route (retried after 15 s).
+//                         Not counted without a GNSS fix (Fix::gnss): in a tunnel the dead
+//                         reckoning drifts (2026-12-06 log 25: 31 m in 7 s after the receiver
+//                         had drifted before it), and the car can hardly leave the route there
 // Only maneuvers with is_guided() are announced (no "continue"/"becomes").
 // When a maneuver becomes the next one already inside a threshold, only the
 // latest stage is announced (e.g. 80 m after the previous turn: imminent only).
