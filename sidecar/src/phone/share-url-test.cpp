@@ -1,4 +1,4 @@
-// meson test: share URL parsing (docs/nav-roadmap.md §4)
+// meson test: share URL parsing (docs/nav.md §8)
 #include <cmath>
 #include <cstdio>
 #include <format>

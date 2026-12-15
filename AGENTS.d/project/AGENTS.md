@@ -43,7 +43,7 @@ the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd
 - create a feature dir when its implementation starts, not before.
 
 # tips
-- add open items to docs/todo.md
+- add open items to var/docs/todo.md (docs/ holds durable content only: AGENTS.d/common/docs.md)
 - put temporary files in /tmp/s660/
 
 # HU UI: animate every change

@@ -277,4 +277,4 @@ NAV_FPS_CAP=30 ./build/sidecar --display none --script scripts/demo/city.txt --m
 - 「ワインディング + 広い道」を両方オンにすると長距離では高速に戻る（`DECISIONS.md` #16）。
 - 地図データの範囲外は陸の色で塗られる（四国全体を表示したときに端が見える。`DECISIONS.md` #13）。
 - 到着の判定は目的地の約 25 m 手前なので、到着表示の時点ではまだ減速中の車速（20〜30 km/h）が出ている。
-- 実 GNSS・Web UI などは β2 以降（`docs/nav-roadmap.md`）。
+- 実 GNSS・Web UI などは β2 以降（`docs/nav.md`）。

@@ -1,479 +1,481 @@
-# Honda / DENSO TEN センターディスプレイ USB連携プロトコル仕様 (FTAvn over AOA)
+# Honda / DENSO TEN center display USB protocol (FTAvn over AOA)
 
-対象HU: S660 センターディスプレイ（AOA model `39100TDJJ110M1`, CDI品番 `39100TDJJ110M1010100`, Eコード `TDJA`, MW 5.1.0, 480×272）
-対象APK: `ref/Honda+Audio連携アプリ+Android10対応バー_5.1.4x.apk`（package `jp.co.denso.ten.connecting.middleware.forHonda`, 実装 `jp.co.fujitsu.ten.*`）
-jadx展開: `jadx -d <out> <apk>`（ファイル名がマルチバイトなので一旦ASCII名にコピーしてから）
+Target HU: the S660 center display (AOA model `39100TDJJ110M1`, CDI part number `39100TDJJ110M1010100`, E-code `TDJA`, MW 5.1.0, 480x272).
+Reference APK: `ref/Honda+Audio連携アプリ+Android10対応バー_5.1.4x.apk` (package `jp.co.denso.ten.connecting.middleware.forHonda`, code in `jp.co.fujitsu.ten.*`).
+Decompile with `jadx -d <out> <apk>` (copy the APK to an ASCII file name first).
 
-表記: **✅** = 2026-11-22 実車(6MT, エンジン始動・停車中)で確認済み / **APK** = 静的解析のみ / **?** = 未確定。
-実機キャプチャ: `var/captures/s*.jsonl`（`proto/session.py` のログ, 1行1フレーム, raw hex 付き）。
-
----
-
-## 0. 要点（実装者向けサマリ）
-
-1. Pi を AOA アクセサリ(gadget)として HU に接続 → HU が AOA 51/52/53 を送ってくる → 18D1:2D00 で再列挙 ✅
-2. bulk に `ZZZ` hello を送る（HU は UNK(201,"ZZZ") を返すが正常）✅
-3. `PDI` → `PSN(state=0)` → HU から `ADR`, `CSN(1)` が来る → **CSN への ACK 値を 1 にする**（0だとHUは「アプリ未起動」扱い）✅
-4. 初回のみHUに「スマホモードを開始します。接続方法を選択してください」→ ユーザが はい→USB ✅
-5. HU から `CDI`, `IMR`, `CTR` が来る → `CTN`(時刻), `IMG`(JPEG) を返す → **画面に表示される** ✅
-6. `CNR(mode=2, interval=100, type=5)` で `RCN`(走行データ, boost含む) が 100ms 周期で来る ✅（スマホモードに入らなくても可）
-7. **HU から来た D フレームには全て ACK を返す**。**512の倍数長の転送の後には ZLP を送る**。**1フレーム最大 65535 B** ✅
-
-前提: HU設定「スマホ接続設定 → 接続方法 → USB」。**設定変更後は USB を再接続しないと反映されない**（未設定/未反映時は全要求に ACK するがデータを一切 push しない）✅
+Marks: **✅** = observed on the real car (6MT) / **APK** = static analysis only / **?** = not settled.
 
 ---
 
-## 1. USB / AOA 層
+## 0. Summary for implementers
 
-### 1.1 役割
-HU = USB host, Pi = device (AOA accessory)。Pi5 USB-C の dwc2 を configfs + FunctionFS で使用（`proto/README.md`）。
+1. Connect the Pi to the HU as an AOA accessory (gadget) -> the HU sends AOA 51/52/53 -> re-enumerate as 18D1:2D00 ✅
+2. Send the `ZZZ` hello on bulk (the HU answers UNK(201,"ZZZ"); that is normal) ✅
+3. `PDI` -> `PSN(state=0)` -> the HU sends `ADR`, `CSN(1)` -> **ACK CSN with the value 1** (0 means "app not running" to the HU) ✅
+4. The first time only, the HU asks "スマホモードを開始します。接続方法を選択してください" (start smartphone mode, choose the connection) -> the user picks yes -> USB ✅
+5. The HU sends `CDI`, `IMR`, `CTR` -> answer `CTN` (time) and `IMG` (JPEG) -> **the image is shown** ✅
+6. `CNR(mode=2, interval=100, type=5)` makes the HU send `RCN` (driving data, boost included) every 100 ms ✅ (works without the smartphone mode)
+7. **ACK every D frame from the HU**. **Send a ZLP after a transfer whose length is a multiple of the MPS**. **A frame is at most 65535 B** ✅
 
-### 1.2 AOA ネゴシエーション ✅
-Phase1 の VID:PID は `18D1:4EE1`（Google）で受け入れられた（HU側のVID/PIDフィルタは観測されず）。
-HU が送る AOA 制御要求:
+Prerequisite: HU setting "smartphone connection -> connection method -> USB". **The setting takes effect only after the USB is reconnected**
+(when unset / not applied, the HU ACKs every request but pushes no data) ✅
 
-| req | 内容 | 実機値 |
+---
+
+## 1. USB / AOA layer
+
+### 1.1 Roles
+HU = USB host, Pi = device (AOA accessory). The Pi's dwc2 is used through configfs + FunctionFS (`proto/README.md`).
+
+### 1.2 AOA negotiation ✅
+The phase-1 VID:PID `18D1:4EE1` (Google) is accepted (no VID/PID filter on the HU side observed).
+AOA control requests the HU sends:
+
+| req | content | value seen |
 |----|------|------|
-| 51 GET_PROTOCOL | 応答 2 を返した | — |
+| 51 GET_PROTOCOL | we answer 2 | — |
 | 52 SEND_STRING idx0 manufacturer | | `HONDA/06` |
 | 52 idx1 model | | `39100TDJJ110M1` |
 | 52 idx2 description | | `連携ライブラリ` |
 | 52 idx3 version | | `1.00` |
-| 52 idx4 uri | | `` (空) |
-| 52 idx5 serial | 送られない | — |
-| 53 START | → 18D1:2D00 で再列挙 | — |
+| 52 idx4 uri | | `` (empty) |
+| 52 idx5 serial | not sent | — |
+| 53 START | -> re-enumerate as 18D1:2D00 | — |
 
-- 再列挙後 bulk IN/OUT 1対（HS, MPS 512）で通信。
-- HU は電源断（S660 はエンジン停止で HU も落ちる）→ 再起動のたびに AOA からやり直す ✅。
-- 再列挙/切断の瞬間に送信中の write は FunctionFS 上でブロックし得る（`session.py` は現状これでハングする→プロセス再起動で回復）。
-- **HU の固まり**（2026-11-25 に再現・回復）: HU が D フレーム（RCN など）を送っている途中でこちらの USB が消えると、HU はその後 AOA と bulk の読み込みはするが、
-  何も送らなくなる（hello にも要求にも答えない。ACK も来ない）。HU の電源を入れ直すまで続く。放っておいても戻らない（4 分以上見た）。
-  - 再現: session.py（high-speed）で RCN を受けながら SIGSTOP（読まない → HU の書き込みが止まる）→ 2 s → SIGKILL → 起動し直す（2/2）。
-    普通の SIGKILL（session.py 1/2、ftavnd 0/1）・SIGTERM（ftavnd）では、HU の書き込みと重なったときだけ固まる。11-24 の 3 回と「HU 側からの USB リセット後」もこれと思われる
-  - 効かなかったもの: hello の送り直し（ID を変えても）、要求、70 KB の埋め草、ACK を 50 ms おきに 256 個、再列挙（full-speed に変えても、15 s 切り離しても）
-  - **回復: 小さなフレームを続けて 30〜60 個ほど送る**（hello 64 個、または ACK）。HU は 27〜63 個読んだところで読まなくなり、約 50 ms 後にバスを止め（SUSPEND）、
-    1.5 s 後に切断 → 自分で AOA からやり直し、新しい link では hello に答える（ケーブルも HU の電源もそのまま。3/3）。正常な HU に送っても同じくリセットされるので、
-    hello に答えないときだけ送る。固まりは再列挙しても続き、起動窓（下）の死んだ link は再列挙で直るので、ftavnd は 2 本続けて hello に答えないときに送る（ftavn-daemon.md §3.2）
-- **HU の起動窓: HU が自分の USB 側を（立て直）したあと約 1.5 s の間、link は死ぬ**（2026-12-02 に記録を見直してまとめた。それまでは「HU 側から始まった最初の link は止まり、こちらから再列挙した link は止まらない」としていたが、
-  こちらから再列挙した link も同じ時刻に入れば死ぬ）。HU の起動・HU が自分でバスをリセットした後（hello の連打の後など）、最初の link から約 1.5 s の間に開いた link は、
-  hello か次の要求を 1 つ読んで答えず、それ以上読まない（どこで止まるかは回ごとに違う: hello を読んで答えない、hello に答えて次を読まない、hello に答えて要求を読み ACK しない）。待っても戻らない（11-27: 3 s 後も読まない）。その後に開いた link は正常（何十分も切れない）。記録:
-  | 場面 | 最初の link（時刻 T） | T+1.4 s の link | T+1.6〜5 s の link |
+- After re-enumeration: one bulk IN/OUT pair (MPS 512 at high-speed, 64 at full-speed).
+- The HU loses power with the engine (S660) and starts over from AOA on every boot ✅.
+- A write in flight at re-enumeration / disconnect can block forever on FunctionFS (`proto/session.py` hangs on it; ftavnd uses AIO with a timeout).
+- **HU wedge**: if our USB side vanishes while the HU is sending a D frame (RCN etc.), the HU afterwards still does AOA and reads bulk,
+  but sends nothing (no answer to hello or requests, no ACK) until it is power cycled; it does not recover by itself (watched for over 4 min).
+  - Reproduced by stopping reading while RCN flows (SIGSTOP; the HU's write stalls), then killing and restarting the session (2/2).
+    A plain SIGKILL / SIGTERM wedges it only when it overlaps an HU write.
+  - No effect: resending hello (with other IDs), requests, 70 KB of filler, 256 ACKs at 50 ms, re-enumeration (also at full-speed, also after 15 s detached).
+  - **Recovery: send 30-60 small frames back to back** (64 hellos, or ACKs). The HU reads 27-63 of them, stops reading, suspends the bus
+    ~50 ms later, disconnects 1.5 s later and starts over from AOA by itself; the new link answers hello (cable and HU power untouched, 3/3).
+    A healthy HU is reset the same way, so send the burst only when hello is not answered. The wedge survives re-enumeration while the
+    start-window dead link (below) does not, so ftavnd sends the burst only after two links in a row ignore hello (ftavn-daemon.md §3.2).
+- **HU start window: for ~1.5 s after the HU (re)starts its USB side, links die.** After the HU boots or resets its bus by itself
+  (e.g. after the hello burst), a link opened within ~1.5 s of the first link reads hello or the next request, does not answer,
+  and reads nothing more. Where it stops varies: reads hello without answering; answers hello and reads nothing more; answers hello,
+  reads a request and never ACKs it. It never comes back (still silent 3 s later). Links opened after the window are healthy (stay up for tens of minutes).
+  | case | first link (time T) | link at T+1.4 s | link at T+1.6-5 s |
   |---|---|---|---|
-  | 車載モードの起動（Pi 5、`/data/log/9`〜`13`、5 回。T は bind の約 1.0 s 後） | hello に答える（使わずに再列挙） | 正常 2、死ぬ 3（hello に答えず 1、CNR に ACK なし 2） | 正常 3/3 |
-  | 11-27 の走行（Pi 5、HU は起動済みで待っていたところへ bind） | hello に答え、0.1 s 後の CNR を読まない | — | 正常（T+4.4 s） |
-  | IG の入れ直し（中継用 SD、11-28、7 回） | hello に答えない 4、答える 3（使わずに再列挙） | 正常 2、死ぬ 1（CNR を読まない） | 正常（T+1.57 s の 4 回、T+5.8 s の 1 回） |
-  | hello の連打で HU がリセットした後（11-25、11-28） | hello に答え、最初の要求に ACK なし（4 回とも） | 正常 5/5（T+1.4 s） | — |
+  | car-mode boot (T ~1.0 s after bind) | answers hello | healthy 2, dead 3 (no hello answer 1, no CNR ACK 2) | healthy 3/3 |
+  | bind while the HU had long been up and waiting | answers hello, does not read the CNR 0.1 s later | — | healthy (T+4.4 s) |
+  | IG off -> on (7 times) | no hello answer 4, answers 3 | healthy 2, dead 1 (does not read the CNR) | healthy (T+1.57 s x4, T+5.8 s x1) |
+  | after the HU reset itself from the hello burst | answers hello, no ACK for the first request (4/4) | healthy 5/5 (T+1.4 s) | — |
 
-  起動窓の終わりは T+1.4〜1.6 s のあたり。HU が点いたまま ftavnd を起動し直したとき（HU は USB 側を立て直さない）の最初の link は正常（11-25 の `drive-101208-1`・`drive-121905-1`）。
-  phone モードで HU が自分から link を張り直したとき（SUSPEND → 切断 → AOA）の次の link も 3 回とも正常だった（11-28 の `drive-120429-1`〜`120500-3`）。
-  ftavnd は link の出どころで分けず、どの link も使い、hello の応答と最初の要求の ACK を 300 ms で見て、答えがなければすぐ再列挙する。若い（開いて 2 s 未満の）link が死んだら、
-  次の link が前の link の 2 s 後より早く開かないように bind を遅らせる（起動窓を抜けるため。ftavn-daemon.md §3.4）
-  ※ これまで「link up 直後の CNR は無視されることがある」としていたもの（drive_logger.sh の 1 s 待ち）はこれだったと思われる
-- **HU は RCN の購読を link をまたいで覚えている**（2026-11-28、中継用 SD、32 回）: HU が点いたまま ftavnd を起動し直すと、新しい最初の link に、hello の応答の直後（link を開いてから 2〜100 ms）から要求なしで RCN が来る。この RCN の途中でこちらが離れる（再列挙・プロセスの終了）と、上の「HU の固まり」になる: 決まった時刻（hello の応答の 0.1 s 後）の再列挙で 16 回中 2 回、SIGTERM で 20 回中 3 回、SIGKILL で 12 回中 3 回。RCN の ACK の直後（次の RCN まで約 95 ms）に離れると、再列挙 24 回・SIGTERM 12 回で 0 回。ftavnd はどの再列挙・停止もそうしている（ftavn-daemon.md §3.4、§8.1）
-- キープアライブは不要: APK に周期送信は無い（HU からの AKR に応えるだけ。AKR は未観測）。RCN だけ受けて ACK を返す状態で 12 分切れなかった。
-- HU 側からの USB リセット（`transport endpoint shutdown`）は high-speed でたまに起きる（11-22 に t=136s, 11-24 に t=124s）。full-speed（`GADGET_MAX_SPEED=full-speed`）では 12 分・7,277 RCN で切断も 0.1 s を超える遅れも無し。シフトレバーを USB ケーブルに当てても切れなかった。high-speed でケーブルが動いて切れるのが原因と推定（未確定）。
+  The window ends around T+1.4-1.6 s. When ftavnd restarts while the HU stays on (the HU does not restart its USB side), the first link is healthy.
+  In phone mode, when the HU re-established the link by itself (SUSPEND -> disconnect -> AOA), the next link was healthy (3/3).
+  ftavnd uses every link, watches the hello answer and the first request's ACK for 300 ms and re-enumerates at once when they do not come;
+  when a young link (open < 2 s) dies, it delays the bind so the next link opens no earlier than 2 s after the previous one (ftavn-daemon.md §3.4).
+  The "CNR right after link up is sometimes ignored" that `drive_logger.sh` waited 1 s for is most likely this.
+- **The HU keeps the RCN subscription across links**: when ftavnd restarts while the HU stays on, RCN arrives on the new first link right after
+  the hello answer (2-100 ms after the link opens) without any request. Leaving in the middle of such an RCN (re-enumeration or process exit) causes
+  the wedge above: re-enumerating 0.1 s after the hello answer 2/16, SIGTERM 3/20, SIGKILL 3/12. Leaving right after ACKing an RCN
+  (~95 ms before the next one): re-enumeration 0/24, SIGTERM 0/12. ftavnd leaves that way on every re-enumeration and stop (ftavn-daemon.md §3.4).
+- No keepalive needed: the APK sends nothing periodically (it only answers the HU's AKR, which was never seen). Receiving and ACKing RCN only, the link stayed up for 12 min.
+- **Use full-speed.** At high-speed the HU sometimes resets the USB (`transport endpoint shutdown`), and while driving, dwc2 renegotiated HS/FS hundreds of times
+  (dmesg `new device is full-speed/high-speed`, the HU looping AOA -> enumerate -> SUSPEND) while it was stable when parked: an electrical cause
+  (cable / connector vibration, ground noise between the Pi supply and the HU). Forced to full-speed (`GADGET_MAX_SPEED=full-speed`, 12 Mbps), a drive had no link drops
+  (high-speed under the same conditions: a dozen resets a minute), and RCN 10 Hz + a ~37 fps (~14 KB) status screen gave no NACK. Hitting the cable with the shift lever did not drop it either.
 
-### 1.3 ZLP 必須 ✅
-**転送長が 512 の倍数のフレームを送った後は ZLP（長さ0の write）を送ること。**
-送らないと HU は転送終端を検出できず、そのフレームに ACK を返さない（タイムアウト）。次のフレームと連結扱いになり、NACK(4:順序) や NACK(2) を誘発する。
-実測: 断片フレーム長 1023/1025/2000/4000/4097/8000 B はOK、1024/1536/4096/65536 B はZLP無しで無応答。ZLP追加で 1024/1536/4096 全てOK。
+### 1.3 ZLP required ✅
+**After a frame whose transfer length is a multiple of the MPS, send a ZLP (a zero-length write).**
+Without it the HU does not see the end of the transfer and does not ACK the frame (timeout); it joins it with the next frame and causes NACK(4: sequence) or NACK(2).
+Measured at high-speed (MPS 512): fragment frames of 1023/1025/2000/4000/4097/8000 B are fine; 1024/1536/4096/65536 B get no answer without a ZLP, and 1024/1536/4096 all work with one.
 
 ---
 
-## 2. フレーム層
+## 2. Frame layer
 
-### 2.1 フォーマット（多バイト整数は全てリトルエンディアン）✅
+### 2.1 Format (all multi-byte integers little-endian) ✅
 
 ```
-off0  [1] ID       送信側の連番(0..255循環)。応答(A/N/U)は要求のIDをそのまま返す
+off0  [1] ID       sender's counter (0..255, wraps). Answers (A/N/U) carry the request's ID
 off1  [1] kind     'D'=data 'A'=ACK 'N'=NACK 'U'=unsupported
-off2  [2] seq      D/A/U では 0xFFFF 固定。NACK では「NACK原因」コード
-off4  [4] totalLen フレーム全長（チェックサム込み）。HU受理範囲 12〜65535 ✅
-off8  [3] cmd      3文字ASCII（NACK には無い）
-off11 [1] dseq     非分割=255。分割時 0,1,2,…, 最終=255
-off12 [4] value    常に 0（両方向で観測）。APK上の名称「車載機情報」
+off2  [2] seq      0xFFFF for D/A/U. For NACK: the NACK cause
+off4  [4] totalLen whole frame length (checksum included). The HU accepts 12..65535 ✅
+off8  [3] cmd      3 ASCII characters (absent in NACK)
+off11 [1] dseq     255 when not fragmented. Fragments: 0,1,2,..., last = 255
+off12 [4] value    always 0 (both directions). APK name: "car unit information"
 off16 [N] payload
-末尾  [4] checksum 先頭からチェックサム直前までの全バイトの単純加算 (u32)
+end   [4] checksum plain u32 sum of every byte before the checksum
 ```
-NACK は 12B（ヘッダ8B + checksum4B, cmd/dseq/value無し）。
+A NACK is 12 B (8 B header + 4 B checksum, no cmd/dseq/value).
 
-### 2.2 応答フレーム ✅
-| 種別 | 構造 | 備考 |
+### 2.2 Answer frames ✅
+| kind | layout | notes |
 |----|----|----|
-| ACK | kind='A', ID=要求ID, seq=FFFF, cmd="ACK", dseq=255, value=0, payload=`[1]結果値 [3]0` (24B) | |
-| UNK | kind='U', ID=要求ID, seq=FFFF, **cmd="ACK"**(HUの癖。APKは"UNK"), dseq=255, payload=`[1]理由 [3]対象cmd名` | 理由 201(0xC9)=受付不可。未知cmdだけでなく**パラメータ範囲外でも返る** |
-| NACK | kind='N', ID=要求ID, seq=原因 | |
+| ACK | kind='A', ID=request ID, seq=FFFF, cmd="ACK", dseq=255, value=0, payload=`[1]result [3]0` (24 B) | |
+| UNK | kind='U', ID=request ID, seq=FFFF, **cmd="ACK"** (an HU quirk; the APK uses "UNK"), dseq=255, payload=`[1]reason [3]target cmd` | reason 201 (0xC9) = not accepted. Returned for unknown commands **and for out-of-range parameters** |
+| NACK | kind='N', ID=request ID, seq=cause | |
 
-NACK原因（seqフィールド）: 1=チェックサム, 2=サイズ/フォーマット, 3=アプリが拒否(APK), 4=データ順序。HUから実際に観測: **2**(65536B以上のフレーム), **4**(分割シーケンス途中で dseq=0 を再送)。
+NACK causes (the seq field): 1=checksum, 2=size/format, 3=rejected by the app (APK), 4=data sequence. Seen from the HU: **2** (frames of 65536 B or more), **4** (dseq=0 resent in the middle of a fragment sequence).
 
-HUのACK結果値: 通常 0。**PSN への ACK のみ 1**。
-スマホ側ACK結果値（APK `service/c.java`）: **CSN → スマホアプリ状態**（1で「起動中」, ✅）, **PNT → BEEP種別**, その他 0。
+HU ACK result: normally 0, **1 only for PSN**.
+Phone-side ACK results (APK `service/c.java`): **CSN -> the phone app state** (1 = running, ✅), **PNT -> beep kind**, others 0.
 
 ### 2.3 hello ✅
-接続直後スマホが送る固定20B: `FF 44 FF FF 14 00 00 00 5A 5A 5A 00 00 00 00 00 63 04 00 00`（"ZZZ"）。
-HU応答: `FF 55 FF FF 18 00 00 00 41 43 4B FF 00 00 00 00 C9 5A 5A 5A 0F 07 00 00` = UNK(201,"ZZZ")。
-DAService も「接続後最初のUNK」は読み捨てる実装なので仕様通り。暗号・認証なし。
+Fixed 20 B the phone sends right after connecting: `FF 44 FF FF 14 00 00 00 5A 5A 5A 00 00 00 00 00 63 04 00 00` ("ZZZ").
+The HU answers `FF 55 FF FF 18 00 00 00 41 43 4B FF 00 00 00 00 C9 5A 5A 5A 0F 07 00 00` = UNK(201,"ZZZ").
+DAService also discards "the first UNK after connecting", so this is by design. No encryption or authentication.
 
-### 2.4 信頼性
-- 送信側は ACK を 1s 待ち、無応答なら最大4回再送(APK)。HU の ACK 遅延は実測 2〜10ms ✅。
-- HU から来た D フレーム（RCN 等の連続通知含む）には全て ACK を返している（返さない場合の挙動は未検証 ?）。
-- **送信がすれ違うと ACK が来ない**: HU の D フレーム（RCN）が ACK 待ちの間に着いた要求は、HU が処理はする（CON なら RCN が止まる）が ACK を返さない（RCN の 1 ms 前に送った CON 2/2。前後 3 ms ずれれば ACK）。
-  HU はその後も動く。送り直しで足りるが、同じ要求が 2 回処理される。RCN の ACK の直後（次の RCN まで約 100 ms 空く）に送れば避けられる（ftavnd は RCN が流れている間、フレームと ACK が次の RCN までに収まらない要求を次の RCN の直後まで待たせる）
-- 実車で確認（2026-11-28、Zero 2W、ftavnd）: RCN を受けながら CNR（VNN・VSN・ODN）と CSR を開始・停止 161 回。すべて ACK（0.5〜2.2 ms）、送り直し・NACK 0。要求は RCN の ACK の 0.2〜80 ms 後（ftavnd は次の RCN までにフレームと ACK が収まるときだけすぐ送る）✅
-- HU 側の D フレーム ID は HU 電源投入中セッションをまたいで継続カウントされる ✅。
-- 65536B以上のフレームを送ると HU はヘッダだけ見て NACK(2) し、残りのバイト列を再同期しながらゴミとして解釈 → 偽 NACK 多発、場合によっては USB リセット ✅。**絶対に送らないこと。**
+### 2.4 Reliability
+- The sender waits 1 s for the ACK and resends up to 4 times (APK). The HU's ACK takes 0.5-10 ms ✅.
+- We ACK every D frame from the HU (including the continuous notifications such as RCN). What happens without the ACK is unknown ?.
+- **Crossing sends lose the ACK**: a request that arrives while the HU's D frame (RCN) waits for our ACK is processed (a CON stops RCN) but not ACKed
+  (CON sent 1 ms before an RCN: 2/2; 3 ms either side: ACKed). The HU keeps working; a resend is enough, but the request is then processed twice.
+  Sending right after ACKing an RCN (~100 ms until the next) avoids it: starting / stopping CNR (VNN, VSN, ODN) and CSR 161 times while RCN flowed,
+  0.2-80 ms after the RCN ACK, gave an ACK every time (0.5-2.2 ms), no resend, no NACK ✅. ftavnd holds a request while RCN flows until its frame and ACK fit before the next RCN.
+- The HU's D-frame IDs keep counting across sessions while the HU stays powered ✅.
+- A frame of 65536 B or more: the HU reads only the header, NACKs it (2), then parses the rest as garbage while resyncing -> many bogus NACKs, sometimes a USB reset ✅. **Never send one.**
 
-### 2.5 分割送信（IMG / SND / SLR）✅(IMGで確認)
-- 各断片に**メッセージ固有ヘッダ（IMGなら28B）を毎回繰り返し**、データを分割して載せる。dseq=0,1,…、最終断片 dseq=255。最終断片の末尾にデータ全体のチェックサム(u32加算)。
-- 各断片に新しい ID を振り、断片ごとに ACK を待つ。
-- HU は dseq の連続性を厳密に検査。途中で中断したシーケンスの後に dseq=0 から送り直すと NACK(4) になることがある。dseq=255 の単一フレームを1回送ると（1回 NACK されることはあるが）回復する。
-- 1フレーム上限 65535B なので、断片長 ≤ 65535（APKは 65536 を上限に使っているがHUでは NG）。
+### 2.5 Fragmented sends (IMG / SND / SLR) ✅ (checked with IMG)
+- **Every fragment repeats the message-specific header (28 B for IMG)** and carries a part of the data. dseq=0,1,..., the last fragment dseq=255. The last fragment ends with a checksum of the whole data (u32 sum).
+- Each fragment gets a new ID and waits for its own ACK.
+- The HU checks the dseq sequence strictly. Restarting from dseq=0 after an interrupted sequence can be NACKed (4). Sending one dseq=255 single frame recovers it (it may be NACKed once).
+- A frame is at most 65535 B, so a fragment is <= 65535 (the APK uses 65536 as the limit, which the HU rejects).
 
 ---
 
-## 3. メッセージ辞書
+## 3. Message dictionary
 
-方向: RX = HU→スマホ, TX = スマホ→HU。payload は §2.1 の off16 以降。
+Direction: RX = HU -> phone, TX = phone -> HU. The payload starts at off16 (§2.1).
 
-| cmd | 方向 | 名称 | payload長 | 実機 |
+| cmd | dir | name | payload | real HU |
 |---|---|---|---|---|
-| CDR | TX | 車載機情報要求 | 0 | ✅ → CDI |
-| CDI | RX | 車載機情報応答 | 52 | ✅ |
-| PDI | TX | 携帯電話情報通知 | 144 | ✅ ACK0 |
-| PSN | TX | 携帯アプリ状態変更通知 | 136 | ✅ ACK1 |
-| CSN | RX | AVNアプリ状態変更通知 | 4 | ✅ |
-| ADR | RX | 音量調整用発話データ要求 | 0 | ✅ 受信(ACKのみで支障なし) |
-| CON | TX | 接続確認 | 0 | ✅ ACK0。**ACK はするが、CNR の購読（少なくとも RCN）を消す**（4/4、2026-11-25）。CDR の後にも RCN が止まったことがある（1/3）。APK ではクライアントアプリ向けの `isConnected` |
-| IMR | RX | 画像転送要求 | 0 | ✅ |
-| IMG | TX | 画像表示要求 | 28+N(+4) | ✅ |
-| CTR | RX | 時刻情報要求 | 0 | ✅ |
-| CTN | TX | 時刻情報通知 | 16 | ✅ ACK0 |
-| GTN | TX | 画像送信停止情報通知 | 4 | ✅ 値1でHUに「通信エラーが発生しました」(約3秒) |
-| CNR | TX | 車両CAN情報要求 | 4 | ✅ |
-| VNN | RX | VSP/NE情報通知 | 4 | ✅ |
-| VSN | RX | CAN車両情報通知 | 4 | ✅ |
-| ODN | RX | オドメーター値通知 | 12 | ✅ |
-| RCN | RX | 走行データ通知 | 144 | ✅ |
-| CSR | TX | 車両情報要求 | 8 | ✅ |
-| CSI | RX | 車両情報通知 | 52 | ✅ |
-| ODR | TX | オドメーター値要求 | 8 | ✅ |
-| PNT | RX | クリック座標通知 | 24 | このHUはタッチ非対応（CDI HW有無=0, 観測されず） |
-| HW1 | RX | HWコマンド1通知 | 12 | 観測されず |
-| AKR | RX | ACK応答要求 | 0 | 観測されず (APK) |
-| SSN | RX | 音声SEL状態通知 | 8 | 観測されず (APK) |
-| LNN | RX | リスト番号選択通知 | 4 | 観測されず (APK) |
-| SEN | RX | 音声再生終了通知 | 0 | 観測されず (APK) |
-| ASR | RX | 音量調整用発話要求 | 0 | 観測されず (APK) |
-| SND/SCK/PLY/SER/BEP/SSR | TX | 音声系 | §7 | 未試験 (APK) |
-| SLR | TX | 目的地設定要求 | §7 | 未試験 (APK) |
-| LMN/LTN/LEN | TX | リスト表示系 | §7 | 未試験 (APK) |
-| ACK/NACK/UNK | 両 | 応答 | §2.2 | ✅ |
+| CDR | TX | car unit info request | 0 | ✅ -> CDI |
+| CDI | RX | car unit info | 52 | ✅ |
+| PDI | TX | phone info notice | 144 | ✅ ACK0 |
+| PSN | TX | phone app state change | 136 | ✅ ACK1 |
+| CSN | RX | AVN app state change | 4 | ✅ |
+| ADR | RX | speech data request for volume adjustment | 0 | ✅ (ACK only, no harm) |
+| CON | TX | connection check | 0 | ✅ ACK0. **ACKed, but it cancels the CNR subscriptions (RCN at least)** (4/4). RCN also stopped once after a CDR (1/3). In the APK: `isConnected` for client apps |
+| IMR | RX | image transfer request | 0 | ✅ |
+| IMG | TX | image display request | 28+N(+4) | ✅ |
+| CTR | RX | time request | 0 | ✅ |
+| CTN | TX | time notice | 16 | ✅ ACK0 |
+| GTN | TX | image sending stop notice | 4 | ✅ value 1: the HU shows "通信エラーが発生しました" (communication error) for ~3 s |
+| CNR | TX | vehicle CAN info request | 4 | ✅ |
+| VNN | RX | VSP/NE notice | 4 | ✅ |
+| VSN | RX | CAN vehicle info notice | 4 | ✅ |
+| ODN | RX | odometer notice | 12 | ✅ |
+| RCN | RX | driving data notice | 144 | ✅ |
+| CSR | TX | vehicle info request | 8 | ✅ |
+| CSI | RX | vehicle info notice | 52 | ✅ |
+| ODR | TX | odometer request | 8 | ✅ |
+| PNT | RX | touch coordinate notice | 24 | this HU has no touch (CDI HW = 0, never seen) |
+| HW1 | RX | HW command 1 notice | 12 | never seen |
+| AKR | RX | ACK request | 0 | never seen (APK) |
+| SSN | RX | sound SEL state notice | 8 | never seen |
+| LNN | RX | list number selection notice | 4 | never seen |
+| SEN | RX | sound playback end notice | 0 | never seen |
+| ASR | RX | speech request for volume adjustment | 0 | never seen |
+| SND/SCK/PLY/SER/BEP/SSR | TX | sound | §8 | partly tried (§8) |
+| SLR | TX | destination request | §8 | always UNK(201) (§8) |
+| LMN/LTN/LEN | TX | lists | §8 | ACKed, nothing shown in vehicle mode (§8) |
+| ACK/NACK/UNK | both | answers | §2.2 | ✅ |
 
 ---
 
-## 4. セッション確立シーケンス ✅
+## 4. Session setup ✅
 
-実機ログ（s3/s4）:
+Seen on the real HU:
 ```
 TX hello(ZZZ)                    RX UNK(201,"ZZZ")
 TX PDI                           RX ACK(0)
 TX PSN(state=0)                  RX ACK(1)
-                                 RX ADR            → TX ACK(0)
-                                 RX CSN(status=1)  → TX ACK(1)   ★値1が必須
-TX CDR                           RX ACK(0), RX CDI → TX ACK
-  （初回のみ HU画面「スマホモードを開始します。接続方法を選択してください」→ はい → USB）
-                                 RX CDI(通信方式=1) → ACK
-                                 RX IMR            → ACK → TX IMG …   ← 画面表示
-                                 RX CTR            → ACK → TX CTN
+                                 RX ADR            -> TX ACK(0)
+                                 RX CSN(status=1)  -> TX ACK(1)   <- the value 1 is required
+TX CDR                           RX ACK(0), RX CDI -> TX ACK
+  (first time only, the HU asks "スマホモードを開始します。接続方法を選択してください" -> yes -> USB)
+                                 RX CDI(comm=1)    -> ACK
+                                 RX IMR            -> ACK -> TX IMG ...   <- shown on the screen
+                                 RX CTR            -> ACK -> TX CTN
 ```
-- 2026-11-28 は IMR が一度も来なかった（CDI の通信方式 0。PSN(0)→CDR の後、HU 設定で USB 接続を選んだ後、HU の起動直後とも）。
-- 一度スマホモードに入った後の再接続では、ダイアログ無しで CSN→CDI→IMR が即来ることがある（s4）。来ないこともあり(s6/s7, HU再起動後等)、IMR 起点条件は未確定 ?。IMR が来なくても IMG は ACK される（スマホモード外では表示されない）。
-- CSN に ACK(0) を返したセッションで PSN(state=2) を送ると「スマホのアプリが起動されていません」が出る（state 0 も同様と推定。state 1/3 は無反応）✅。
-- CDI 以外の車両データ系（CNR/CSR/ODR）はスマホモードに入らなくても機能する ✅。
+- When IMR comes is not settled ?: after the smartphone mode was entered once, a reconnect can bring CSN -> CDI -> IMR at once without the dialog;
+  other times (after an HU restart etc.) IMR never comes. In one period IMR never came at all (CDI comm 0) after PSN(0) -> CDR, after choosing USB in the HU settings,
+  or right after the HU booted; the PDI / PSN bytes were the same as when it worked. Without IMR, IMG is still ACKed but not shown.
+- In a session where CSN got ACK(0), PSN(state=2) makes the HU show "スマホのアプリが起動されていません" (the phone app is not running) (state 0 presumably too; states 1/3 do nothing) ✅.
+- The vehicle data requests other than CDI (CNR/CSR/ODR) work without the smartphone mode ✅.
+- Sending PDI / PSN / CDR puts the HU into the smartphone mode, where it stops RCN if no image comes; ftavnd's vehicle mode does not send them.
 
-### 4.1 PDI（携帯電話情報通知, 144B）✅
+### 4.1 PDI (phone info notice, 144 B) ✅
 ```
 [4]"Adrd" [1]OSmaj [1]OSmin [1]OSrev [1]0
-[128]アプリ識別子(Shift-JIS NUL埋め)
+[128]app identifier (Shift-JIS, NUL padded)
 [1]appMaj [1]appMin [1]appRev [1]0
 [1]MWmaj [1]MWmin [1]MWrev [1]0
 ```
-アプリ識別子は任意文字列で受理された（`jp.co.honda.s660` を使用, ホワイトリスト無し）。
+Any app identifier is accepted (`jp.co.honda.s660` is used; no whitelist).
 
-### 4.2 PSN（携帯アプリ状態変更通知, 136B）✅
-`[128]アプリ識別子 [1]状態 [1]appMaj [1]appMin [1]appRev [1]MWmaj [1]MWmin [1]MWrev [1]通信方式`
-状態: 0=開始, 2=再開（表示要求系）, 1/3=停止/中断系（DAServiceは1/3の時ACKを待たない）。0..5全てACK(1)。
+### 4.2 PSN (phone app state change, 136 B) ✅
+`[128]app identifier [1]state [1]appMaj [1]appMin [1]appRev [1]MWmaj [1]MWmin [1]MWrev [1]comm method`
+States: 0=start, 2=resume (display requests), 1/3=stop/suspend (DAService does not wait for the ACK on 1/3). 0..5 are all ACKed with 1.
 
-### 4.3 CSN（AVNアプリ状態, 4B）✅
-`[1]AVNアプリ状態 [3]0`。接続時 1 を観測。ACK結果値 = スマホアプリ状態（1=起動中）。
+### 4.3 CSN (AVN app state, 4 B) ✅
+`[1]AVN app state [3]0`. 1 is seen on connect. The ACK result = the phone app state (1 = running).
 
-### 4.4 CDI（車載機情報応答, 52B）✅
+### 4.4 CDI (car unit info, 52 B) ✅
 ```
-off0  [20] 品番 ascii          "39100TDJJ110M1010100"
-off20 [20] Eコード ascii       "TDJA"
-off40 [1][1][1] MW版            5.1.0
-off43 [1] 通信方式              0（スマホモード開始後の自発CDIでは 1）
-off44 [2] 画面解像度縦          272
-off46 [2] 画面解像度横          480
-off48 [2] HW有無                0
-off50 [2] 予備
+off0  [20] part number ascii   "39100TDJJ110M1010100"
+off20 [20] E-code ascii        "TDJA"
+off40 [1][1][1] MW version      5.1.0
+off43 [1] comm method           0 (1 in the CDI the HU sends by itself after the smartphone mode starts)
+off44 [2] screen height         272
+off46 [2] screen width          480
+off48 [2] HW present            0
+off50 [2] reserved
 ```
-### 4.5 CTN（時刻情報通知, 16B）✅
-`[14]"YYYYMMDDhhmmss"(ASCII, ローカル時刻=JST) [2]0`。ACK(0)。CTR を受けたら返す。
+### 4.5 CTN (time notice, 16 B) ✅
+`[14]"YYYYMMDDhhmmss" (ASCII, local time = JST) [2]0`. ACK(0). Sent in answer to CTR.
 
 ---
 
-## 5. 画像表示（IMG）✅
+## 5. Image display (IMG) ✅
 
-IMG payload（各断片共通ヘッダ28B）:
+IMG payload (the 28 B header repeated in every fragment):
 ```
-off0  [16] 画面ID (Shift-JIS NUL埋め)   空文字列で表示OK
-off16 [4]  画像データ総サイズ(分割前)
-off20 [2]  X   off22 [2] Y              表示位置 … **HU は無視する（常に画面中央に配置）** ✅
-off24 [2]  W   off26 [2] H              画像サイズ
-off28 [*]  画像データ（この断片分）
-末尾  [4]  画像チェックサム = 画像データ全体の単純加算 u32（最終断片 dseq=255 のみ）
+off0  [16] screen ID (Shift-JIS, NUL padded)   empty works
+off16 [4]  total image size (before splitting)
+off20 [2]  X   off22 [2] Y                      position ... **ignored by the HU (always centered)** ✅
+off24 [2]  W   off26 [2] H                      image size
+off28 [*]  image data (this fragment's part)
+end   [4]  image checksum = u32 sum of the whole image data (last fragment, dseq=255, only)
 ```
-- **形式: ベースライン JPEG**（Pillow 既定, 4:2:0, quality 30〜95 で表示確認）。
-- 全画面 480×272。**部分更新は「中央配置」のみ**: W×H の画像は X/Y に関係なく画面中央 ((480−W)/2, (272−H)/2) に重ねて描画され、外側は保持される ✅（カメラ確認: 120×68 を (0,0) と (360,204) に送っても同じ中央位置。480×16 を y=250 指定でも中央）。任意位置の部分更新は不可。画面ID ""/"0"/"1"/"MAIN"/"001" でも全て中央配置（✅ カメラ確認）。
-- **解像度は 480×272 固定**（CDI 申告値）。物理パネルは 800×480 相当で、HU が 480×272 を全面に拡大表示する（実機写真で確認, 文字はやや滲む）✅。
-  800×480 JPEG は 16KB/39KB いずれも、ヘッダ W/H=800×480 でも 480×272 でも **ACK は返るが表示されず前の画像が残る**（無言で破棄）✅。
-  一方 480×272 は 43KB（単一フレーム）・81KB（2断片）とも表示 ✅ → **拒否要因はバイト数ではなく解像度**。
-  高精細化はできないので、480×272 前提で太めのフォント・線で描くこと。
-- 分割送信OK（400B断片×3, 600B×42, 1024B(ZLP付)×24 等）。単一フレーム最大 65535B。
-- スループット: 13〜25KB の全画面JPEG 1枚あたり ACK まで約16ms（転送層で ≈50fps）。HU側の実表示更新レートは未計測 ?。
-- 画像総サイズ: 81.5KB（2断片）まで表示確認。上限は未確定。
-- スマホモード外（IMR未受信）でも ACK は返るが表示されない。
-- GTN(1) を送ると HU が「通信エラーが発生しました」を約3秒表示（GTN=画像送信「停止」通知。通常送る必要なし）。
+- **Format: baseline JPEG** (Pillow default, 4:2:0; quality 30-95 shown).
+- Full screen is 480x272. **Partial updates are centered only**: a WxH image is drawn at the screen center ((480-W)/2, (272-H)/2) whatever X/Y say,
+  and the rest is kept ✅ (120x68 sent to (0,0) and (360,204) lands at the same centered spot; 480x16 at y=250 too). No partial update at an arbitrary position.
+  Screen IDs ""/"0"/"1"/"MAIN"/"001" are all centered.
+- **The resolution is fixed at 480x272** (the CDI value, and the panel's own resolution: §11). 800x480 JPEGs (16 KB / 39 KB, header W/H 800x480 or 480x272)
+  **are ACKed but not shown; the previous image stays** (silently dropped) ✅, while 480x272 at 43 KB (one frame) and 81 KB (2 fragments) are shown -> the resolution, not the size, is rejected.
+- Fragmented sends work (400 B x3, 600 B x42, 1024 B (with ZLP) x24, ...). One frame at most 65535 B.
+- Throughput: a 13-25 KB full-screen JPEG takes ~16 ms to its ACK (~50 fps at the transport). The display rate is much lower (§9.2).
+- Total image size: shown up to 81.5 KB (2 fragments). The limit is unknown.
+- Outside the smartphone mode (no IMR) images are ACKed but not shown.
+- GTN(1) makes the HU show "通信エラーが発生しました" for ~3 s (GTN = image sending *stop* notice; no need to send it).
 
-タッチ入力(PNT): このHUは非タッチ。タップ/長押し/ドラッグで何も送られない ✅。
+Touch (PNT): this HU has no touch; tap / long press / drag send nothing ✅. Its buttons send nothing either (only RCN comes).
 
 ---
 
-## 6. 車両データ購読
+## 6. Vehicle data subscriptions
 
-### 6.1 CNR（車両CAN情報要求, 4B）✅
-`[1]送信モード [2]通知間隔(ms, LE) [1]要求通知`
+### 6.1 CNR (vehicle CAN info request, 4 B) ✅
+`[1]send mode [2]interval (ms, LE) [1]requested notice`
 
-| 送信モード | 動作 |
+| send mode | behavior |
 |---|---|
-| 0 | 停止 |
-| 1 | 単発（1回だけ通知） |
-| 2 | 連続（通知間隔で周期送信） |
-（モード値は検証されず 3〜7 も ACK）
+| 0 | stop |
+| 1 | once |
+| 2 | continuous (every interval) |
+(the mode value is not checked: 3-7 are ACKed too)
 
-| 要求通知 | 通知されるメッセージ | 最短周期 |
+| requested notice | message | shortest period |
 |---|---|---|
-| 1 | VNN | ≈125ms（間隔<125を指定しても） |
-| 2 | VSN（開始/停止時に CSI も1回） | ≈125ms |
-| 4 | ODN | ≈125ms |
-| 5 | **RCN** | **100ms**（0/10/50 指定も100msに丸め）。単発(mode1)は UNK |
-| 0,3,6〜255 | UNK(201) | |
+| 1 | VNN | ~125 ms (also for intervals < 125) |
+| 2 | VSN (plus one CSI at start / stop) | ~125 ms |
+| 4 | ODN | ~125 ms |
+| 5 | **RCN** | **100 ms** (0/10/50 are rounded to 100 ms). Once (mode 1) is UNK |
+| 0,3,6-255 | UNK(201) | |
 
-- 通知間隔の単位は ms（1000→1001ms 実測）。
-- 種別ごとに独立して同時購読可能。
-- 癖: RCN 連続中に別種別の CNR を送ると RCN が二重スケジュールで来ることがある（time_stamp は共通カウンタで 646ms ずれた2系列, s7）。CNR は購読ごとにまとめて送るのが安全。
+- The interval is in ms (1000 -> 1001 ms measured).
+- Each kind is subscribed independently and can run at the same time.
+- Quirk: a CNR of another kind sent while RCN runs can make RCN come on two schedules (time_stamp from one counter, two series 646 ms apart).
+  Sending all the subscriptions together is safe.
+- CON cancels the CNR subscriptions (§3). LTN does too (§8).
 
-### 6.2 CSR（車両情報要求, 8B）✅
-`[1]送信モード [1]インターバル倍率 [2]通知間隔(LE) [4]送信情報マスク(LE)`
-- 通知間隔の単位は **100ms**（10→1.0s, 100→10.0s。1→≈125ms が下限）。
-- 倍率 0 → 単発1回のみ。1/2/5 で周期差なし。モード 0 → 停止。
-- マスクは 0/FFFFFFFF/1 で差なし、CSI 内のマスクは常に 0。
+### 6.2 CSR (vehicle info request, 8 B) ✅
+`[1]send mode [1]interval multiplier [2]interval (LE) [4]info mask (LE)`
+- The interval unit is **100 ms** (10 -> 1.0 s, 100 -> 10.0 s; 1 -> ~125 ms is the floor).
+- Multiplier 0 -> once only; 1/2/5 give the same period. Mode 0 -> stop.
+- The mask (0 / FFFFFFFF / 1) makes no difference; the mask in CSI is always 0.
 
-### 6.3 ODR（オドメーター値要求, 8B）✅
-`[1]送信モード [2]通知間隔(LE) [5]0` — mode 1/2 で ODN を即1回返す。mode 2 の周期再送は数秒〜数十秒の窓では観測されず ?。周期取得は CNR type4 を使う。
+### 6.3 ODR (odometer request, 8 B) ✅
+`[1]send mode [2]interval (LE) [5]0` — modes 1/2 answer one ODN at once. Periodic ODN from mode 2 was not seen within seconds to tens of seconds ?. Use CNR type 4 for a period.
 
-### 6.4 VNN（4B）✅
-`[2]車速 km/h [2]エンジン回転数/100`（例 `00000800` = 0km/h, 800rpm）。回転数は100rpm単位なので精度が要るなら RCN を使う。
+### 6.4 VNN (4 B) ✅
+`[2]speed km/h [2]engine speed / 100` (e.g. `00000800` = 0 km/h, 800 rpm). The engine speed has 100 rpm steps; use RCN for precision.
 
-### 6.5 VSN（4B）✅
-`[1]シフト位置 [1]2値情報(signed) [2]0`。**6MT では常に 0**（R含め変化なし）。CVT車は未検証。
+### 6.5 VSN (4 B) ✅
+`[1]shift position [1]binary info (signed) [2]0`. **Always 0 on the 6MT** (also in R). CVT not checked.
 
-### 6.6 ODN（12B）✅
-`[8]ASCII オドメーター(km, 整数ゼロ埋め) [4]0` — `"00099589"` = メーター表示 99589 km と一致。
+### 6.6 ODN (12 B) ✅
+`[8]ASCII odometer (km, integer, zero padded) [4]0` — `"00099589"` = the meter's 99589 km.
 
-### 6.7 CSI（車両情報通知, 52B）✅
+### 6.7 CSI (vehicle info notice, 52 B) ✅
 ```
-off0  [4] 送信情報マスク      常に0
-off4  [1] 走行規制情報        ✅ 停車中 0 / 走行中(37km/h) 1
-off5  [1] コーション音声再生  0
-off6  [38] 予備
-off44 [1] Reverse検知         6MT で R に入れても 0
-off45 [1] ILL検知             車幅灯/ヘッドライト点灯中 1
-off46 [1] DIMMER              常に 0xFF（無効値）
-off47 [1] 画像送信状態        通常 1、R（バックカメラ表示中）で 0 → この間 IMG を送っても見えない
-off48 [4] 予備
+off0  [4] info mask            always 0
+off4  [1] driving restriction   ✅ 0 when stopped / 1 when moving
+off5  [1] caution sound         0
+off6  [38] reserved
+off44 [1] reverse detected      0 even in R on the 6MT
+off45 [1] ILL detected          1 with the position lamps / headlights on
+off46 [1] DIMMER                always 0xFF (invalid)
+off47 [1] image sending state   normally 1; 0 in R (rear camera shown) -> IMG is not visible meanwhile
+off48 [4] reserved
 ```
 
 ---
 
-## 7. RCN = 走行データ（144B）✅
+## 7. RCN = driving data (144 B) ✅
 
-周期最短100ms。オフセットは payload 先頭から。全バイト 0xFF = 無効/未提供。範囲外はAPKでは MIN 扱い。
+At most every 100 ms. Offsets from the payload start. All bytes 0xFF = invalid / not provided. The APK treats out-of-range values as the minimum.
 
-デコード:
-- **u**: n バイト LE 符号なし。
-- **s_int**: 先頭 n-1 バイト LE = 絶対値、最終バイト bit7 = 符号(1=負)、bit0-6 は 0。
-- **s_dec**: 先頭 n-1 バイト LE = 仮数、最終バイト bit7 = 値の符号, bit6 = 指数の符号(1=負), bit0-5 = 10進指数。値 = 仮数 × 10^±e。
-  例 boost `BF 0C 41` → 0x0CBF=3263, 指数 -1 → 326.3。
-- **ascii**: NUL 終端。
-実装: `proto/rcn.py`。
+Decoding:
+- **u**: n-byte LE unsigned.
+- **s_int**: the first n-1 bytes LE = magnitude, last byte bit7 = sign (1 = negative), bits 0-6 are 0.
+- **s_dec**: the first n-1 bytes LE = mantissa, last byte bit7 = sign of the value, bit6 = sign of the exponent (1 = negative), bits 0-5 = decimal exponent. Value = mantissa x 10^±e.
+  e.g. boost `BF 0C 41` -> 0x0CBF = 3263, exponent -1 -> 326.3.
+- **ascii**: NUL terminated.
+Implementations: `ftavn/src/protocol/rcn.*`, `proto/rcn.py`.
 
-| off | sz | field | dec | 実機観測値 / 単位（✅=確認） |
+| off | sz | field | dec | values seen / unit (✅ = checked) |
 |---:|---:|---|---|---|
-| 0 | 15 | time_stamp | ascii | ✅ 購読開始からの経過ms（15桁ゼロ埋め, 100ms毎+100） |
-| 15 | 1 | accel_pedal_position | u | ✅ % (空ぶかしで 9〜20。エンジン停止の IG ON でも読める: 床まで踏んで 100) |
-| 16 | 1 | shift_stage | u | 6MT では常に 0 |
-| 17 | 3 | steering_angle | s_int | ✅ deg, **左が負・右が正**、フルロック約 ±470（走行中 −469〜+467）|
-| 20 | 3 | **boost_pressure** | s_dec | ✅ **吸気管絶対圧 mmHg**（分解能≈1.83）。エンジン停止 IG-ON で 774.9 ≈ 大気圧 770.7。試走での最大 904.9 = **ゲージ +17.9kPa**（1873rpm, アクセル36%）、最小 178.0 = 23.7kPa abs。アイドル≈322(≈43kPa), 空ぶかし≈464, 戻し時≈200。**ゲージブースト = boost − atmospheric**。走行中WOTで 778→784→804 mmHg（大気 770.7 を超えて加給を確認, 2191→3255rpm）、アクセルオフで 621→291 |
-| 23 | 2 | engine_speed | u | ✅ rpm（アイドル≈850, 空ぶかし 3256） |
-| 25 | 2 | engine_intake_temperature | s_int | ✅ ℃（32〜33） |
-| 27 | 2 | engine_water_temperature | s_int | ✅ ℃（79〜88） |
-| 29 | 4 | brake_pressure | s_dec | ✅ ブレーキ液圧 kPa と推定（分解能 23.96。非操作 0〜72、通常の減速で〜1150、停車中強踏みで ≈5550。IG ON・エンジン停止でも読める: 非操作 48/72、踏んで ≈5000） |
-| 33-36 | 1×4 | wheel_speed_fr/fl/rr/rl | u | ✅ km/h 整数（走行中 34〜37） |
-| 37 | 2 | vertical_gravity | s_dec | ✅ m/s²。**「縦G」=前後方向**（上下ではない）。走行中 −2.0〜+1.7。速度微分との相関 −0.45（**減速で＋**の向き）だが相関は弱く、勾配オフセット(停車中 ≈0.65)を含む。峠道（2026-11-29 の log 9、150〜1045 s）では車輪速の微分と相関 −0.70・傾き −0.97、停車中の中央値 0.0 → 前後加速度そのもの（m/s²、減速で＋）。坂では勾配の成分も乗る。HUD の G サークルが使う |
-| 39 | 2 | speed | u | ✅ km/h 整数（実車速, 35〜37） |
-| 41 | 2 | horizontal_gravity | s_dec | ✅ m/s² 横G。走行中 −2.4〜+2.7。**v×yaw と相関 0.88・傾き 0.92** → 横加速度そのもの。**右旋回で＋**（操舵・ヨーと同符号） |
-| 43 | 5 | yaw_rate | s_dec | ✅ deg/s（分解能 0.244, 走行中 −35.6〜+25.6）。**右旋回で＋**（操舵角との相関 0.96）。推測航法での校正（2026-11-25, 9 km の周回）: **走行中のバイアス ≈ −0.165 deg/s**（停車中の平均 ≈ −0.03 とは違う。停車中の値では校正できない）、スケール ≈ 1.02 |
-| 48 | 4 | engine_shaft_torque | s_dec | ✅ Nm（アイドル 7〜8, 惰行 −5.8, 走行中WOT 最大 101.4 ≈ S660 公称最大 104Nm。エンジン停止の IG ON でも出る: 非操作 14.2、アクセル 100% で 23.2、戻した直後 10.4 → 実測ではなく ECU の計算値） |
-| 52 | 4 | atmospheric_pressure | s_dec | ✅ **mmHg**（768〜771）。HU電源断直前に 91.4(=下限) が1回出た |
-| 56 | 2 | odometer | s_dec | ✅ **走行距離カウンタ km（分解能 0.01）**。走行 0.79km で 1.24→2.01 と積分距離に一致。停車・IG直後は 0.0。値域 0〜2.55 のため 2.55km で折り返す可能性 ? |
-| 58 | 3 | fuel_consumption | s_dec | ✅ **IG-ON からの累積燃料消費 mL（推定）**。IGサイクルで 0.0、アイドル +0.1/s、約1.2km走行(+アイドル)で 311→407 |
-| 61 | 3 | outside_temperature | s_dec | ✅ ℃（6.8, メーター 7℃） |
-| 64 | 2 | b_voltage | s_dec | ✅ V（始動中 14.1〜14.3, 停止 12.1） |
-| 66 | 3 | speed_meter | s_dec | ✅ **メーター表示車速** km/h 小数（走行中 39.58 vs speed 37 → メーター読み約+7%）。停車中 0。積算距離: odometer の積算 = speed_meter 積算 × 0.963（9.18 km）。地図に合わせると実距離 ≈ speed_meter ÷ 1.03（±1.5%）。**停車中に 2〜3 km/h を出すことがある**（2026-11-27 の信号待ちで 66 s、車輪速は 0、odometer も進む。運転席のメーターでも停車中にたまに動く S660 の既知の問題）→ 止まっているかは車輪速で見る |
-| 69 | 3 | engine_rotational_speed_meter | u | 走行中も常に 0（未提供） |
-| 72 | 20 | vin | ascii | 全0（未提供） |
-| 92 | 3 | steering_angle_angular_velocity | s_int | ✅ deg/s（据え切りで ±343） |
-| 95 | 3 | moment_fuel_consumption | s_dec | ✅ 瞬間燃費 km/L（惰行 27.0, WOT 7.4〜10.0, 燃料カット/停車で 204.6 張り付き） |
-| 98 | 2 | travelable_distance | u | ✅ km（473, メーター航続距離と一致） |
-| 100 | 4 | trip_a | s_dec | ✅ km（63.3, メーター一致） |
-| 104 | 4 | trip_b | s_dec | ✅ km（187.5, メーター一致） |
-| 108 | 3 | average_fuel_consumption_a | s_dec | ✅ km/L（17.5, メーター表示 17.4） |
-| 111 | 3 | average_fuel_consumption_b | s_dec | km/L（20.9） |
-| 114 | 1 | hl_switch | u | ✅ 0=消灯, 1=車幅灯, 2=ロービーム, 6=ハイビーム |
-| 115 | 2 | cvt_shift | u | 6MT では 0 |
-| 117 | 2 | binary_information | u | ✅ ビットフラグ。**bit1=左ウインカー, bit2=右ウインカー**（レバー位置。点滅せず連続で立つ。bit1 時の平均操舵 −107°, bit2 時 +75°）。**bit5(0x20)=Select ボタン ON**（6MT・ACC で ON/OFF 2 往復を確認, 2026-11-24。CVT の Sports も同じビットかは未検証）。他ビット未観測 |
-| 119 | 1 | fuelRemaining | u | ✅ **メーター燃料計の点灯目盛数**（満タン=12, 1目盛減って 11 を確認） |
-| 120 | 1 | calcCondition | u | ✅ 走行状態（推定）: 1=停車, 2=減速/制動(平均ブレーキ196), 3=走行/加速(平均アクセル11%), 0=起動直後 |
-| 121 | 23 | reserved | raw | 全0 |
+| 0 | 15 | time_stamp | ascii | ✅ ms since the subscription started (15 digits zero padded, +100 every 100 ms) |
+| 15 | 1 | accel_pedal_position | u | ✅ % (blipping 9-20; also readable at IG ON with the engine off: 100 floored) |
+| 16 | 1 | shift_stage | u | always 0 on the 6MT |
+| 17 | 3 | steering_angle | s_int | ✅ deg, **left negative, right positive**, full lock about ±470 (−469..+467 while driving) |
+| 20 | 3 | **boost_pressure** | s_dec | ✅ **intake manifold absolute pressure, mmHg** (resolution ~1.83). Engine off, IG ON: 774.9 ~ atmospheric 770.7. Max seen 904.9 = **gauge +17.9 kPa** (1873 rpm, pedal 36%), min 178.0 = 23.7 kPa abs. Idle ~322 (~43 kPa), blipping ~464, lift-off ~200. **Gauge boost = boost − atmospheric**. WOT while driving 778 -> 784 -> 804 mmHg (above atmospheric 770.7, 2191 -> 3255 rpm), lift-off 621 -> 291 |
+| 23 | 2 | engine_speed | u | ✅ rpm (idle ~850, blipping 3256) |
+| 25 | 2 | engine_intake_temperature | s_int | ✅ °C (32-33) |
+| 27 | 2 | engine_water_temperature | s_int | ✅ °C (79-88) |
+| 29 | 4 | brake_pressure | s_dec | ✅ brake fluid pressure in kPa (presumed; resolution 23.96). Released 0-72, normal braking up to ~1150, hard press while stopped ~5550. Also readable at IG ON with the engine off: released 48/72, pressed ~5000 |
+| 33-36 | 1x4 | wheel_speed_fr/fl/rr/rl | u | ✅ km/h integer (34-37 while driving). 0 below ~4 km/h |
+| 37 | 2 | vertical_gravity | s_dec | ✅ m/s², **longitudinal** (not vertical). The longitudinal acceleration itself, **positive when decelerating** (on a winding road: correlation −0.70 / slope −0.97 against the wheel-speed derivative, median 0.0 when stopped). On slopes the grade adds to it. −2.0..+1.7 in town |
+| 39 | 2 | speed | u | ✅ km/h integer (true speed) |
+| 41 | 2 | horizontal_gravity | s_dec | ✅ m/s², lateral acceleration (correlation 0.88 / slope 0.92 against v x yaw). **Positive turning right** (same sign as steering and yaw). −2.4..+2.7 seen |
+| 43 | 5 | yaw_rate | s_dec | ✅ deg/s (resolution 0.244, −35.6..+25.6 seen). **Positive turning right** (correlation 0.96 with the steering angle). **While moving the bias is about −0.16..−0.26 deg/s and differs per drive** (the stopped average ~−0.03 does not calibrate it); scale 1.02-1.06 (reads 2-5% low in turns; right turns 2-3% more than left) |
+| 48 | 4 | engine_shaft_torque | s_dec | ✅ Nm (idle 7-8, coasting −5.8, WOT max 101.4 ~ the S660's rated 104 Nm). Also given at IG ON with the engine off (14.2 released, 23.2 at 100% pedal, 10.4 right after release) -> an ECU estimate, not a measurement |
+| 52 | 4 | atmospheric_pressure | s_dec | ✅ **mmHg** (768-771). One 91.4 (the floor) right before the HU lost power |
+| 56 | 2 | odometer | s_dec | ✅ **trip distance counter, km (resolution 0.01)**. 1.24 -> 2.01 over 0.79 km, matching the integrated distance. 0.0 when stopped / right after IG. Range 0-2.55, may wrap at 2.55 km ? |
+| 58 | 3 | fuel_consumption | s_dec | ✅ **fuel used since IG ON, mL (presumed)**. 0.0 each IG cycle, +0.1/s at idle, 311 -> 407 over ~1.2 km (+ idling) |
+| 61 | 3 | outside_temperature | s_dec | ✅ °C (6.8; the meter showed 7 °C) |
+| 64 | 2 | b_voltage | s_dec | ✅ V (14.1-14.3 running, 12.1 engine off) |
+| 66 | 3 | speed_meter | s_dec | ✅ **speed shown on the meter**, km/h with decimals (39.58 vs speed 37 -> the meter reads ~+6-7%). 0 when stopped. Odometer integral = speed_meter integral x 0.963; against the map, true distance ~ speed_meter / 1.03 (±1.5%); against the GNSS speed, 0.932-0.935 (constant above 5 m/s, 0.84-0.92 below). **It sometimes shows 2-3 km/h while stopped** (for a minute at a light, wheel speeds 0, odometer advancing; the meter itself does it too, a known S660 issue) -> tell stopped by the wheel speeds |
+| 69 | 3 | engine_rotational_speed_meter | u | always 0, also while driving (not provided) |
+| 72 | 20 | vin | ascii | all 0 (not provided) |
+| 92 | 3 | steering_angle_angular_velocity | s_int | ✅ deg/s (±343 steering while stopped) |
+| 95 | 3 | moment_fuel_consumption | s_dec | ✅ instantaneous fuel economy km/L (coasting 27.0, WOT 7.4-10.0; stuck at 204.6 in fuel cut / stopped; 0.0 sometimes when stopped) |
+| 98 | 2 | travelable_distance | u | ✅ km (473, matches the meter's range) |
+| 100 | 4 | trip_a | s_dec | ✅ km (matches the meter) |
+| 104 | 4 | trip_b | s_dec | ✅ km (matches the meter) |
+| 108 | 3 | average_fuel_consumption_a | s_dec | ✅ km/L (17.5; the meter showed 17.4) |
+| 111 | 3 | average_fuel_consumption_b | s_dec | km/L |
+| 114 | 1 | hl_switch | u | ✅ 0=off, 1=position lamps, 2=low beam, 6=high beam |
+| 115 | 2 | cvt_shift | u | 0 on the 6MT |
+| 117 | 2 | binary_information | u | ✅ bit flags. **bit1 = left turn signal, bit2 = right turn signal** (lever position; set continuously, not blinking). **bit5 (0x20) = Select button ON** (6MT; CVT's Sports not checked). No other bit seen: clutch, shift N/1/R, brake, parking brake, hazards, doors, seat belt, getting in / out, A/C change nothing in RCN (reserved included) -> clutch, neutral and reverse are not in RCN |
+| 119 | 1 | fuelRemaining | u | ✅ **lit segments of the fuel gauge** (full = 12) |
+| 120 | 1 | calcCondition | u | ✅ driving state (presumed): 1=stopped, 2=decelerating/braking, 3=driving/accelerating, 0=right after start |
+| 121 | 23 | reserved | raw | all 0 |
+
+Gear (6MT): not available directly. The ratio rpm / (km/h) clusters per gear: 1st ~168, 2nd ~103, 3rd ~69, 4th ~51, 5th ~39, 6th ~31
+(from the official ratios 3.571 / 2.227 / 1.529 / 1.150 / 0.869 / 0.686: 6th 30.5-31.2). About 90% of samples above 5 km/h match a gear within ±6%;
+the rest is clutch in, neutral or shifting, which the engine torque does not tell apart.
 
 ---
 
-## 8. 未試験メッセージのレイアウト（APK）
+## 8. Other messages
+
+Layouts from the APK:
 
 | cmd | payload |
 |---|---|
-| SER | (空) |
-| BEP | `[1]音色種別 [3]0` |
-| SCK | `[1]音声データ識別ID [3]0` |
-| LEN | `[1]完了状態 [3]0` |
-| PLY | `[1]識別ID [1]最終音声フラグ [2]0` |
-| SSR | `[2]SEL種別 [1]SP音声種別1 [1]SP音声種別2 [4]0` |
-| LMN | `[2]リスト番号数 [2]リストフォーマット [36]タイトル [4]0` |
-| LTN | `[1]追番 [50]規制ビットフラグ(400bit, LSB=index0) [1]0 [36×N]テキスト(Shift-JIS)`（400件毎に分けて送る） |
-| SLR※ | `[4]データサイズ [*]目的地データ [4]チェックサム(最終のみ)`（分割, 固有ヘッダ4B） |
-| SND※ | `[1]識別ID [3]0 [4]データサイズ [*]音声データ [4]チェックサム(最終のみ)`（分割, 固有ヘッダ8B） |
-| SSN(RX) | `[2]SEL種別 [1]補足情報 [5]0` |
-| LNN(RX) | `[2]リスト番号 [2]0` |
-| HW1(RX) | `[1]種別0 [1]種別1 [2]0 [8]パラメータ` |
-| PNT(RX) | `[16]画面ID [1]押下種別 [3]0 [2]X [2]Y` |
+| SER | (empty) |
+| BEP | `[1]tone kind [3]0` |
+| SCK | `[1]sound data ID [3]0` |
+| LEN | `[1]completion state [3]0` |
+| PLY | `[1]ID [1]last sound flag [2]0` |
+| SSR | `[2]SEL kind [1]SP sound kind 1 [1]SP sound kind 2 [4]0` |
+| LMN | `[2]list item count [2]list format [36]title [4]0` |
+| LTN | `[1]serial [50]restriction bit flags (400 bits, LSB = index 0) [1]0 [36xN]texts (Shift-JIS)` (sent in chunks of 400) |
+| SLR* | `[4]data size [*]destination data [4]checksum (last only)` (fragmented, 4 B specific header) |
+| SND* | `[1]ID [3]0 [4]data size [*]sound data [4]checksum (last only)` (fragmented, 8 B specific header) |
+| SSN(RX) | `[2]SEL kind [1]extra [5]0` |
+| LNN(RX) | `[2]list number [2]0` |
+| HW1(RX) | `[1]kind0 [1]kind1 [2]0 [8]parameters` |
+| PNT(RX) | `[16]screen ID [1]press kind [3]0 [2]X [2]Y` |
 
-実車 2（2026-11-28、ユーザーが車で確認。詳細は ftavn-daemon.md §8.1）: BEP(0〜3) は鳴る。SND は **MP3 なら PLY で鳴る、WAV は鳴らない**。SCK は ACK の値 1。SER で再生が止まる。SSR は ACK のみ。SEN・ASR は来ない。SLR は常に UNK(201)（この HU は目的地を受けない?）。LMN/LTN は vehicle モードでは何も表示しない。ボタン操作で HU から来るものはない（SSN・HW1・LNN・PNT なし）
-
-実車（2026-11-28、vehicle モード、RCN 購読中、画面は見ていない）: SER（空）・LEN(0)・LMN（件数 2、書式 0、タイトル「テスト」）・LTN（追番 0、2 件、規制なし）は ACK（値 0）。**LTN の後 HU は RCN を止めた**（購読が消えた。CON と同じ。LMN だけでは止まらない）。出し直せば戻る。HU から来るはずの LNN・AKR などは来なかった
+Seen on the real HU (vehicle mode, RCN subscribed):
+- BEP tones 0-3 all sound.
+- SND (ID, data) -> PLY(ID, last=1): **MP3 (22.05 kHz mono 64 kbps) plays, WAV (16 kHz 16-bit PCM) does not** (both ACKed).
+  SCK(ID) is ACKed with 1 (data present? an unknown ID not tried). SER stops playback in the middle. SSR(sel=1) is ACKed with no visible change. SEN (playback end) never came.
+- SLR is always UNK(201), whatever the data (empty, 10 B ASCII, 64 B zeros): this HU seems not to take destinations.
+- SER, LEN(0), LMN (2 items, title "テスト"), LTN (serial 0, 2 items, no restriction) are ACKed (0). LMN/LTN show nothing in vehicle mode.
+  **After LTN the HU stops RCN** (the subscription is cancelled, as with CON; LMN alone does not); subscribing again brings it back.
+- Nothing comes from the HU when its buttons are pressed (no SSN, HW1, LNN, PNT). LNN, AKR and the like never came.
 
 ---
 
-## 9. ツール
-**C++ のデーモン `ftavn/`（ftavnd / ftavnctl / hu-sim）が session.py と drive_logger.sh を置き換える。設計・使い方・ソケットは `ftavn-daemon.md`。**
-ftavnd の実車での確認はまだ（2026-11-24 時点、単体試験と dummy_hcd のループバックのみ）。以下は Python の試作（`proto/`）:
-- `ftavn.py` — フレーム encode/decode
-- `rcn.py` — RCN デコーダ
-- `session.py` — 実機セッション（AOA→hello→自動ACK→JSONLログ, unixソケット `/run/ftavn.sock` でコマンド送信）
-  - `doas ./session.py --log X.jsonl --ackval CSN=1 --imr grid.jpg`（IMR に自動で画像, CTR に自動で CTN(JST)）
-  - `echo 'CNR 02 6400 05' | socat - UNIX:/run/ftavn.sock` … cmd + hex payload を送り応答を JSON で返す
-  - `IMGF <jpeg> x y w h maxframe [screenid]` 分割IMG送信, `ACKVAL CMD v`, `ZLP 0|1`, `RAW <hex>`
-  - 既知の問題: HU側リセット/再列挙時に write がブロックしてハングする → 再起動
-  - `--status` でロギング健全性画面（`status_screen.py`）を IMG 送信（`--status-fps` 既定 7 = 全画面描画上限付近）。緑「LOGGING OK」+ 時計 + 毎秒進むハートビート、
-    RCN Hz / 受信数 / 稼働時間 / 再接続回数 / rpm / 速度 / ブースト(kPa, ゲージ) / ログサイズ。RCN<8Hz で橙、0 で赤。
-    画面が止まる・HU標準画面に戻る = 配線/リンク異常。
-- `drive_logger.sh OUTDIR` — session.py を `--status` 付きで常駐させ、受信が 3〜6 秒途絶えたら再起動・再購読するウォッチドッグ
+## 9. Display and link observations
 
-## 9.5 走行中の USB 物理層問題 ✅（2026-11-22 試走）
-発進直後(14:28:16)から dwc2 が HS/FS ネゴを数百回繰り返し（dmesg `new device is full-speed/high-speed` 連発）、
-HU が AOA→列挙→即 SUSPEND を繰り返してほぼ通信不能になった。停車・エンジン始動中は10分以上安定していたので
-**プロトコルではなく電気的要因**（ケーブル/コネクタの振動、Pi 電源と HU の GND 電位差・ノイズ）と判断。
-対策候補: 短いシールド付きケーブル・確実な固定、Pi 電源を HU と同一系統(同一GND)から取る、USB アイソレータ、
-dwc2 を full-speed 固定（帯域は 12Mbps に落ちるが RCN/IMG 程度は足りる可能性）。
-走行データは 1.6 秒分のみ取得（`var/captures/drive/drive-143251-7.jsonl`）。
+### 9.1 USB physical layer
+See §1.2 "Use full-speed": at high-speed, vibration while driving breaks the link; full-speed is stable.
 
-## 9.6 試走2（2026-11-22 15:06〜15:15, full-speed 強制）✅
-- `GADGET_MAX_SPEED=full-speed`（12Mbps）で **402秒連続走行区間のリンク断 0 回**（high-speed では同条件で毎分十数回リセット）。
-  帯域: RCN 10Hz + ステータス画面 ≈37fps(≈14KB/枚) でも NACK 0。→ 実車配線では full-speed を推奨。
-- 速度 ≤39km/h, 約1km の市街地走行のみ。`var/captures/drive3/drive-150631-1.jsonl` ほか。
-- ギア推定に使える rpm/(km/h) クラスタ（6MT）: ≈168(1速), 103(2速), 69(3速), 51(4速), 39(5速)。6速は未観測。
-- speed_meter / speed ≈ 1.062（メーター読み +6%）, 車輪速平均 / speed ≈ 0.98。
-- engine_rotational_speed_meter は走行中も 0、shift_stage/cvt_shift/VSN は 6MT で 0 のまま。
-- CSI off4（走行規制）は走行中 1、ILL(off45) はライト点灯で 1。
+### 9.2 HU display rate for IMG ✅ (measured with a USB camera, `proto/camtest.py`)
+The HU ACKs every IMG but drops images that arrive while it is drawing. **Drawing one image takes ~62 ms + 0.72 ms per thousand pixels** (centered partial images too):
 
-## 9.7 HU の表示更新レート ✅（USBカメラ /dev/video0 で実測, `proto/camtest.py`）
-HU は受信した IMG を全て ACK するが、描画中に届いた画像は捨てる。**1枚の描画時間 ≈ 62ms + 0.72ms/千画素**（中央配置の部分画像も同じ式）:
-
-| 更新領域(中央) | 画素 | 実表示レート上限 | 1回あたり |
+| area (centered) | pixels | max display rate | per image |
 |---|---|---|---|
-| 192×40 | 7.7k | ≈14.5/s | ≈70ms |
-| 480×40 | 19k | ≈13/s | ≈75ms |
-| 480×120 | 58k | ≈10/s | ≈100ms |
-| 480×272(全画面) | 131k | ≈6.8/s | ≈155ms |
+| 192x40 | 7.7k | ~14.5/s | ~70 ms |
+| 480x40 | 19k | ~13/s | ~75 ms |
+| 480x120 | 58k | ~10/s | ~100 ms |
+| 480x272 (full) | 131k | ~6.8/s | ~155 ms |
 
-- **洪水送信は逆効果**: 全画面を ≈95枚/s 送ると実表示 ≈2/s、96×40 を 350枚/s で ≈2/s。受信処理自体が描画を圧迫する。
-  上限の 1〜1.7倍程度の送信なら実表示はほぼ上限のまま（192×40: 15枚/s→14.7, 25枚/s→14.4）。
-- 推奨: 送信レートを上限付近に制限（全画面 ≈7fps、小領域 ≈15fps）。静的レイアウトは全画面で1回、変化する値は中央帯の部分画像で更新。
-  ただし描画中に届いた画像は捨てられるので、**1回しか送らない画像（背景など）は送信後 ≥200ms 待つ**こと（直後に次を送ると背景が消える ✅）。
-- LCD 応答: 旧画素が数フレーム残像として残る。表示はプログレッシブ描画（途中で縦の継ぎ目が見えることがある）。
-- 測定系: Logitech 046d:0991 は `exposure_time_absolute` が 1/N 秒のシャッター扱いで **fps = 値/10（上限30）**。300 で 30fps・短シャッター。
+- **Flooding hurts**: ~95 full screens/s shows ~2/s; 96x40 at 350/s shows ~2/s. Receiving itself slows drawing.
+  At 1-1.7x the limit the shown rate stays near the limit (192x40: 15/s -> 14.7, 25/s -> 14.4).
+- Keep the send rate near the limit (full screen ~7 fps, small areas ~15 fps). An image sent only once (a background) must be followed by **>= 200 ms of quiet**, or it is dropped ✅.
+- The LCD shows ghosts of old pixels for a few frames; drawing is progressive (a vertical seam can show mid-draw).
+- Camera note: the Logitech 046d:0991 treats `exposure_time_absolute` as a 1/N s shutter, **fps = value / 10 (max 30)**; 300 gives 30 fps with a short shutter.
 
-## 10. 残課題 / 未確定
-1. 高速・高負荷の走行ログ（最高ブースト、6速）。vertical_gravity の正確な換算
-2. IMR が来る条件（スマホモードの保持/再起動後）
-3. HU の実表示フレームレート、画像総サイズ上限
-4. binary_information のウインカー以外のビット / DIMMER / Reverse検知 の意味。bit5=Select は判明。IG ON・エンジン停止で、クラッチ、シフト N/1/R、ブレーキ、パーキングブレーキでは RCN のどのビット・reserved も変化しなかった（2026-11-24）→ クラッチ・ニュートラル・リバースは RCN に無い。ハザード、ドア開閉、シートベルト、運転席の乗り降り、A/C も同様に変化なし（電圧 b_voltage が A/C かハザードの負荷で一時 11.3 V に下がっただけ）
-5. 音声系・リスト系・SLR（表示HUDには不要）
-6. HU 由来 D フレームに ACK を返さなかった場合の挙動
-7. 照明テスト中、停車状態なのに VNN/RCN speed が一時 2〜3 km/h を示した（原因不明）
+---
 
-## 11. HDMI 入力（USB画像表示の代替）✅（2026-11-22, Pi5 HDMI-A-2 → HU, USBカメラで確認）
-USB IMG 方式（≈14fps上限・480×272・JPEG劣化）を断念し HDMI を検証。
-- シンク EDID: メーカー FTL / 製品名 **"Car Audio"**（FUJITSU TEN LIMITED）、2015年、14×7cm。最大ドットクロック 30MHz →
-  **SD のみ**: 720×480@59.94/60（優先, VIC2 4:3 / VIC3 16:9）、720×576@50（VIC17/18）、640×480@59.94/60。
-- 音声: EDID は LPCM 2ch 32/44.1/48 kHz を出すが、**鳴るのは 48 kHz だけ**。44.1 kHz は無音（2026-11-25、Pi 5、speaker-test で 44.1k → 48k の順に流して確認。
-  Pi 側のレジスタ・インフォフレームは正常で、ストリームも進んでいる）。32 kHz は未確認
-- HU の画面設定で表示形状が決まる（入力側の AVI 画角フラグは**どちらの設定でも無視**）。オーバースキャン無し（1px枠・四隅まで全て見える）:
-  - **通常（4:3）**: 入力を 4:3 領域にピラーボックス（パネル中央、左右に黒帯）。
-  - **ワイド設定 ON**: 入力を **16:9 領域に引き伸ばし**（カメラ計測で幅が 4:3 時の 1.333〜1.346 倍 = 16:9÷4:3 と一致、全モード同じ）。
-- AVI InfoFrame の画角フラグは無視: 16:9 モード（kernel は VIC3, PB2=0x28 を送出することを debugfs で確認）でも 4:3 表示のまま。
-- 640×480 / 720×480 / 720×576 はすべて同一の表示領域に全画面スケールされる。画面上の画素アスペクト（横/縦）:
+## 10. Prototype tools (`proto/`)
+The C++ daemon `ftavn/` (ftavnd / ftavnctl / hu-sim) replaces session.py and drive_logger.sh; its design, use and socket are in `ftavn-daemon.md`. The Python prototypes:
+- `ftavn.py` — frame encode / decode
+- `rcn.py` — RCN decoder
+- `session.py` — a live session (AOA -> hello -> auto ACK -> JSONL log; commands over the Unix socket `/run/ftavn.sock`)
+  - `doas ./session.py --log X.jsonl --ackval CSN=1 --imr grid.jpg` (an image on IMR and CTN (JST) on CTR automatically)
+  - `echo 'CNR 02 6400 05' | socat - UNIX:/run/ftavn.sock` sends cmd + hex payload and returns the answer as JSON
+  - `IMGF <jpeg> x y w h maxframe [screenid]` fragmented IMG, `ACKVAL CMD v`, `ZLP 0|1`, `RAW <hex>`
+  - known problem: it hangs on a blocked write when the HU resets / re-enumerates -> restart it
+  - `--status` sends a logging health screen (`status_screen.py`) as IMG (`--status-fps`, default 7 = about the full-screen limit): green "LOGGING OK" + clock +
+    a heartbeat every second, RCN Hz / received / uptime / reconnects / rpm / speed / boost (kPa gauge) / log size. Orange below 8 Hz RCN, red at 0.
+    A frozen screen or the HU's own screen means a wiring / link problem.
+- `drive_logger.sh OUTDIR` — runs session.py with `--status` and restarts / resubscribes it when nothing is received for 3-6 s
 
-  | 入力 | 4:3 設定 | ワイド設定 |
+---
+
+## 11. HDMI input ✅
+The app drives the HU over HDMI instead of USB IMG (which is limited to ~14 fps, 480x272, JPEG artifacts).
+- Sink EDID: manufacturer FTL, product name **"Car Audio"** (FUJITSU TEN LIMITED), 14x7 cm. Max pixel clock 30 MHz ->
+  **SD only**: 720x480@59.94/60 (preferred; VIC2 4:3 / VIC3 16:9), 720x576@50 (VIC17/18), 640x480@59.94/60.
+- Audio: the EDID offers LPCM 2ch 32/44.1/48 kHz, but **only 48 kHz plays**; 44.1 kHz is silent (the Pi's registers, infoframes and stream are fine). 32 kHz not checked.
+- The HU's screen setting decides the shape (the AVI aspect flag is **ignored in both settings**). No overscan (a 1 px frame and all four corners are visible):
+  - **normal (4:3)**: the input is pillarboxed in a 4:3 area (panel center, black bars left and right).
+  - **wide ON**: the input is **stretched to a 16:9 area** (1.333-1.346 x the 4:3 width = 16:9 / 4:3, every mode).
+- The AVI InfoFrame aspect flag is ignored: a 16:9 mode (the kernel sends VIC3, PB2=0x28) still shows as 4:3.
+- 640x480 / 720x480 / 720x576 are all scaled to the same area. Pixel aspect on screen (width / height):
+
+  | input | 4:3 setting | wide setting |
   |---|---|---|
-  | 640×480 | 1.000（正方） | 1.333 |
-  | 720×480 | 0.889 | **1.185** |
-  | 720×576 | 1.067 | 1.422 |
+  | 640x480 | 1.000 (square) | 1.333 |
+  | 720x480 | 0.889 | **1.185** |
+  | 720x576 | 1.067 | 1.422 |
 
-  ワイド設定では正方画素のモードは無い → **720×480@60 を使い、854×480（16:9 正方画素）で描画して横 0.843 倍に縮小**して出すのが
-  横解像度最大かつ形状正確。4:3 設定なら 640×480@60 が正方画素。
-- **パネル物理解像度 = 480×272**（WQVGA, ≈16:9）✅: webcam 1600×1200 YUYV・接写・フォーカス合わせで画素構造を撮影し、
-  白地の 50px グリッド内で FFT により画素ピッチを測定（12セルの中央値 482×274）。ワイド設定では 720×480 入力がパネル全面
-  480×272 に縮小表示される（横 1.5:1、縦 30:17）。CDI が申告する 480×272 はパネルそのものの解像度で、USB IMG は等倍だった。
-  → HDMI は解像度面の利点なし（1px 細部が消えるのはこの縮小のため）。利点は 60Hz と JPEG 劣化なし。
-- 60Hz の実映像なので更新レート・JPEG劣化の問題は解消。
-- **解像感** ✅（カメラ解像度に依存しない方法で計測: 縞パッチの平均輝度を同じ行の基準グレー 128/186 と比較。
-  HU が縞をそのまま表示すれば光学的平均で g186 相当、電気的に平滑化すれば g128 相当になる。`var/camtest/avg_test2.*`）:
-  2px 以上の縞は縦横とも概ね保持（0.67〜0.89, 横方向がやや弱い）、**1px の細部は縦横とも大きく失われる**（1px縦縞 0.21, 1px横縞 0.37, 1px市松 0.05）。
-  → 720×480 → パネル解像度への非整数スケーリングによるボケと推定（方向依存の帯域制限ではない）。
-  ※ 初回の「水平帯域が極端に低い/クロスカラー」という結論は誤り: 縦縞を画面上部（暗く見える）、横縞を下部に置いたため、
-    暗部で webcam の MJPEG 圧縮が細部を消したことによる測定アーティファクト。偽色も webcam の Bayer 由来の可能性が高い。
-  対策: 1px の線・細字を避け、ストローク幅 ≥2px で描く。パネル等倍になるモードがあれば最もシャープ（4:3 設定 + 640×480 が候補, 未確認）。
-- 注意: sway 等が DRM master だと /dev/fb0 書き込みは表示されない。sway は画角付きモードを選べない（IPC表示のみ）。
-  `proto/kmsshow.c`: DRM_CLIENT_CAP_ASPECT_RATIO を立てて任意の画角付きモードで生RGBを表示するテストツール。
+  The wide setting has no square-pixel mode -> **use 720x480@60, draw at 854x480 (16:9 square pixels) and shrink horizontally by 0.843**
+  for the most horizontal resolution with the right shape. With the 4:3 setting, 640x480@60 has square pixels.
+- **The panel is 480x272** (WQVGA, ~16:9) ✅: photographed close-up and focused (webcam 1600x1200 YUYV), the pixel pitch measured by FFT inside a white 50 px grid
+  (median of 12 cells 482x274). With the wide setting a 720x480 input is shrunk onto the whole 480x272 panel (1.5:1 horizontally, 30:17 vertically).
+  The CDI's 480x272 is the panel itself, and USB IMG was 1:1 -> HDMI brings no resolution; it brings 60 Hz and no JPEG artifacts.
+- **Sharpness** ✅ (measured independent of the camera's resolution: the mean brightness of a stripe patch against reference greys 128/186 on the same row;
+  stripes kept as they are average optically to g186, electrically smoothed ones to g128):
+  stripes of 2 px and more are mostly kept in both directions (0.67-0.89, horizontal a little weaker); **1 px detail is largely lost in both directions**
+  (1 px vertical stripes 0.21, horizontal 0.37, 1 px checkerboard 0.05) -> blur from the non-integer 720x480 -> panel scaling, not a direction-dependent band limit.
+  Pitfall when photographing the panel: the webcam's MJPEG compression erases detail in dark areas (stripes in the darker top of the screen looked like a very low
+  horizontal bandwidth / cross color), and false colors may come from the webcam's Bayer filter.
+  Rule: avoid 1 px lines and thin text; draw strokes >= 2 px. A mode mapping 1:1 onto the panel would be sharpest (4:3 setting + 640x480 is a candidate, unchecked).
+- Note: while sway or another client is DRM master, writes to /dev/fb0 are not shown. sway cannot pick modes with an aspect flag (only shows them over IPC).
+  `proto/kmsshow.c` shows raw RGB in any mode with an aspect flag (sets DRM_CLIENT_CAP_ASPECT_RATIO).

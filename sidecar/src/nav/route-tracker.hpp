@@ -16,7 +16,7 @@
 //                         Not counted without a GNSS fix (Fix::gnss): in a tunnel the dead
 //                         reckoning drifts (2026-12-06 log 25: 31 m in 7 s after the receiver
 //                         had drifted before it), and the car can hardly leave the route there
-// Joining (docs/nav-decisions.md #45): a route that starts > 12 m from the car (Valhalla puts
+// Joining (docs/nav.md §6): a route that starts > 12 m from the car (Valhalla puts
 // the origin on the nearest road it knows: the car is in a parking lot or on a road missing
 // from the map) would only come back the same from a reroute, so the car first has to reach
 // it. Until then nothing is counted as off the route and nothing is announced; it ends:

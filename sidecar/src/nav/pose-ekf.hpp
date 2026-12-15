@@ -7,7 +7,7 @@
 #include "geo.hpp"
 
 // EKF of the car's pose from the RCN (10 Hz, docs/protocol-spec.md §7) and the GNSS fixes
-// (docs/nav-roadmap.md Phase 4, nav-decisions #38).
+// (docs/nav.md §5.2).
 // - state: east / north (m, from `origin`), heading (rad, clockwise from north), the yaw_rate
 //   bias (rad/s, while moving), the speed scale (true speed / speed_meter) and the yaw scale.
 // - predict (push(), each RCN sample): the heading turns by yaw scale x yaw_rate - bias and
@@ -54,7 +54,7 @@ struct PoseEkf {
     static constexpr auto pos_mask = std::array<double, 6>{1, 1, 0, 0, 1, 0};
 
     // 1 sigma; tuned on the 2026-11-27 drive with tools/poseval, checked on 11-29 (2 drives); the lags and the
-    // position sigma retuned for the ATGM336H (2026-12, 3 drives at 3-5 Hz: docs/nav-roadmap.md Phase 4)
+    // position sigma retuned for the ATGM336H (2026-12, 3 drives at 3-5 Hz: docs/nav.md §5.1)
     struct Tuning {
         double lag_pos_s      = 0.1;    // the fix's position / speed are this far behind the RCN (the 1 Hz SiRF: 0.4)
         double lag_course_s   = 1.0;    // the RMC course (the 1 Hz SiRF: 0.7)

@@ -1,4 +1,4 @@
-// ftavnctl: talk to ftavnd from the shell (docs/ftavn-daemon.md §6)
+// ftavnctl: talk to ftavnd from the shell (docs/ftavn-daemon.md §5)
 #include <cstring>
 #include <fstream>
 #include <print>

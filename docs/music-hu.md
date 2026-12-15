@@ -1,130 +1,93 @@
-# HU の音楽画面
+# HU music screen
 
-2026-11-24 にユーザーと決めた見た目と動き。モック: `var/music-mock/`（静止画 `gen2.py` → `final.png`、曲名の流れ方 `marquee.mp4`、
-動き `anim.py` → `motion-e.mp4`（採用）、比較 `compare-de.mp4`）。
-HU は表示だけ（操作はスマホ、`docs/phone-ui.md`）なので、ボタンは置かない。
+Code: `sidecar/src/music/` (library, player, stream, screen), `core/sound.*`.
+The HU only displays; control is on the phone (`phone-ui.md`) and the keys (`keyboard-control.md`), so the screen has no buttons.
 
-## 配置（480×272）
-- 背景: 今のジャケットを全画面にぼかし（不透明度 0.75）、上に `#020308` を不透明度 0.55 で重ねる。ぼかした画像は曲ごとに 1 回だけ作る（毎フレームぼかさない）
-- 中央上: ジャケット 128×128（x 176, y 18、角丸 6）
-- 曲名: 28px 太字、中央、ベースライン y 182
-  - 幅 432px（x 24〜456）に収まらないときは流す: 2 秒止まる → 40 px/秒で左へ → 末尾の後 56px 空けて先頭が続く → 繰り返し。左右の端（各 4%）はフェード
-- 「歌手 — アルバム」: 15px、中央、y 208、不透明度 0.8
-- 再生位置のバー: x 60〜420、y 226、太さ 4。左に経過時間、右に曲の長さ（13px）
-- 一番下: 「次  <次の曲名>」13px、中央、y 258、不透明度 0.7
-- 一時停止中: ジャケットを暗くし（`#020308` 0.55）、中央に ⏸（黒い丸の上に白い 2 本）。バーは補助の色（`#8296af`）
+## Layout (480x272)
+- Background: the current cover blurred over the whole screen (opacity 0.75), `#020308` at 0.55 on top. The blurred image is made once per album
+  (never blurred per frame): blur (~σ22), opacity, gradient and the `#020308` layer are composed on the CPU into one 120x68 image and stretched.
+  One full-screen draw normally, two only during an album crossfade.
+- Top center: cover 128x128 (x 176, y 18, corner radius 6). The cover is `cover.jpg`, **cropped to a center square**.
+- Title: 28 px bold, centered, baseline y 182.
+  - Wider than 432 px (x 24-456): scrolls: 2 s still -> left at 40 px/s -> the start follows 56 px after the end -> repeat. Both edges (4% each) fade
+    (the clip is split into 8 steps per edge).
+- "artist — album": 15 px, centered, y 208, opacity 0.8.
+- Position bar: x 60-420, y 226, 4 thick. Elapsed time on the left, track length on the right (13 px).
+- Bottom: "次  <next title>" (next) 13 px, centered, y 258, opacity 0.7.
+- Paused: the cover darkened (`#020308` 0.55) with ⏸ in the middle (two white bars on a black circle). The bar in the secondary color (`#8296af`).
+- Albums without `cover.jpg`: a dark square with ♪; the background is a gradient, not a blur.
 
-## 上の 2 つの表示（半透明の黒の丸角の帯、高さ 28）
-- 左上: 今の**アルバムの中**の曲番号（再生範囲に関係なく）。アイコン i1（3 本の線の真ん中を ▶ で指す。▶ と真ん中の線は白、上下の線は `#505f78`）+ 番号 20px 太字 + 「/ 総数」15px 補助の色
-- 右上: [再生範囲] | [シャッフル] [リピート]
-  - 再生範囲（常に白）: アルバム = 円盤（円 + 中心の点）、歌手 = 人、全曲 = 円盤を 3 枚離して積んだ形（c3）
-  - シャッフル・リピート: オン = シアン、オフ = `#505f78`
-  - 1 曲リピート: リピートのアイコンの右下に、シアンの丸に「1」のバッジ
-- アイコンは 20×20、線の太さ 2.4（HDMI の縮小で 1px の線は消えるため）
+## The two top badges (translucent black rounded strips, height 28)
+- Top left: the track number **within the album** (regardless of the play range). Icon i1 (three lines, a ▶ pointing at the middle one; ▶ and the middle line white,
+  the others `#505f78`) + number 20 px bold (`FontSize::mdb`) + "/ total" 15 px in the secondary color.
+- Top right: [play range] | [shuffle] [repeat]
+  - Play range (always white): album = a disc (circle + center dot), artist = a person, all = three discs stacked apart.
+  - Shuffle and repeat: on = cyan, off = `#505f78`.
+  - Repeat one: a cyan circle badge with "1" at the repeat icon's lower right.
+- Icons 20x20, stroke 2.4 (1 px lines vanish in the HDMI downscale).
 
-## 動き（案 e で決定。時間はすべて実時間、ease-out cubic）
-- 曲の切り替え（0.5 秒）:
-  - ジャケット: 出ていく方は横へ 48px 動きながら 75% まで縮み、奥へ下がるほど暗くなり（`#020308` を最大 0.45）、フェードアウト。
-    入ってくる方は反対側の 48px・75%・暗い状態から、手前の定位置へ。入ってくる方を上に描く。
-    向き: 次の曲 → 新しいジャケットは右から、前の曲 → 左から
-  - **同じアルバムの中で曲が替わるときは、ジャケットも背景も動かさない**（文字などだけ切り替える）
-  - 背景のぼかし: 0.45 秒でクロスフェード
-  - 曲名・「歌手 — アルバム」: クロスフェード。古い方は 6px 上へ抜け、新しい方は 6px 下から来る
-  - 左上の番号: 回転式（古い番号が 10px 上へ抜け、新しい番号が下から。帯の中でクリップ）
-  - 再生位置のバー: アニメーションせず、新しい曲の位置へすぐ変わる。曲の長さ・「次」の行はクロスフェード
-  - 長い曲名の流れ: 新しい曲が始まってから 2 秒止まって流れ始める。一時停止の間は止まる
-- 一時停止 / 再生: ジャケットの暗さと ⏸ が 0.2 秒でフェード。バーの色も同時に白 ⇔ 補助の色
-- シャッフル・リピートのオン・オフ: アイコンの色が 0.2 秒でフェード
-- 1 曲リピートの「1」のバッジ: 0.25 秒で `ease_out_back`（少し大きくなってから戻る）で出る。消えるときは逆
-- 再生範囲のアイコンが替わるとき: クロスフェード（モックでは未確認）
-- 画面に出入りするときは、既存の画面切り替え（暗転、`docs/nav-decisions.md` #31）に任せる
+## Motion (real time, ease-out cubic)
+- Track change (0.5 s):
+  - Cover: the old one moves 48 px sideways, shrinks to 75%, darkens as it recedes (`#020308` up to 0.45) and fades out.
+    The new one comes from the other side's 48 px / 75% / dark state to its place in front, drawn on top.
+    Direction: next track -> the new cover comes from the right; previous -> from the left.
+  - **Within the same album the cover and background do not move** (only the text etc. switch). The new cover is loaded first; the change starts once it is ready.
+  - Background blur: crossfade in 0.45 s.
+  - Title and "artist — album": crossfade, the old leaving 6 px upward, the new coming 6 px from below.
+  - Top-left number: rolls (the old leaves 10 px upward, the new comes from below, clipped to the strip).
+  - Position bar: no animation, jumps to the new track's position. Track length, elapsed time and the "next" line crossfade.
+  - A long title starts scrolling 2 s after the new track starts. It stops while paused.
+- Pause / play: the cover's darkening and ⏸ fade in 0.2 s; the bar color switches white <-> secondary at the same time.
+- Shuffle / repeat on/off: the icon color fades in 0.2 s.
+- The repeat-one "1" badge: appears in 0.25 s with `ease_out_back` (overshoots a little); reversed when it goes.
+- Play range icon change: crossfade.
+- Entering / leaving the screen: the common screen switch (dip to black, `hu-ui.md` "Screens").
 
-## 曲名の通知
-- 音楽以外の画面（ナビ・HUD）で曲が替わったら、既存のトースト（`core/toast.*`）を出す: ジャケットの角丸のサムネイル（36×36、角丸 6）、アクセント シアン、タイトル = 曲名、下の行 = 「歌手 — アルバム」
-  - ジャケットはアルバムが替わるたびに別スレッドで読む（`App::toast_cover`）。読み終えたら音符のアイコン（`LineIcon::note`）から 0.25 秒でフェードして替わる。`cover.jpg` がなければ音符のまま
-- 音楽の画面では出さない
+## Track toast
+- On the other screens (nav, HUD) a track change shows the common toast (`core/toast.*`): a rounded cover thumbnail (36x36, radius 6), accent cyan,
+  title = track title, second line = "artist — album".
+  - The cover is loaded in another thread on every album change (`App::toast_cover`); it fades in from the note icon (`LineIcon::note`) in 0.25 s
+    when loaded. Without `cover.jpg` the note stays. Toasts stack, so the textures of the last 4 albums are kept.
+- Not shown on the music screen.
 
-## 却下した案
-- A ジャケット左・文字右、C 文字だけ、D 次の曲の一覧 → B（ぼかし背景）を選んだ
-- 左上に再生範囲の中の曲番号 → 常にアルバムの中の番号にした。再生範囲のアイコンは右上へ
-- 左上の曲番号のアイコンの候補: 番号付きリスト、#、リスト + 音符、曲の列 → i1
-- 全曲のアイコンの候補: グリッド、ずらした円盤、本棚、♫、∞、円柱 → c3
-- 曲の切り替え: a その場でクロスフェード、b ジャケットだけスライド、c ジャケット + 文字をまとめてスライド → b に「奥へ下がる」を足した d（86%、0.4 秒）と e（75% + 暗く、0.5 秒）→ e
-- 上の 2 つの表示を「次」の行に下げる配置 → 上のままにした
+## Library
+- `--music DIR`. At start, another thread walks every .ogg under DIR and reads **the file's own tags (Vorbis comments)** (the `tracks` files are not used).
+  - TITLE (else the file name), ARTIST, ALBUM, ALBUMARTIST / ALBUM ARTIST, TRACKNUMBER / track (else the leading number of the file name); the length from the file.
+  - Album = the directory holding the .ogg files. **Multi-disc sets are one album per disc** (the top-left number and total are within the disc; disc 1 -> 2 moves the cover).
+  - Order: by directory path (artist -> album names starting with the date), within an album by track number.
+  - The "artist" play range groups by ALBUMARTIST (else ARTIST).
+  - Cache: `<data>/music-cache.json` (path, mtime, size -> tags, length). Only files whose mtime or size changed, and new files, are opened; rewritten when anything changed.
 
-## 実装で決めたこと（2026-11-24、`sidecar/src/music/`）
-- ライブラリ: `--music DIR`。起動時に別スレッドで DIR の下の .ogg を全部たどり、**ファイル自身のタグ（Vorbis comment）**から読む（`tracks` ファイルは使わない: メタデータ作成用で、無いアルバムもある）
-  - TITLE（無ければファイル名）、ARTIST、ALBUM、ALBUMARTIST / ALBUM ARTIST、TRACKNUMBER / track（無ければファイル名の先頭の番号）、長さはファイルから
-  - アルバム = .ogg が入っているディレクトリ。**複数枚組はディスクごとに別のアルバム**（左上の番号・総数はディスクの中、ディスク 1 → 2 はジャケットが動く）
-  - 並び: ディレクトリのパス順（歌手 → 日付で始まるアルバム名）、アルバムの中は曲番号順
-  - 「歌手」の再生範囲は ALBUMARTIST（無ければ ARTIST）でまとめる
-  - キャッシュ: `<data>/music-cache.json`（パス・mtime・サイズ → タグ・長さ）。mtime かサイズが変わったファイル・新しいファイルだけ開く。何か変わったら書き直す。
-    Zero 2W では .ogg を開くのに 1 曲約 9 ms（`ov_open` が長さを求めて末尾を探す。ページキャッシュなしで 306 曲 2.9 s、ありで 0.6 s）かかり、2000 曲では起動ごとに 20 秒近くになるため。キャッシュがあれば 306 曲 0.14〜0.17 s（ページキャッシュなし）
-    2142 曲（306 曲を 7 組。実ファイルと同じ大きさ・mtime の sparse ファイルで inode も 7 倍、203 アルバム、キャッシュ 660 KB）、Zero 2W、2026-11-27:
-    ページキャッシュなしで 1.93〜2.18 s（10 回）、ありで 0.24 s（キャッシュを作る 1 回目は 6.6 s）。スキャンだけを外で測ると stat 0.54 s + JSON の読み込み 0.09 s で、
-    残りはフォントの先読み・経路探索モジュールの読み込みと同時に最低の I/O 優先度で走るため。別スレッドなので画面は止まらず、車載モードでは起動から約 4.5 s で曲が出る（前回の曲の続きもそこから）
-- ジャケット: `cover.jpg`。**中央で正方形に切り抜く**。曲が別のアルバムに替わるとき、別スレッドで読み（libturbojpeg、DCT で縮小）、読めてから切り替えを始める
-  - 背景: ぼかし（σ22 相当）、不透明度 0.75、グラデーション、`#020308` 0.55 を CPU で 1 枚（120×68）にまとめておき、引き伸ばして描く。普段は全画面 1 回、アルバムが替わるクロスフェードの間だけ 2 回
-- 曲の切り替えで、経過時間もクロスフェードする（モックでは途中で一瞬で替わっていた）
-- 長い曲名の左右のフェードは、クリップを細かく分けて段階的に薄くする（各 4%、8 段）
-- 曲番号の 20px 太字のために、文字の大きさ `FontSize::mdb` を足した
+## Playback
+- Output: music and sound effects mixed into one stereo 48 kHz stream (the HU is silent at 44.1 kHz: `protocol-spec.md` §11), written to ALSA by a dedicated audio thread
+  (1024 frames per write, ~100 ms buffer = the sound-effect latency). Silence keeps flowing when nothing plays (so the HDMI sink does not drop the start of a sound).
+- Decoding: libvorbisfile (in the audio thread). Anything not 48 kHz (44.1 / 96 kHz) is resampled with libsoxr (SOXR_HQ).
+- **Gapless**: the track that follows (`Player::follower()`) is handed to the audio thread in advance and continued within the same write when the current one ends;
+  the resampler is reused when the rate is the same. Only when the next track is not decided yet (shuffle wrapped around; the next order is made then) is there a small gap.
+- **ReplayGain**: REPLAYGAIN_ALBUM_GAIN / _TRACK_GAIN (limited by _PEAK so it does not clip). Album gain without shuffle, track gain while shuffling. No preamp; 1x without tags.
+  Per track, switching exactly at the gapless boundary; gain changes ramp over ~10 ms.
+- Volume: the overall volume is the car's. Inside the app only:
+  - **Music level** (`Player::level`): the music relative to the (fixed) guidance sounds. The phone's slider 0-100 on a square curve (`Player::gain`), default 80.
+  - **Noise compensation** (`vehicle/noise-gain.hpp`): raises guidance sounds and music together with the cabin noise.
+    gain dB = road x speed / 100 km/h + engine x (rpm − 850) / 1000 rpm (RCN `speed`, `engine_speed`), at most +12 dB.
+    Rising with τ 0.5 s, falling with 2 s (so rpm dips between shifts do not pump). Back to 0 when no RCN for 3 s.
+    The coefficients are the phone's "volume compensation" (road 0-12 dB, engine 0-4 dB; default both 0 = off).
+  - To avoid clipping the output is lowered by the maximum gain (12 dB) when standing still. That factor (`Sound::master`) is applied last in the audio thread (ramped over ~20 ms).
+- Position: the audio thread records where in the output each track segment starts; the main thread derives the track and position from the frame being *heard*
+  (frames written − device delay). The shown track switches when the sound actually switches.
+- Pause, resume and skips fade over 10 ms (no clicks).
+- Mixing with sound effects: the music is ducked to 0.35x while an effect plays (down in 50 ms, back in 50 ms).
+- Without an audio device (`--display none` etc.) the position advances by the clock.
 
-## 音の再生（2026-11-24、`sidecar/src/music/stream.*`、`core/sound.*`）
-- 出力: 音楽と SE を 1 本のステレオ 48 kHz にまとめ（HU は 44.1 kHz だと鳴らない。2026-11-25、spec §11）、専用の音声スレッドが ALSA に書く（1 回 1024 フレーム、バッファ約 100 ms = SE の遅れ）。何も鳴らないときも無音を流し続ける（HDMI の受け側が鳴り始めを落とさないように）
-- デコード: libvorbisfile（音声スレッドの中）。48 kHz 以外（このライブラリではほとんど。44.1 kHz・96 kHz）は libsoxr でリサンプル（SOXR_HQ）
-- **ギャップレス**: 今の曲の次に来る曲（`Player::follower()`）を先に音声スレッドへ渡しておき、今の曲が尽きたら同じ書き込みの中で続ける。周波数が同じならリサンプラーもそのまま使う。
-  確認: 44.1 kHz のアルバムで、出力を元の 2 曲をつないだものと比べ、境目の誤差が 16 bit の丸めの範囲（3e-5）だった
-  - 次が決まっていない（シャッフルで一周した。次の順番はそのときに作る）ときだけ、少し隙間が空く
-- **リプレイゲイン**: タグ REPLAYGAIN_ALBUM_GAIN / _TRACK_GAIN（+ _PEAK でクリップしないように制限）。シャッフルなし → アルバムゲイン、シャッフル中 → トラックゲイン。プリアンプなし。タグが無い曲は 1 倍
-  - ゲインは曲ごと。ギャップレスの境目でちょうど切り替わる。音量の変更は 10 ms ほどでなめらかに
-- 音量（2026-11-29）: 全体の音量は車両側で調整する。sidecar の中は次の 2 つだけ
-  - **音楽の大きさ**（`Player::level`）: ナビの案内音（固定）に対する音楽の大きさ。スマホの音楽画面のスライダー 0〜100、2 乗のカーブ（`Player::gain`）。既定 80（以前の音量 80 と同じ大きさ）
-  - **ノイズ補正**（`vehicle/noise-gain.hpp`）: 車内の騒音に合わせて、案内音と音楽をいっしょに上げる。
-    上げ幅 dB = ロード × 速度 / 100 km/h + エンジン × (回転数 − 850) / 1000 rpm（RCN の `speed`, `engine_speed`）、最大 +12 dB。
-    上げるときは時定数 0.5 s、下げるときは 2 s（シフトの間の回転の落ち込みで上下しないように）。RCN が 3 s 来ないと 0 へ。
-    係数はスマホのホームの「音量の補正」（ロード 0〜12 dB、エンジン 0〜4 dB、既定は両方 0 = 補正なし）
-  - クリップしないように、出力は止まっているときに最大の上げ幅（12 dB）だけ下げてある（以前より 12 dB 小さい。車両側の音量で合わせる）。
-    この倍率（`Sound::master`）は音声スレッドで最後に掛ける（約 20 ms でなめらかに）
-- 再生位置: 音声スレッドが「どのフレームから何の曲の何秒か」の区切りを記録し、メインスレッドが「聞こえている」フレーム（書いた数 − デバイスの遅れ）から曲と位置を出す。表示の曲の切り替わりは、音が実際に切り替わったとき
-- 一時停止・再開・曲の飛び越しは 10 ms でフェード（プチっといわない）
-- SE と混ぜる: SE が鳴っている間は音楽を 0.35 倍に下げる（50 ms で下げ、50 ms で戻す）
-- デバイスが無いとき（`--display none` など）は、今までどおり時計で位置を進める
+## Saved state (`<data>/settings.json`, `music`)
+- Track (path), position (rounded down to 10 s, so playback writes at most every 10 s), paused, play range, shuffle, repeat, music level (`level`).
+  The noise compensation coefficients are settings.json's `noise`.
+- At start: once the library is read, play from the saved position of that track; if the track is gone, from the first track.
+- The shuffle order is not saved (made again each start; the shuffle seed differs each start, fixed with `--display none`).
 
-## 再生状態の保存（`<data>/settings.json` の `music`）
-- 曲（パス）、位置（10 秒単位に切り捨て。再生中の書き込みを 10 秒に 1 回に抑える）、一時停止、再生範囲、シャッフル、リピート、音楽の大きさ（`level`。以前の `volume` は読まない）。ノイズ補正の係数は settings.json の `noise`
-- 起動時: ライブラリを読み終えたら、その曲の保存した位置から。曲が無くなっていたら最初の曲から
-- シャッフルの順番は保存しない（起動ごとに作り直す。シャッフルの乱数は起動ごとに変わる。`--display none` は固定）
-
-## 曲が無いときの画面
-- 中央に ♪（補助の色）、理由（20px）、案内（13px、補助の色）
-  - 読み込み中: 「曲を読み込んでいます…」
-  - `--music` なし: 「音楽のフォルダがありません」「起動オプション --music で指定してください」
-  - .ogg が 1 つも無い: 「曲がありません」「.ogg がありません: <DIR>」
-- 文言が替わるときはクロスフェード。最初の曲が来たら、この画面が 0.3 秒でフェードアウトして再生の画面になる
-
-## ジャケットが無いアルバム（2026-11-24 ユーザー回答）
-- 実際のライブラリはすべてのアルバムに cover.jpg がある。そのため実装が楽な方: 暗い四角に ♪、背景はぼかさずグラデーション（案 A、今の実装）。
-  却下した案 B（スマホと同じ、アルバム名から作る色のグラデーション + 頭文字）: `var/music-mock/nocover-ab.png`
-- 曲が無いときの画面から最初の曲へのフェード（`var/music-mock/empty-fade.mp4`）はユーザーの OK をもらった
-
-## Zero 2W での測定（2026-11-25、画面なし `NAV_FPS_CAP=60 --fps 60 --stats`、306 曲）
-- ライブラリ: 上の「キャッシュ」。ジャケット（別スレッド）: 70〜170 ms
-- 60 fps: 音楽画面は 1 フレーム平均 2.1 ms。最初は曲を送るたびに 20〜57 ms のフレームが出た: 新しい文字のラスタライズが、フォント（20 MB の .ttc）の
-  そのグリフの部分が SD から読まれていないと 1 文字約 3 ms かかる（読み込み済みなら 0.1 ms）。起動時に別スレッドで Regular・Bold の .ttc を
-  ページキャッシュに読む（`TextCache::init`、約 1.7 s）ようにして、曲送りの最大は 5.7 ms
-- 音声（`NAV_DISPLAY=headless`、実時間、HDMI = `plug:"hdmi:CARD=vc4hdmi,DEV=0"`）: vc4hdmi が 44.1 kHz で開く。音声スレッドの CPU は 44.1 kHz の曲で 1 コアの約 6%、
-  96 kHz の曲（デコード + リサンプル）で約 44%。音切れ（underrun）は 0 回（約 70 秒）。underrun は `sound: underrun` の WARN で出す
-- 音声（48 kHz 出力、2026-11-27、`--display kms`（1280×720 の PC モニタ、HUD 画面）、HDMI = 同上、各曲 100 秒）: 音声スレッドの CPU は 1 コアの
-  48 kHz の曲（リサンプルなし）約 7.6%、44.1 kHz（160/147 倍）約 26%、96 kHz（1/2 倍）約 15%、一時停止中（無音）約 3.3%。
-  音切れは 0 回（計 300 秒）。メインスレッドは約 30%。一番多い 44.1 kHz（306 曲中 271 曲）が一番重かった
-- リサンプラを speexdsp（品質 4）から libsoxr（SOXR_HQ、20 bit 相当で speex 品質 4 より上）に替えた（2026-11-27、同じ条件）:
-  44.1 kHz の曲 約 26% → 約 12%、96 kHz 約 15% → 約 13%、48 kHz 約 7.5%（変わらず）。音切れ 0 回、再生位置は実時間と一致（30 秒で差 0.01 s 未満）。
-  speexdsp 品質 4 の 44.1 → 48 kHz は比が 147/160 で、係数を毎回補間する遅い経路になる（`RESAMPLE_FULL_SINC_TABLE` でビルドすれば
-  同じフィルタのまま速くなるが、配布パッケージはそうなっていない）。リサンプラ単体（30 秒のステレオ）:
-  | | 44.1 → 48 | 96 → 48 |
-  |---|---|---|
-  | speexdsp q4（パッケージ） | 11.5% | 4.1% |
-  | speexdsp q4、FULL_SINC_TABLE | 2.4% | 4.1% |
-  | soxr HQ | 3.5% | 3.1% |
-  | soxr VHQ | 4.1% | 3.6% |
-
+## No tracks
+- ♪ in the middle (secondary color), the reason (20 px), a hint (13 px, secondary color):
+  - loading: "曲を読み込んでいます…"
+  - no `--music`: "音楽のフォルダがありません" / "起動オプション --music で指定してください"
+  - no .ogg: "曲がありません" / ".ogg がありません: <DIR>"
+- Text changes crossfade. When the first track arrives, this screen fades out in 0.3 s into the playing screen.

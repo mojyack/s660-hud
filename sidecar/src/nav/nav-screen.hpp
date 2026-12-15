@@ -136,7 +136,7 @@ struct NavScreen {
     double                      real_time      = 0;  // accumulated real frame time
     double                      rerouted_until = -1; // real time until which the "new route" notice shows
     // what the newest search is for: a reroute's result is told (sound, toast off
-    // the nav screen), a quiet one's not (docs/nav-decisions.md)
+    // the nav screen), a quiet one's not (docs/nav.md §6)
     enum class SearchWhy {
         user,
         reroute,

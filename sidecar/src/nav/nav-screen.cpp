@@ -379,7 +379,7 @@ auto NavScreen::log_guidance(const GuidanceEvent& e) -> void {
     }
 }
 
-// off the nav screen, a toast for each prenotice / imminent (docs/nav-decisions.md):
+// off the nav screen, a toast for each prenotice / imminent (docs/nav.md §6):
 // the arrow, "300m 先 左折" / "まもなく 左折", and the names the panel shows;
 // none for the destination (its arrival has its own)
 auto NavScreen::toast_guidance(const GuidanceEvent& e) -> void {

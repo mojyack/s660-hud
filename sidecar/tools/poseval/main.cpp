@@ -1,5 +1,5 @@
 // Replays a drive's GNSS and RCN logs through the app's position filters offline and
-// compares them (docs/nav-roadmap.md Phase 4):
+// compares them (docs/nav.md §5.2):
 //   poseval GNSS_LOG DRIVE_JSONL [KEY=VALUE]...
 // GNSS_LOG: a --gnss-log file (/data/log/gnss.log), DRIVE_JSONL: the ftavnd log of the same
 // drive (both on CLOCK_MONOTONIC: the "open: monotonic" event, the gnss.log line times).

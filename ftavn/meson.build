@@ -49,7 +49,7 @@ executable(
     install: true,
 )
 
-# HU simulator for loopback tests over dummy_hcd (tools/README in docs/ftavn-daemon.md §7)
+# HU simulator for loopback tests over dummy_hcd (docs/ftavn-daemon.md §7)
 libusb_dep = dependency('libusb-1.0', required: false)
 if libusb_dep.found()
     executable('hu-sim', files('tools/hu-sim.cpp') + protocol_files, dependencies: [json_dep, libusb_dep])

@@ -1,75 +1,67 @@
-# 取締り地点（オービス・ネズミ捕りなど）の表示と警告
+# Enforcement points (speed cameras, speed traps, ...)
 
-2026-11-24 にユーザーと決めた内容。モック: `var/orbis-mock/`（静止画 `gen.py` → `sheet.png`・`icons-onmap.png`、
-動き `anim.py` → `motion.mp4`）。データの作り方と再配布しない条件は `sidecar/scripts/README.md` の [5]、列の意味は `sidecar/scripts/orbis-tsv.py` の先頭。
+Data: how the TSV is made and the conditions that forbid redistributing it are in `sidecar/scripts/README.md` [5]; the columns are described at the top of `sidecar/scripts/orbis-tsv.py`.
+Code: `sidecar/src/nav/enforcement.*`: TSV loading (`EnfDb`, in another thread at start), a 0.05° lat/lon grid index, snapping to the route (`enf_route_hits`),
+the warning logic (`EnfWarner`). Test: `enforcement-test` (made-up points, `meson test -C build enforcement`).
 
-## 決まったこと
-- オプション: `--enforcement PATH`（TSV）。無ければ機能ごと無効。実機では `--data` の下（例: `data/enforcement/orbis.tsv`、git の外）
-- 範囲: 地図のアイコン + 経路上の前方地点の接近警告 + 効果音 + **経路が無いときの警告**（直線距離・方位・進行方向）
-- 種類ごとの扱い:
-  - オービス（type 1）: 地図にアイコン、警告する
-  - 移動式（ネズミ捕り 4・検問 5・移動式オービス 6、過去の実施場所）: 地図にアイコン、警告する（控えめな橙）
-  - N システム（2）・トンネル（3）: 地図にアイコンだけ、警告しない
+## Scope
+- Option: `--enforcement PATH` (TSV). Without it the feature is off. On the car it sits under `--data` (e.g. `data/enforcement/orbis.tsv`, not in git)
+- Map icons + approach warnings for points ahead on the route + sound + **warnings without a route** (along the road, or by straight distance / bearing / heading)
+- Per kind:
+  - fixed camera (type 1): map icon, warned
+  - mobile (speed trap 4, checkpoint 5, mobile camera 6; past locations): map icon, warned (in a subdued orange)
+  - N-system (2), tunnel (3): map icon only, not warned
 
-### 地図のアイコン（案 a、480×272 で約 18px）
-- オービス: 赤 `#ff2828` の角丸の四角（白い縁 2px）に白いカメラ
-- 移動式: 暗い丸 `#0e1422` に橙 `#ff9600` の実線の輪（2px）。中は「取」（ネズミ捕り）・「検」（検問）・カメラ（移動式オービス）
-- N システム / トンネル: 灰色の小さな角丸の四角（14px）に「N」/「T」
+## Map icons (~18 px at 480x272)
+- Fixed camera: a red `#ff2828` rounded square (2 px white border) with a white camera
+- Mobile: a dark circle `#0e1422` with a solid orange `#ff9600` ring (2 px). Inside "取" (speed trap), "検" (checkpoint) or a camera (mobile camera)
+- N-system / tunnel: a small grey rounded square (14 px) with "N" / "T"
+- Main map only (not the enlarged panel). Fade in over 0.4 s once the data is loaded.
+  At expressway scales (wider than 12 m/px) fixed cameras only. At most 60, nearest first. Of same-rank icons within 10 px of each other on screen, only one.
+  Stacking: N / tunnel -> mobile -> fixed camera (on top)
 
-### 接近の警告（案 C: 右下のタイル）
-- ライブ地図の右下、情報帯の速度の上に縦長のタイル（76×100）。ほかの重ねる部品と同じガラスのカード（`core/glass.hpp`、角丸 10、`docs/nav-decisions.md` #40）
-  - 種類の色はアイコンが示す（以前の上端の色の線は 2026-12-02 にやめた）
-  - 上: 種類のアイコン。中: 制限速度の標識（白地・赤い輪・青い数字。制限速度が不明（0）なら種類名の文字）。下: 残り距離（18px 太字）と、残り距離の細い角丸のバー（警告開始の距離で満タン、地点で 0。拡大パネルのカウントダウンと同じ向き）
-- 動き（`motion.mp4`、OK 済み）: 警告開始で右から 24px スライド + フェードイン（0.3 秒、ease-out）。超過で速度の数字が 0.25 秒で赤へ。超過中に音が鳴るたびタイルの縁が白く光る（2 px、0.4 秒で戻る。以前は上端の線）。通過でスライド + フェードアウト（0.25 秒）、速度は白に戻る
-- 拡大パネルが開いていても位置は変わらない（右半分の右下）
-- 警告中に制限速度を超えていると、情報帯の速度の数字が赤になる
-- ナビ以外の画面（HUD・音楽）では、音が鳴るたびにトーストを出す（2026-12-05、`var/enf-toast-mock/`）。線のカメラのアイコン（オービスは赤、移動式は橙）、「オービス 500m 先」「制限 60 km/h」（制限速度が不明なら 1 行）、6 秒。ナビの画面ではタイルだけ
+## Approach warning (tile at the lower right)
+- On the live map's lower right, above the info strip's speed, a tall tile (76x100). The same glass card as every overlay (`core/glass.hpp`, radius 10; `hu-ui.md` "Overlays")
+  - the icon shows the kind's color
+  - top: the kind's icon. Middle: the speed-limit sign (white, red ring, blue number; the kind's name when the limit is unknown (0)).
+    Bottom: remaining distance (18 px bold) and a thin rounded bar of it (full at the warning start distance, 0 at the point; same direction as the enlarged panel's countdown)
+- Motion: at warning start it slides 24 px in from the right and fades in (0.3 s, ease-out). Over the limit, the speed number turns red in 0.25 s.
+  Each sound while over the limit flashes the tile's border white (2 px, back in 0.4 s). On passing it slides and fades out (0.25 s) and the speed goes back to white
+- Its position does not change when the enlarged panel is open (lower right of the right half)
+- While warning and over the limit, the info strip's speed number is red
+- On the other screens (HUD, music), every sound shows a toast: the line camera icon (red for fixed, orange for mobile), "オービス 500m 先" / "制限 60 km/h"
+  (one line when the limit is unknown), 6 s. The nav screen shows only the tile
+- Over the limit: the speed rounded to km/h is above the limit (an unknown limit (0) is never exceeded)
 
-### 距離と効果音（案 3: 速度超過のときだけ繰り返す）
-- タイルを出し、音を 1 回鳴らす距離: オービス 高速 2 km・一般道 500 m、移動式 高速 1 km・一般道 500 m（「最初の予告が 30〜70 秒前」になるように決めた値。出典なし）
-- その後は、制限速度を超えているときだけ 1 km / 500 m / 200 m で鳴らす（守っていれば静か）
-- 効果音（案 A「ピポピポ」、`var/orbis-mock/sound-A.mp4`・`warn-A-*.wav`）: E6 (1318.5 Hz) と C6 (1046.5 Hz) の交互、振幅 0.28。
-  2026-12-02 から音色はほかの効果音と同じマリンバ風（矩形波をやめた、`docs/nav-decisions.md` #41）
-  - 初回: 4 音、0.14 秒おき、1 音 0.2 秒（減衰 11）
-  - 超過中: 6 音、0.10 秒おき、1 音 0.15 秒（減衰 14）
-  - 移動式も同じ音（初回だけ）
-- 地点を通り過ぎたらタイルを消す
+## Distances and sound (repeat only while over the limit)
+- The tile appears and the sound plays once at: fixed camera 2 km on expressways / 500 m on ordinary roads; mobile 1 km / 500 m
+  (aimed at a first notice 30-70 s ahead)
+- After that, sounds at 1 km / 500 m / 200 m only while over the limit (quiet when keeping to it)
+- Sound: alternating E6 (1318.5 Hz) and C6 (1046.5 Hz), amplitude 0.28, in the marimba-like timbre of every effect (`hu-ui.md` "Sounds")
+  - first: 4 notes, 0.14 s apart, 0.2 s each (decay 11)
+  - over the limit: 6 notes, 0.10 s apart, 0.15 s each (decay 14)
+  - mobile points use the same sound (first only)
+- The tile goes when the point is passed
+- A point once warned is remembered (last 8 points, forgotten 3 km away), so a mode switch does not repeat the first sound.
+  A point within 150 m of the previously shown one (a duplicate of the same place) takes over silently
 
-## 実装（2026-11-24）
-- `sidecar/src/nav/enforcement.*`: TSV の読み込み（`EnfDb`、起動時に別スレッドで。全国 15,071 地点で Pi 5 9 ms、Zero 2W 60〜150 ms）、緯度経度 0.05° の格子の索引、
-  経路への吸着（`enf_route_hits`）、警告の判定（`EnfWarner`）。テスト: `enforcement-test`（架空の地点、`meson test -C build enforcement`）
-- 経路があり、経路から 30 m 以内にいるとき（route モード）:
-  - 経路が出るたびに 1 回、経路から 30 m 以内にあり、経路の向き（地点から見た車の方位 = 区間の向き + 180°）が地点の向きの範囲に入る地点を拾う。
-    距離は経路の上の距離。並行する道路・反対車線の地点は拾わない
-  - 経路の前方で一番近い「警告する種類」の地点が開始距離に入ったらタイルを出す。地点の 5 m 先まで出す
-- 経路が無い・経路を外れたとき（free モード）、map matching が自車の近く（マッチ点まで 60 m 以内、マッチから 100 m 以内しか動いていない）にあるとき（road モード、2026-11-27）:
-  道なりの距離。並行する別の道路の地点（新東名を走っているときの東名のオービスなど）は警告しない
-  - 周りの警告する地点（直線で開始距離 + 200 m 以内、進行方向の ±90° 以内（30 m 以内は向きを問わない）、近い順に 8 個）を map matcher に渡す（`EnfRoad::ask` → `MatchTargets`）
-  - matcher のスレッドが、新しい列（10 m 進むごと）で、各地点から 30 m 以内の道路（一番近い道路と、それより 15 m 遠いまで）のエッジに地点を投影し、
-    マッチした位置から遷移と同じ Dijkstra（U ターンなし）で道なりの距離を測る。上限は地点ごとの min(開始距離 + 200 m, 直線距離 × 1.5 + 100 m) の最大
-  - 道なりの距離（測った後に動いた分を引く）が開始距離（表示中は + 200 m）以内で、地点での道路の向き + 180° が地点の向きの範囲に入る一番近い地点を警告する。地点の 5 m 先まで出す
-  - 経路が無いので、分岐の先（インターの出口、交差点を曲がった先）の地点も、道なりに開始距離以内なら警告する。直線距離のときも同じ
-  - 確かめ方: `tools/mmtest` の `--enf`（Valhalla の経路を走らせ、road モード・直線距離の警告を経路の上の地点（route モードの吸着）と比べる）。
-    実データの松山 → 高知（154 km）: 経路の上の 4 地点を両方とも警告、road モードの方が早い（曲がった道で直線の ±25° に入らない地点）。
-    経路の外を 2 地点警告（100 m 横の側道、川之江 JCT の別の方向: 分岐の先）。国道 33・11 号の上に置いた架空の地点（高速の 2 km）で松山 IC 付近を走ると、
-    直線距離では 1.1〜1.4 km 横の国道 11 号の 2 地点を警告し、road モードでは警告しない。測る時間（Pi 5）は平均 0.1〜3 ms、最大 11 ms
-- マッチが無い（`NAV_MATCH=0`、valhalla のモジュールが無い、道路から外れている）とき: 直線距離。進行方向の ±25° 以内（表示中の地点は ±90°・開始距離 + 200 m まで保つ）、
-  地点の向きの範囲に入っている、2 m/s 以上で動いている。並行する別の道路の地点も警告する
-- 音: 一度警告した地点は覚えておき（直近 8 地点、3 km 離れたら忘れる）、モードが切り替わっても初回の音を繰り返さない。
-  前に表示していた地点から 150 m 以内の地点（同じ場所の重複）は、音を鳴らさずに引き継ぐ
-- 超過: 速度を km/h に丸めた値が制限速度より大きい（制限速度が不明（0）なら超過にしない）
-- 地図のアイコン: メインの地図だけ（拡大パネルには出さない。2026-11-27 に決めた）。データを読み終えたら 0.4 秒でフェードイン。
-  高速の縮尺（12 m/px より広い）ではオービスだけ。自車に近い順に最大 60 個。画面上で 10 px 以内に重なる同じ順位のアイコンは 1 つだけ。
-  重なり順は N・トンネル → 移動式 → オービス
-
-## Zero 2W での測定（2026-11-25）
-- 経路への吸着: 0.3〜0.6 ms
-- フレーム時間（画面なし `NAV_FPS_CAP=60 --fps 60 --stats`、city のデモルートに架空の 4 地点を足した TSV、全地点を警告）: 機能なし 15.78 ms → あり 15.94 ms（警告中の区間: 15.72 → 15.90 ms）。
-  実在の地点だけの松山市内（国道 196 号を北へ 6.7 km）では 20.5 → 20.2 ms で差は誤差の範囲
-- road モードの道なりの距離（2026-12-02、`tools/mmtest --enf`、全国の TSV）: matcher の 1 回（マッチ + 地点の測定）は松山 → 高知（154.8 km、1,428 回）で平均 0.70 ms・最大 31 ms
-  （ページキャッシュなしの 1 回目は最大 40 ms）、松山市内を北へ（310 回）で平均 1.27 ms・最大 31 ms。Pi 5 の約 3 倍。matcher は別スレッド（`MatchWorker`）で、
-  10 m 進むごとに 1 回なので、描画には響かず、結果が 2 フレームほど遅れるだけ
-- TSV の方位は「地点から見た、車の来る方向」。国道 196 号の松山市内の地点は南行き用なので、北へ走っても警告しない（正しい）
-
-## 決めたこと
-- 経路が無いときの分岐の先の地点: 道なりに届けば警告する（曲がる前に鳴っても気にならなかった: 2026-12-02 ユーザー。問題があれば見直す）
+## Which point is warned
+- **route mode**: with a route and the car within 30 m of it:
+  - Once per new route, the points within 30 m of the route whose bearing range contains the route's direction (bearing from the point to the car = segment direction + 180°)
+    are picked, with their distance along the route. Points on parallel roads or the opposite carriageway are not picked
+  - The tile shows when the nearest warned kind ahead on the route enters its start distance; until 5 m past the point
+- **road mode**: without a route or off it (free), when map matching is close to the car (match point within 60 m, moved less than 100 m since the match):
+  distance along the road. Points on a parallel separate road (an expressway's camera beside another) are not warned
+  - The warned kinds around (straight distance within start distance + 200 m, within ±90° of the heading (any direction within 30 m), nearest 8)
+    go to the map matcher (`EnfRoad::ask` -> `MatchTargets`)
+  - The matcher thread, at each new column (every 10 m), projects each point onto the edges within 30 m of it (the nearest road and up to 15 m farther),
+    and measures the along-road distance from the matched position with the transition's Dijkstra (no U-turns). The limit is the largest per-point
+    min(start distance + 200 m, straight distance x 1.5 + 100 m)
+  - The nearest point whose along-road distance (minus the movement since it was measured) is within the start distance (+ 200 m while shown)
+    and whose bearing range contains the road direction at the point + 180° is warned; until 5 m past the point
+  - With no route, points beyond a branch (an interchange exit, past a turn) within the start distance along the road are warned too; the same with the straight distance
+  - The matcher runs in its own thread (`MatchWorker`), once per 10 m, so it never stalls drawing; results come a couple of frames late
+  - Check with `tools/mmtest --enf` (drives a Valhalla route and compares the road-mode and straight-distance warnings with the points on the route (route-mode snapping))
+- **straight mode**: without a match (`NAV_MATCH=0`, no valhalla module, off the road): straight distance. Within ±25° of the heading
+  (a shown point is kept to ±90° and start distance + 200 m), inside the point's bearing range, moving at 2 m/s or more. Points on parallel roads are warned too
+- The TSV bearing is "the direction the car comes from, seen from the point"

@@ -25,7 +25,7 @@ def convert(d):
     if (v := num(d.get("engine_speed"))) is not None:
         out["rpm"] = v
     b, a = num(d.get("boost_pressure")), num(d.get("atmospheric_pressure"))
-    if b is not None and a is not None:  # both mmHg absolute (spec §4) -> gauge kPa
+    if b is not None and a is not None:  # both mmHg absolute (spec §7) -> gauge kPa
         out["boost"] = round((b - a) * MMHG_TO_KPA, 1)
     if (v := num(d.get("accel_pedal_position"))) is not None:
         out["accel"] = v

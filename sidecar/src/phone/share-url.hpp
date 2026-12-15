@@ -14,7 +14,7 @@ auto query_param(std::string_view url, std::string_view key) -> std::optional<st
 // "lat,lon" with nothing else around it (spaces allowed), in range
 auto strict_latlon(std::string_view s) -> std::optional<LatLon>;
 
-// coordinates in an (expanded) Google Maps share URL, docs/nav-roadmap.md §4:
+// coordinates in an (expanded) Google Maps share URL, docs/nav.md §8:
 // q=lat,lon -> the last geocode= element (base64 protobuf: field 2/3 =
 // lat/lon x 1e6, sfixed32) -> daddr=lat,lon -> @lat,lon -> ll=lat,lon.
 // nullopt when the URL has none (a place / address share): use the fallback.

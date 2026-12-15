@@ -2,17 +2,16 @@
 
 Operating the HU without opening the phone: a 3-key Bluetooth mini keyboard (HanLinYue Free3).
 Each key has single tap / double tap / long hold, told apart by the app (`KeyGestureDetector`) from the key's press and release.
-Decided with the user on 2026-12-02.
 
-## Device (2026-12-15)
-- The real Free3 has no gestures of its own (the survey said it had): each key is a plain keyboard key, set to `Z` / `X` / `C`
+## Device
+- The Free3 has no gestures of its own: each key is a plain keyboard key, set to `Z` / `X` / `C`
   (left / center / right) in its app. Press and release come as the key goes down and up (a hold of 1.5 s is 1.5 s down), so the
-  app's detector, written for the dev keyboard simulation, is the real path.
+  app's detector does all the gesture work.
 - Bluetooth LE (HoG, Just Works, name `Free3-C`), three input devices: `Free3-C Keyboard` (the keys; a full keyboard
   bitmap), `Mouse`, `Touchscreen` (no Z / X / C: ignored). Battery service (shown in `bluetoothctl info`).
 - Connection interval 15 ms (report times on the host are multiples of it). A quick double tap measured 105 ms from the release to the second press
   (`double_s` 0.15); taps were 90-135 ms down.
-- Sleeps after 30 min idle (user). Disconnected, a key press brings it back: ~3 s from the press to the input device,
+- Sleeps after 30 min idle. Disconnected, a key press brings it back: ~3 s from the press to the input device,
   and that press is lost. Right after a bluetoothd restart it once came back by itself in ~2 s.
 - Car mode: `docs/os-image.md` "Bluetooth"; the app picks up keyboards as they come and go (`kms.cpp`, inotify on `/dev/input`).
 
@@ -47,7 +46,6 @@ Switching to a shared place while guiding takes two holds (cancel, then start).
 
 ### Shared places expire after 60 s
 A shared place is deleted 60 s after it arrives (real time), so a forgotten share is never picked by the key.
-Decided with the user on 2026-12-03 (mocks in `var/share-mock/`):
 - HU, every screen: a normal toast for the 60 s (pin icon, 「地点が共有されました」 / the place name, cyan). Its gauge is the
   time left: it empties at the expiry, stays empty for a moment (0.15 s), then the toast leaves as any toast does.
   A soft chime when it arrives (`Se::share`, a quick rising E6 -> A6); nothing on expiry.
@@ -78,14 +76,14 @@ Decided with the user on 2026-12-03 (mocks in `var/share-mock/`):
   `KeyGestureDetector` (`sidecar/src/key-gesture.hpp`, one per key, independent) turns them into gestures in real time
   (`ticks_ns()`, so fast-forward and pause don't change them), then calls `key_action`:
   - hold: still down `hold_s` (0.5 s) after the press; fires while held
-  - double tap: a second press within `double_s` (0.3 s) of the release; fires on that press
+  - double tap: a second press within `double_s` (0.15 s) of the release; fires on that press
   - tap: no second press within `double_s` of the release (so a tap comes `double_s` late)
   - after a hold or a double tap nothing more until the release (a long second press is only the double)
   `hold_s` / `double_s` are the knobs. Test: `key-gesture-test.cpp` (meson test `key-gesture`).
 
 ## Feedback
 Every press tells what it did (or why nothing happened) by screen and sound, so it works without looking.
-Decided with the user on 2026-12-02 (mock videos in `var/`); code: `App::key_action` / `route_action` / `key_notice`,
+Code: `App::key_action` / `route_action` / `key_notice`,
 `KeyFeedback` (`sidecar/src/key-feedback.*`), the sounds in `core/sound.cpp`.
 
 | Result | Shown | Sound |
@@ -113,19 +111,10 @@ Decided with the user on 2026-12-02 (mock videos in `var/`); code: `App::key_act
   - volume: ten capsules from the bottom, each grows from a dot to full width as the level passes it (white; the level eases)
   - a no-op turns the widget amber and shakes it (5 px, 0.35 s)
 - Icons: line icons (`core/line-icons.*`): circled check (done), circled x (cancel), the nav arrow (guidance), a warning
-  triangle (no-op), pause, play. The look is the one of every overlay (`docs/nav-decisions.md` #40).
+  triangle (no-op), pause, play. The look is the one of every overlay (`hu-ui.md` "Overlays").
 - Sounds: `Se::key_done` a soft pop (~1.2 kHz with a pitch drop, 60 ms), `Se::key_noop` two low pops (A3, G3). Like every effect
   they duck the music while they play; volume changes and playback make none (the music itself answers).
 - Screen jumps by key go through `hu_mode`, the same as the phone's switch: the same dip (`screen_dip`).
 
 ## Left on the phone
-- reroute: the tracker reroutes by itself when the car leaves the route; from the same spot with the same options it gives the same route
-- heading-up / north-up, search options, shuffle / repeat / range: rarely changed while driving
-
-## Rejected
-| Idea | Why |
-|---|---|
-| one domain per key on every screen (map / screen / music) | the user chose per-screen taps |
-| route action "guiding -> reroute" | almost no benefit (see above); replaced by cancel |
-| route action order share -> saved place -> cancel | a waiting share made cancel unreachable (2026-12-02) |
-| HUD left tap "previous screen" | the same as "the nav or music used last" in practice; replaced by fixed jumps |
+Reroute, heading-up / north-up, search options, shuffle / repeat / range have no key.

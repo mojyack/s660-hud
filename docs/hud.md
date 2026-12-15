@@ -1,81 +1,64 @@
-# HUD（車両情報画面）の設計メモ
+# HUD (vehicle information screen)
 
-## シフト表示
-- 車から直接は取れない。RCN の `shift_stage` と `cvt_shift` は 6MT だと常に 0。`binary_information` で変化するのはウインカーのビットと Select ボタンのビット（bit5, 2026-11-24 に確認）だけ。`reserved` は全部 0。純正アプリにもクラッチやニュートラルを表す項目はない（var/ の全ログ 22,867 件で確認、2026-11-24）。
-- 推定はできる。回転数 ÷ 車速（rpm/(km/h)）の比がギアごとに値がまとまる: 1速≈168, 2速≈103, 3速≈69, 4速≈51, 5速≈39, 6速≈31（6速は 2026-11-27 の走行で 30〜34 にまとまった。[公式の変速比](https://www.honda.co.jp/auto-archive/s660/2018/common/pdf/s660_spec_list_201804.pdf) 1速〜6速 3.571 / 2.227 / 1.529 / 1.150 / 0.869 / 0.686 から計算すると 30.5〜31.2、2026-11-25）。5 km/h 以上で走っているサンプルの約 90% が、どれかのギアに ±6% 以内で一致する。
-- 外れる約 10% はクラッチを切っている・ニュートラル・変速中のどれか。エンジントルクでは見分けられない（中央値が一致時 18 Nm、外れ時 15 Nm でほぼ同じ）。
-- 表示のルール（案）:
-  - 比がギアに一致し、比がほぼ一定のまま約 0.3 s（3 サンプル）続いたら、そのギアを確定する。クラッチを切ると回転数がアイドルに向かって下がり、比が動き続けるので確定しない。
-  - 外れている間は、最後に確定したギアを薄く表示する（または「–」）。間違ったギアは出さない。代わりに、変速のたびに表示が 0.2〜0.3 s 遅れる。
-  - 停車中や極低速では表示しない（または「N」）。止まっているとギアは分からない。
-- 正確に知る手段は、OBD 端子の CAN 通信を調べることだけ（差し込むだけなので改造ではない）。ただしクラッチスイッチやニュートラルスイッチの状態が流れているかは分からない。CAN アダプタが必要で、Pi の USB は HU 接続に使っている。未調査。
+Code: `sidecar/src/hud/hud-screen.*` (screen and motion), `gear-estimator.hpp` (gear rules, tested by `gear-estimator-test.cpp`),
+`sidecar/src/vehicle/ftavn-feed.*` (RCN from ftavnd's socket), `session-log.*` (JSONL replay). RCN decoding is `ftavn/src/protocol/rcn.*` (shared with the daemon).
 
-## 画面の見た目（2026-11-24 ユーザーと決定、細部は検討中）
-モック: `var/hud-mock/`（`gen.py`〜`gen4.py`、比較シート `sheet*.png`）。パネルは 480×272 の正方画素。
-- 画面に日本語は使わない。文字は数字と単位だけにして、項目はアイコンで示す。グラフ類はスポーツ画面だけ。
-- Select OFF = ノーマル画面（アクセント水色）、Select ON = スポーツ画面（アクセント赤。メーター照明が赤になるのに合わせる）。
-- 両画面とも上端に回転数の帯（40 個で 4700〜8700 rpm、1 個 100 rpm。6700 rpm まで水色、7700 rpm まで橙、その先が赤。2026-11-30 ユーザーと決定）。
-  4700 rpm 未満では全部消えている。回転数の数字は出さない。
-- ノーマル（N-F）: 左に大きいブーストのリング（中にターボのアイコン＋数値＋kPa）、中央にギア、右にブレーキ・アクセルの縦ゲージ。
-  下の段に水温・吸気温・電圧・燃費（アイコン＋数値＋範囲バー。冷えていると青、熱すぎると赤）。
-  燃費は RCN の瞬間燃費（`moment_fuel_consumption`）。燃料カット中・停車中の 204.6 の扱いは未定。
-- スポーツ（S-F）: 左半分に大きい G サークル（左上に合成 G の数値）、右の列にギア・パワーカーブ（推定トルク＋推定出力）・
-  ペダルの波形（直近 10 秒、アクセルとブレーキのみ）・水温・吸気温・電圧。
-- 回転数の帯: LED が 1 個ずつ光る見た目。各 LED は点灯か消灯だけで、中間の明るさは無い（値がその LED の 100 rpm 分に届いたら点く）（点いた LED は周りがぼんやり光る。ハイライトは無し。消えた LED もその色が薄く残る）。光は毎フレームぼかさず、作っておいた画像を使う。
-- ギア: 数字の上下に前後のギアを薄く出す（G3）。変速のときはドラムのように縦に回す想定。
-- ブレーキ・アクセル: 18 個に区切ったゲージ（P1）。上に行くほど明るい。区切りも点灯か消灯だけ（その区切りの分に届いたら点く）。
-  ブレーキは純正の表示に合わせて 0〜10 MPa の平方根の目盛り（2026-11-27 ユーザーと決定。モック `var/hud-mock/brake/` の G）。
-  72 kPa（踏んでいないときの値）までは 0。1 MPa で 1/3、普通の減速（〜1.2 MPa）で 6 個、停車中の強い踏み込み（≈5.5 MPa）で 13 個。数字は出さない。
-  スポーツ画面のペダルの波形も同じ目盛り。
-- ブースト計: 枠付き（外側と内側の線、50 kPa ごとの区切り）。0 付近は白で、正なら赤、負なら青へ変わるグラデーション（目盛りの 60% で赤・青になりきる）。数値とアイコンは今の値の位置の色。
-- G サークル: 加速すると点が下、ブレーキで上（体が押される向き）。
-- G の値は車の加速度センサー: 横は `horizontal_gravity`、前後は `vertical_gravity`（減速で＋なので符号を反転）。両方に τ 0.2 s の指数平滑を
-  RCN のサンプルごとにかける（2026-12-04 ユーザーが動画で決定、`var/tmp/g-lowpass/`）。以前の前後 G は `speed_meter` の 0.2 s の差だったが、
-  `speed_meter` は減速中に約 0.6 s ごとに約 1 km/h の段で変わるので、点が約 13 px 上へ跳ねて戻る往復を繰り返していた。
-  峠道（11-29 の log 9、150〜1045 s）で、サンプルごとの点の動き（標準偏差）は平滑なしで左右 4.1 px・上下 1.4 px、τ 0.2 s で 1.5 px・0.8 px。
-- 燃費が 204.6（燃料カット中・停車中）または 0 以下（実データでは停車中に 0.0 になることがある）のときは、バーを満杯にして数字を「--」にする（数字と「--」は 0.2 s でクロスフェード）。
+## Data sources
+- Vehicle data comes from ftavnd (`ftavn-daemon.md`): the app reads `--vehicle-socket` (`/run/ftavn.sock`).
+  `--vehicle-log FILE` replays a recording on simulation time (so fast-forward and headless recording work).
+- Field meanings: `protocol-spec.md` §7.
+- Values: RCN is 10 Hz, so values are delayed by one sample and interpolated linearly between samples (100 ms late, no steps).
+- G: the car's accelerometer, lateral `horizontal_gravity`, longitudinal `vertical_gravity` (positive when decelerating, so negated).
+  Both get an exponential smoothing with τ 0.2 s per RCN sample.
+- Fuel economy is RCN's instantaneous `moment_fuel_consumption`. When it is 204.6 (fuel cut / stopped) or <= 0 (also seen when stopped),
+  the bar is full and the number shows `--` (number and `--` crossfade in 0.2 s).
 
-## 動き（2026-11-24 ユーザーが動画で OK）
-モック: `var/hud-mock/anim/`（`hudanim.py`。`opening.mp4` `select.mp4` `drive.mp4` `race.mp4`）。
-- 値: RCN は 10 Hz なので、1 サンプル遅らせて前後のサンプルを直線でつなぐ（100 ms 遅れるが、段にならない）。
-- 回転数の LED、ペダルの区切り: 点灯と消灯の切り替えは τ 20 ms のフェード（点くときも消えるときも。2026-11-30 ユーザーが動画で OK）。
-  7700 rpm 以上では帯全体が 0.1 s 点灯・0.1 s 消灯で点滅する（シフトランプ。切り替えは同じ τ 20 ms）。
-- ギア推定（`hud.md` 上の案を変更）: 確定中のギアと比が一致している間は確定を保つ（安定性は見ない）。別のギアの候補は、
-  3 サンプル続けて一致し、比の変化が 3% 未満のときに確定する。1 サンプルだけ外れるのはノイズとして無視し、2 サンプル続けて外れたら「不明」。
-  5 km/h 未満は「停車」。2026-11-22 の走行（79 s）では、確定したギアの中で一瞬だけ不明になるちらつきが出なくなった。
-- ギアの表示: 確定したギアが変わったら、ドラムを 0.25 s で縦に回す（シフトアップで上へ）。
-  不明の間は、最後に確定したギアを 30% の明るさにして、前後のギアを消す。停車中は数字の代わりに短い横棒。
-- G サークル: 点の軌跡は直近 1.6 s で薄れていく。最大値の印は値が更新されたときに滑らかに伸びる。
-- G の最大値とパワーカーブの点は保存もリセットもしない。車載モードではアプリが IG サイクルごとに起動し直すので、走行ごとに始まる（2026-11-27 決定）。
-- エンジン始動時のオープニング（HUD が最初の画面のとき。約 1.2 s）: 黒から、LED が左から順に浮かぶ → ブーストのリングの枠が
-  左から描かれる → タイルやゲージが下から浮かぶ。0.35 s から 0.8 s かけて「スイープ」（LED とペダルのゲージが満タンまで行って戻る。LED も区切りも 1 個ずつ点灯・消灯する、
-  ブーストは -100 から +120 まで振り切って実際の値へ戻る、ギアのドラムが 6 まで回って戻る）。数字は下限から実際の値まで数え上がる。
-  ブーストのリングと数字はスイープまで -100 で待つ（数字は 0.15 s から出る）。スイープの間も数字は値を追う。
-  スポーツ画面では、ブーストの代わりに G サークルが広がり、赤い輪が中心から外へ広がる。
-- Select の切り替え（約 1.25 s）: 片方の画面だけにある要素は 0.22 s で消える。ギアと水温・吸気温・電圧のタイルは、
-  新しい位置へ動く（0.08〜0.45 s）。背景の色も切り替わる。LED の色は両画面で同じなので変わらない。
-  新しい画面の要素は 0.25 s から順に入り、0.45 s から上と同じスイープが入る。
+## Gear estimation
+The car does not report the gear (6MT): `shift_stage`, `cvt_shift` are 0, and nothing in RCN shows clutch or neutral (`protocol-spec.md` §7).
+It is estimated from rpm / (km/h), which clusters per gear (1st ~168, 2nd ~103, 3rd ~69, 4th ~51, 5th ~39, 6th ~31), a match being within ±6%.
+- While the ratio matches the confirmed gear, it stays confirmed (stability is not checked).
+- Another gear is confirmed after 3 matching samples in a row with the ratio changing less than 3%.
+- One mismatching sample is ignored as noise; 2 in a row make the gear "unknown".
+- Below 5 km/h: "stopped".
 
-## 実装（2026-11-24）
-- `sidecar/src/hud/hud-screen.*`（画面と動き）、`gear-estimator.hpp`（上のルール。`gear-estimator-test.cpp`）、
-  `sidecar/src/vehicle/ftavn-feed.*`（ftavnd のソケットから RCN を受ける）、`session-log.*`（JSONL ログの再生）。
-  RCN の解読は `ftavn/src/protocol/rcn.*`（デーモンと共有）。
-- 車両データ: FTAvn のセッションは `ftavnd`（`docs/ftavn-daemon.md`）。アプリは `--vehicle-socket`（`/run/ftavn.sock`）で受ける。
-  記録の再生は `--vehicle-log FILE`（シミュレーション時刻で再生するので、早送り・画面なしの録画もできる）。
-- オープニングが出るのは、HUD の表示中に最初の RCN を受けたとき（`--vehicle-socket`。HU の起動が終わっていて画面が映っている。
-  それまでの HUD は背景だけ。アプリの起動時に出すと、HDMI の同期中で見えない）と、エンジンがかかったとき
-  （回転数が 300 未満から 400 以上になった）。ソケットを使わないとき（記録の再生など）は、起動して 3 秒以内に HUD が表示されたとき。キー `O` でも出る。
-- フォント（2026-11-25 ユーザーと決定。モック `var/hud-mock/gen6.py` `gen7.py`、`sheet7.png`）: HUD の文字はすべて Oxanium Bold
-  （SIL OFL 1.1、`sidecar/src/hud/oxanium-bold.ttf`。ASCII と ° だけに絞った 10 KB。`#embed` で実行ファイルに埋め込む）。
-  数字の高さを Noto に合わせるため、各サイズは Noto の 1.11 倍。スポーツ画面の下のタイルは幅が狭いので、値を 0.85 倍で描き、
-  幅を 72 / 62 / 72 にした（水温 105、電圧 14.8 が収まる）。
-- 背景（2026-11-25 ユーザーと決定。案 B、`var/hud-mock/sheet-bg.png`）: テーマ色（ノーマル水色・スポーツ赤、Select の切り替えに合わせて混ざる）を
-  下から重ねる。画面の下 60% に、下端で 25%、上に向かって 0% になるグラデーション（半透明の四角 1 枚）。
-  Zero 2W（11-22 の走行ログ、60 fps）で 1 フレームの処理は約 6.5 ms・最大 7.0 ms（追加前との比較はしていない）。
-- キー `V` で Select を反転する（車が無いときの確認用）。
-- LED の光は、起動時に作るぼかした矩形のテクスチャ（GL_ALPHA）を色付きで重ねる（毎フレームぼかさない）。
-- 確認用の動画: `var/hud-mock/impl-drive.mp4`（実装した画面、2026-11-22 の走行ログ 40 s、20 s と 32 s で Select を切り替え）。
+## Look
+Panel 480x272, square pixels. No Japanese on the screen: only numbers and units; items are shown by icons. Graphs only on the sport screen.
+- Select OFF = normal screen (accent light blue). Select ON (`binary_information` bit5) = sport screen (accent red, matching the red meter lighting).
+- Both screens: an rpm strip along the top: 40 LEDs for 4700-8700 rpm (100 rpm each); light blue up to 6700 rpm, orange up to 7700 rpm, red beyond.
+  All dark below 4700 rpm. No rpm number.
+- Normal: on the left a large boost ring (turbo icon + value + kPa inside), gear in the middle, brake and accelerator vertical gauges on the right.
+  Bottom row: water temperature, intake temperature, voltage, fuel economy (icon + value + range bar; blue when cold, red when too hot).
+- Sport: a large G circle on the left half (combined G value at its top left); on the right column gear, power curve (estimated torque + estimated power),
+  pedal trace (last 10 s, accelerator and brake only), water temperature, intake temperature, voltage.
+- rpm LEDs: each LED is either on or off, no intermediate brightness (on once the value reaches that LED's 100 rpm). A lit LED has a soft glow, no highlight;
+  an unlit LED keeps a faint trace of its color. The glow is a pre-blurred rectangle texture (GL_ALPHA, made at start) drawn tinted, never blurred per frame.
+- Gear: the neighboring gears faintly above and below the number; changes roll like a drum.
+- Brake and accelerator: gauges of 18 segments, brighter toward the top. Segments are on or off (on once the value reaches that segment).
+  The brake uses a square-root scale of 0-10 MPa like the stock display: 0 up to 72 kPa (the released value); 1 MPa is 1/3,
+  normal braking (up to ~1.2 MPa) 6 segments, a hard press while stopped (~5.5 MPa) 13. No number. The sport screen's pedal trace uses the same scale.
+- Boost gauge: framed (outer and inner lines, divisions every 50 kPa). A gradient from white near 0 to red for positive and blue for negative
+  (fully red / blue at 60% of the scale). The number and icon take the color at the current value.
+- G circle: accelerating moves the dot down, braking up (the way the body is pushed).
+- Fonts: all HUD text is Oxanium Bold (SIL OFL 1.1, `sidecar/src/hud/oxanium-bold.ttf`, reduced to ASCII and ° (10 KB), embedded with `#embed`).
+  Each size is 1.11x the Noto size so the digit heights match. The sport screen's bottom tiles are narrow: values drawn at 0.85x, widths 72 / 62 / 72
+  (fits water 105 and voltage 14.8).
+- Background: the theme color (normal light blue / sport red, blended with the Select transition) layered from the bottom: over the lower 60%
+  a gradient from 25% at the bottom edge to 0% upward (one translucent quad).
 
-## Zero 2W での測定（2026-11-25）
-- 画面なし（`NAV_FPS_CAP=60 --fps 60 --stats --vehicle-log`、full-speed の走行ログ）で 60 fps、1 フレーム平均 5.0 ms・最大 6.7 ms（起動直後の 1 フレームを除く）
-
+## Motion
+- rpm LEDs and pedal segments: on / off switch with a τ 20 ms fade (both ways). From 7700 rpm the whole strip blinks 0.1 s on / 0.1 s off (shift light; same τ 20 ms).
+- Gear: when the confirmed gear changes, the drum rolls vertically in 0.25 s (upward on upshift).
+  While unknown, the last confirmed gear is shown at 30% brightness and the neighbors are hidden. Stopped: a short dash instead of the number.
+- G circle: the dot's trail fades over the last 1.6 s. The max markers extend smoothly when updated.
+- The G maximum and the power curve points are neither saved nor reset; in car mode the app restarts every IG cycle, so they are per drive.
+- Opening at engine start (when the HUD is the first screen, ~1.2 s): from black, the LEDs float in from the left -> the boost ring's frame is drawn
+  from the left -> tiles and gauges float up from below. From 0.35 s for 0.8 s a "sweep": LEDs and pedal gauges go full and back (LEDs and segments one by one),
+  boost swings from -100 to +120 and back to the real value, the gear drum rolls to 6 and back. Numbers count up from their minimum to the real value.
+  The boost ring and number wait at -100 until the sweep (the number appears from 0.15 s); during the sweep the numbers follow the values.
+  On the sport screen the G circle spreads instead of the boost ring, with a red ring expanding from the center.
+- When the opening plays: on the first RCN while the HUD is shown (with `--vehicle-socket`: the HU has finished booting and shows the picture;
+  until then the HUD shows only the background — at app start the HDMI is still syncing and nothing would be seen), and on engine start
+  (rpm from below 300 to 400 or more). Without the socket (replays etc.): when the HUD is shown within 3 s of start. Key `O` plays it too.
+- Select switch (~1.25 s): elements on only one screen fade out in 0.22 s. Gear and the water / intake / voltage tiles move to their new places (0.08-0.45 s).
+  The background color switches. LED colors are the same on both screens and stay. New elements come in from 0.25 s, then the same sweep from 0.45 s.
+- Key `V` flips Select (for checking without the car).

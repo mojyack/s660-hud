@@ -13,7 +13,7 @@
 // The pace belongs to the driving, not to a route: kept across reroutes
 // (rebase()), reset for a new destination.
 // The constants come from two drives (2026-11-27 jammed, 11-29 free-flowing;
-// var/eta-analysis/pace.py, docs/todo.md): tune them as drive logs come in.
+// var/eta-analysis/pace.py, docs/nav.md §7): tune them as drive logs come in.
 struct EtaPace {
     static constexpr auto window_s   = 600.0;     // moving time the pace is measured over
     static constexpr auto min_plan_s = 60.0;      // planned time the window needs before an ETA is shown

@@ -13,7 +13,7 @@ import ftavn
 
 G = "/sys/kernel/config/usb_gadget/aoa"
 FFS = "/dev/ffs-aoa"
-PHASE1_ID = (0x18D1, 0x4EE1)   # Google "Nexus/Pixel (MTP)"; HU may filter, see spec §10-1
+PHASE1_ID = (0x18D1, 0x4EE1)   # Google "Nexus/Pixel (MTP)"; HU may filter, see spec §1.2
 ACCESSORY_ID = (0x18D1, 0x2D00)
 AOA_PROTOCOL = 2
 

@@ -23,10 +23,10 @@ Rebuild after every kernel update (needs linux-aarch64-headers; source from v7.3
 - `aoa_gadget.py` "phone" side: Android device -> AOA 51/52/53 -> 18D1:2D00, sends ZZZ hello, ACKs frames
                    (`doas ./aoa_gadget.py --udc dummy_udc.0`, or default first UDC = real port)
 - `session.py`    real-HU session: auto-ACK, JSONL log, command socket /run/ftavn.sock
-                   (`doas ./session.py --log X.jsonl --ackval CSN=1 --imr grid.jpg`; see spec §9)
+                   (`doas ./session.py --log X.jsonl --ackval CSN=1 --imr grid.jpg`; see spec §10)
 - `rcn.py`        RCN (driving data) decoder
 - `status_screen.py` logging-health screen shown on the HU (`session.py --status`)
 - `drive_logger.sh` watchdog: `doas ./drive_logger.sh OUTDIR` keeps logging + status screen alive across HU power cycles
 - `hu_sim.py`     HU side simulator (pyusb) for loopback tests: `doas ./hu_sim.py`
 - `hud/`          HDMI HUD sample (SDL3, 480x272 logical canvas stretched to the 720x480 HDMI mode): `make -C hud`, `hud/hud -f` (demo drive) or `hud/rcn_feed.py LOG.jsonl | hud/hud -f --stdin`
-On the real HU, aoa_gadget.py logs the AOA ident strings the HU sends (spec §10-1).
+On the real HU, aoa_gadget.py logs the AOA ident strings the HU sends (spec §1.2).

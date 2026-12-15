@@ -1,4 +1,4 @@
-"""RCN (走行データ通知, 144 B) decoder — spec §4, mirrors jp.co.fujitsu.ten.i.i."""
+"""RCN (走行データ通知, 144 B) decoder — spec §7, mirrors jp.co.fujitsu.ten.i.i."""
 
 # (name, size, kind, lo, hi)   kind: a=ascii u=unsigned i=s_int d=s_dec
 FIELDS = [

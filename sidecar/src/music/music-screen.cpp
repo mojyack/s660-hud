@@ -241,7 +241,7 @@ auto MusicScreen::draw_art(const int s, const float x, const float sc, const flo
     if(has[s]) {
         batch.round_rect(ax, ay, sz, sz, 6 * sc, with_a(mix({255, 255, 255}, colors::bg1, dim), a));
         batch.flush(*r, art[s], true);
-    } else { // no cover.jpg (design open: docs/todo.md)
+    } else { // no cover.jpg (docs/music-hu.md)
         batch.round_rect(ax, ay, sz, sz, 6 * sc, with_a(mix(colors::panel_fg, colors::bg1, dim), a));
         batch.flush(*r);
         text->draw_centered(FontSize::xl, "♪", ax + sz / 2, ay + sz / 2, with_a(mix(colors::sub, colors::bg1, dim), a));

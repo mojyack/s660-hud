@@ -31,7 +31,7 @@ struct TargetDist {
     double   bearing = 0;  // road direction (direction of travel) at the point
 };
 
-// Online map matching (nav-roadmap.md Phase 4): which road the vehicle is on.
+// Online map matching (docs/nav.md §5.3): which road the vehicle is on.
 // The matcher (valhalla-matcher.cpp, in libsidecar-valhalla.so) runs an HMM
 // over the candidate edges of Valhalla's graph near each fix and reports the
 // best state of the newest column (filtering, no lag).

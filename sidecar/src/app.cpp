@@ -506,7 +506,7 @@ auto App::hud_key(const std::string& key) -> bool {
     return true;
 }
 
-// music keys: stand-ins for the phone's music controls (docs/todo.md)
+// music keys: stand-ins for the phone's music controls (docs/phone-ui.md)
 auto App::music_key(const std::string& key) -> bool {
     using R = Player::Range;
     if(key == "N") {

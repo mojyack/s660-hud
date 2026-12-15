@@ -1,191 +1,184 @@
-# スマホ（iPhone）Web UI の設計
+# Phone (iPhone) web UI
 
-2026-11-24 にユーザーが「デザイン OK」とした内容の記録。モックは `var/phone-mock/`（`index.html` が全画面・全状態の一覧、`app.html` + `app.css` + `app.js` が本体）。
-見た目と動きの正はモック。この文書は、決めたことと、その理由を残す。
+The web UI is `ui/phone/` (`index.html` `app.css` `app.js`); the server and API are `sidecar/src/phone/`.
 
-## 前提（ユーザー回答）
-| 項目 | 決定 |
+## Premises
+| item | design |
 |---|---|
-| 操作する人 | 同乗者、または停車中だけ（運転中は操作しない）。そのため、一般的なスマホアプリと同じ情報量でよい |
-| 端末 | iPhone Xs（375×812pt、セーフエリア: 上 44 / 下 34） |
-| 言語 | 日本語のみ |
-| 見た目 | HU と揃えたダーク（`sidecar/src/core/colors.hpp` の配色） |
-| 名前 | **車種名（"S660"）を UI に出さない**。別の車両でも使う可能性がある。接続切れの文言は「車両」 |
-| 音源 | Pi の SD カード。`<db>/<artist>/<album>/{NN-title.ogg, cover.jpg}`。1 ディレクトリ = 1 アルバム。プレイリストは今は不要 |
-| 地図の縮尺 | 速度に応じた自動縮尺を残し、その段階を手動でずらす（固定や一時的な上書きではない） |
-| HU の画面 | 自動（経路あり → ナビ、なし → HUD）+ 手動での固定。HU に音楽の画面も要る |
-| 登録地点 | Google マップの共有で届いた地点から登録する（現在地・履歴からの登録はしない） |
-| 確認方法 | このホストで HTTP サーバーを立て、LAN 越しに iPhone で開いた |
+| who operates it | a passenger, or the driver while stopped (not while driving), so it can carry as much as a usual phone app |
+| device | iPhone Xs (375x812 pt, safe area top 44 / bottom 34) |
+| language | Japanese only |
+| look | dark, matching the HU (the palette of `sidecar/src/core/colors.hpp`) |
+| name | **the car model ("S660") never appears in the UI** (it may be used with another car). The disconnect text says "車両" (vehicle) |
+| music source | the Pi's SD card: `<db>/<artist>/<album>/{NN-title.ogg, cover.jpg}`, one directory = one album. No playlists |
+| map scale | the automatic speed-based scale stays; the phone shifts its steps (no fixed scale or temporary override) |
+| HU screen | automatic (route -> nav, none -> HUD) + manual lock. The HU has a music screen too |
+| saved places | registered from places shared from Google Maps (not from the current position or history) |
 
-## 画面構成と遷移
-下のタブは 3 つ: **ホーム / ナビ / 音楽**。タブを押すと、そのタブの最初の画面に戻る。
+## Screens and navigation
+Three tabs at the bottom: **Home / Nav / Music**. Tapping a tab returns to that tab's first screen.
 
 ```
-ホーム ─┬─ (共有の通知) ──────────> 目的地の確認
-        ├─ 案内カード ────────────> ナビ
-        └─ 再生中カード ──────────> 音楽
-ナビ ───┬─ (共有の通知) ──────────> 目的地の確認
-        └─ 登録地点 ─┬─ 行をタップ ─> 目的地の確認
-                     └─ 編集（同じ画面で切り替え）
-音楽 ───┬─ ジャケットをタップ ────> 歌手（今の曲の歌手のアルバム一覧）
-        └─ ライブラリボタン ──────> 歌手一覧 ─> 歌手（アルバム一覧）─> アルバム（曲一覧）
+Home ─┬─ (share notice) ───────────> destination confirm
+      ├─ guidance card ────────────> Nav
+      └─ now playing card ─────────> Music
+Nav ──┬─ (share notice) ───────────> destination confirm
+      └─ saved places ─┬─ tap a row ─> destination confirm
+                       └─ edit (toggled in place)
+Music ┬─ tap the cover ────────────> artist (albums of the current track's artist)
+      └─ library button ───────────> artists ─> artist (albums) ─> album (tracks)
 ```
-- 下の階層の画面は左上の「‹ 戻る」で、来た画面に戻る（履歴をスタックで持つ）。
-- 目的地の確認で「ここへ案内」を押すと、ナビの画面（探索中）へ移る。
+- Lower screens go back with "‹ 戻る" at the top left to where they came from (a history stack).
+- "ここへ案内" (guide here) on the destination confirm moves to the Nav screen (searching).
 
-## 各画面の要素
-### ホーム
-- タイトル「ホーム」、右上に接続状態（● 接続中 / ● 未接続）
-- 共有の通知（届いているときだけ）: 「共有された地点が届いています」+ 地点名 → 目的地の確認
-  - 共有は届いてから 60 秒で消える（2026-12-02、`keyboard-control.md`）。通知の下端に残り時間の細いバー（シアン、60 秒で左へ縮む。
-    `/state` の 1 秒ごとの値の間は CSS で滑らかに。減るときだけ動き、新しい共有では満タンから）。共有が消えると通知は縮んで消える（2026-12-03）
-- **HU の画面**カード: セグメント [自動|HUD|ナビ|音楽]。自動のときだけ、見出しの右に今の画面（「自動 · ナビ」、画面名はシアン）
-- **案内**カード（タップでナビへ）: 状態ごとに
-  - 案内中: 目的地名、残り・到着・所要
-  - 探索中: 目的地名、「経路を探索しています…」、進捗バー（動くだけ。進み具合は表さない）
-  - 経路なし: 「目的地なし」
-  - エラー: 「経路が見つかりません」
-- **再生中**カード（タップで音楽へ）: ジャケット、曲名、「歌手 — アルバム」、再生/一時停止、次の曲
-- **音量の補正**カード（2026-11-29）: 右上に今の上げ幅「いま +6.3 dB」、スライダー 2 本
-  - ロードノイズ 0〜12（1 dB 刻み）: 「100 km/h で +6 dB」
-  - エンジンノイズ 0〜4（0.5 dB 刻み）: 「1000 rpm ごとに +1.0 dB」
-  - 0 は「補正なし」。案内音と音楽の両方に効く（`music-hu.md`）。説明文は置かない（ユーザー）
+## Screen elements
+### Home
+- Title "ホーム", connection state at the top right (● 接続中 connected / ● 未接続 not connected)
+- Share notice (only while a share waits): "共有された地点が届いています" + place name -> destination confirm
+  - A share expires 60 s after it arrives (`keyboard-control.md`). A thin bar at the notice's bottom shows the time left (cyan, shrinking left over 60 s;
+    smoothed with CSS between the 1 s `/state` values; it only moves down, a new share starts full). When the share goes, the notice shrinks away
+- **HU screen** card: segments [自動|HUD|ナビ|音楽] (auto / HUD / nav / music). In auto, the current screen beside the heading ("自動 · ナビ", screen name in cyan)
+- **Guidance** card (tap -> Nav), per state:
+  - guiding: destination name, remaining / arrival / duration
+  - searching: destination name, "経路を探索しています…", a progress bar (only moving; it does not show progress)
+  - no route: "目的地なし"
+  - error: "経路が見つかりません"
+- **Now playing** card (tap -> Music): cover, title, "artist — album", play/pause, next
+- **Volume compensation** card: the current gain at the top right ("いま +6.3 dB"), two sliders
+  - road noise 0-12 (1 dB steps): "100 km/h で +6 dB"
+  - engine noise 0-4 (0.5 dB steps): "1000 rpm ごとに +1.0 dB"
+  - 0 is "補正なし" (off). Applies to guidance sounds and music (`music-hu.md`). No explanatory text
 
-### ナビ
-- 共有の通知（ホームと同じ）
-- 経路のカード:
-  - 案内中: 目的地名、住所、残り距離・所要時間・到着予定・有料区間（距離）の 2×2、[再探索] [案内中止]（中止は確認シートを出す）
-  - 探索中: 目的地名、スピナー「経路を探索中…」、[中止]
-  - エラー: 「経路が見つかりません」と理由の説明、[再試行] [取り消す]
-  - 経路なし: 「目的地が設定されていません」と、共有のやり方の説明、[登録地点から選ぶ]
-- 経路があるとき（案内中 / 探索中 / エラー）: 「登録地点から目的地を変更」の行
-- **探索条件**: スイッチ 3 つ（有料道路を使う / ワインディング優先 / 広い道優先）
-  - 変更しても**自動で再探索しない**。下に常に「変更は次の探索から反映されます。今の経路に反映するには「再探索」を押してください。」と出す
-- **地図**: 向き [ヘディングアップ|ノースアップ]、縮尺のスライダー（5 段階: かなり広く / 広く / 標準 / 詳しく / かなり詳しく。両端に「広域」「詳細」。「速度に合わせて自動で変わります」）
+### Nav
+- Share notice (as on Home)
+- Route card:
+  - guiding: destination name, address, a 2x2 of remaining distance / duration / ETA / toll distance, [再探索] (reroute) [案内中止] (cancel; asks in a confirm sheet)
+  - searching: destination name, spinner "経路を探索中…", [中止]
+  - error: "経路が見つかりません" with an explanation, [再試行] (retry) [取り消す] (discard)
+  - no route: "目的地が設定されていません" with how to share, [登録地点から選ぶ] (pick a saved place)
+- With a route (guiding / searching / error): a "登録地点から目的地を変更" row (change destination from saved places)
+- **Search options**: three switches (use toll roads / prefer winding / prefer wide roads)
+  - Changing them **does not search again**. Below, always: "変更は次の探索から反映されます。今の経路に反映するには「再探索」を押してください。"
+- **Map**: orientation [ヘディングアップ|ノースアップ], a scale slider (5 steps: much wider / wider / standard / closer / much closer; "広域" and "詳細" at the ends; "速度に合わせて自動で変わります")
 
-### 目的地の確認
-- 出どころ: 「Google マップから共有 · N 分前」か「登録地点」。共有のときはその下に残り時間のバー（通知と同じ）
-- 開いている共有が消えたとき（失効・キーで使った・別の端末で破棄・新しい共有）: 地点はそのまま表示し、[ここへ案内] を暗くして押せなくする
-  （文言は変えない）。バーと [破棄] は消える。[登録地点に追加] は使える（2026-12-03）
-- 地点名、住所
-- 住所から推定した座標のとき（ショートカットの fallback 座標を使ったとき）は、オレンジの注意「住所から推定した位置です。…」
-- 現在地からの直線距離、座標
-- 今の探索条件をチップで表示
-- ボタン: [ここへ案内]（経路があるときは「目的地をここに変更」）、[登録地点に追加]（共有のときだけ。登録後は消える）、[破棄]（共有のときだけ）
+### Destination confirm
+- Source: "Google マップから共有 · N 分前" or "登録地点". For a share, the time-left bar below (as in the notice)
+- When the open share goes (expired, used by a key, discarded on another device, a newer share): the place stays shown, [ここへ案内] is greyed out
+  and disabled (label unchanged), the bar and [破棄] disappear, [登録地点に追加] still works
+- Place name, address
+- When the coordinates were estimated from the address (the shortcut's fallback coordinates): an orange note "住所から推定した位置です。…"
+- Straight distance from the current position, coordinates
+- The current search options as chips
+- Buttons: [ここへ案内] (with a route: "目的地をここに変更"), [登録地点に追加] (shares only; gone once added), [破棄] (shares only)
 
-### 登録地点
-- 行: アイコン、名前、住所、直線距離 → 目的地の確認
-- 右上の「編集」で編集モード: 削除（赤丸）、名前の変更（入力欄）、並べ替え（ハンドル。モックでは見た目だけ）。「完了」で戻る
-- 下に「Google マップから共有した地点を、確認画面の「登録地点に追加」で登録できます。」
+### Saved places
+- Rows: icon, name, address, straight distance -> destination confirm
+- "編集" at the top right toggles edit mode: delete (red circle), rename (input), reorder (drag the handle). "完了" returns
+- Below: "Google マップから共有した地点を、確認画面の「登録地点に追加」で登録できます。"
 
-### 音楽
-- 再生中: ジャケット（**タップで今の曲の歌手のアルバム一覧へ**）、曲名、「歌手 — アルバム」、再生位置のバー（表示だけ。シークはしない）と時間
-- 操作の列: [停止] [前の曲] [再生/一時停止] [次の曲] [ライブラリ]
-- 音量スライダー: ナビの案内音に対する音楽の大きさ（全体の音量は車両側）。説明文は置かない
-- 設定のカード:
-  - **再生範囲** [アルバム|歌手|全曲]: 曲送りで進む範囲
-  - **シャッフル** [なし|アルバム|歌手|全曲]: 再生範囲**以下**の範囲だけ選べる（広い方は無効表示）。再生範囲を狭めると、シャッフルも同じ範囲まで狭める
+### Music
+- Now playing: cover (**tap -> albums of the current track's artist**), title, "artist — album", position bar (display only, no seeking) and times
+- Controls: [stop] [prev] [play/pause] [next] [library]
+- Volume slider: the music relative to the guidance sounds (overall volume is the car's). No explanatory text
+- Settings card:
+  - **再生範囲** (play range) [アルバム|歌手|全曲]: what next/prev move through
+  - **シャッフル** [なし|アルバム|歌手|全曲]: only ranges up to the play range can be chosen (wider ones shown disabled). Narrowing the play range narrows shuffle with it
   - **リピート** [なし|1 曲|範囲すべて]
-- 歌手一覧: 歌手名、アルバム数
-- 歌手: アルバムの 2 列のグリッド（ジャケット、名前、年・曲数）
-- アルバム: ジャケット、名前、歌手、年・曲数、[再生]（ジャケット横の情報の下に置く小さなボタン）、曲の一覧（番号、曲名、長さ。今の曲はシアン）。曲をタップするとそこから再生
+- Artists: name, album count
+- Artist: a 2-column grid of albums (cover, name, year / track count)
+- Album: cover, name, artist, year / track count, [再生] (a small button under the info beside the cover), the track list (number, title, length; the current track in cyan). Tapping a track plays from it
+- Albums without a cover: a gradient colored from the album name + the initial letter
 
-### 接続切れ
-- 右上が「● 未接続」（赤）、上に赤い帯「車両に接続していません。Wi-Fi の接続先を確認してください。」
-- 操作できる部品は薄くして、押せなくする（`.needs-conn`）。表示は最後に分かった状態のまま
+### Disconnected
+- Top right "● 未接続" (red); a red strip at the top "車両に接続していません。Wi-Fi の接続先を確認してください。"
+- Controls are dimmed and disabled (`.needs-conn`). The display keeps the last known state
 
-## 見た目の決まり
-- 配色（HU と同じ）: 背景 `#080e1a`→`#020308` のグラデーション、カード `#0e1422`、枠線 `#1f2a3e`、無効・枠 `#283446`、文字 `#ebf2fa`、補助の文字 `#8296af`、選択の印・リンク シアン `#00dcff`、決定 緑 `#3cff6e`、注意 オレンジ `#ff9600`、危険 赤 `#ff4646`
-- 文字: iOS のシステムフォント（`-apple-system, "Hiragino Sans"`）。本文 17px、画面タイトル 30px 太字（下の階層は 19px 中央）、数値 22px、補助 13–14px、見出し 14px（補助の色）
-- タップできる所は 44pt 以上: セグメント 44、ボタン 52、リストの行 56 以上、タブ 49（iOS のタブバーと同じ。その下にホームインジケータ分のセーフエリア）、スライダー 44
-- 余白: 左右 16、カードの角丸 14・内側 14、カード同士 14
-- **セグメントコントロールのボタンは均等な幅**。収まらないときはラベルを短くする（そのために「アーティスト」→「歌手」、「ライブラリ」→「全曲」、「再生範囲すべて」→「範囲すべて」にした）
-- 決定は緑、確認・補助はシアンの薄い背景、危険な操作は赤の薄い背景。危険な操作（案内中止）は確認シートを出す
-- セーフエリアは `env(safe-area-inset-*)`。`viewport-fit=cover`、`apple-mobile-web-app-capable`、ホーム画面の名前は「HU」
-- ホーム画面アプリ（`navigator.standalone` で判定して `html.standalone`。manifest が無いので `display-mode: standalone` は効かない。ステータスバー black-translucent）では iOS の `100%` が画面下端よりステータスバー分短いので、`#app` の高さは `100vh`。`html` の背景も暗くして、隙間が出ても白くしない
+## Visual rules
+- Palette (as the HU): background gradient `#080e1a` -> `#020308`, card `#0e1422`, border `#1f2a3e`, disabled / outline `#283446`, text `#ebf2fa`,
+  secondary text `#8296af`, selection / links cyan `#00dcff`, confirm green `#3cff6e`, caution orange `#ff9600`, danger red `#ff4646`
+- Type: the iOS system font (`-apple-system, "Hiragino Sans"`). Body 17 px, screen title 30 px bold (lower screens 19 px centered), numbers 22 px,
+  secondary 13-14 px, section headings 14 px (secondary color)
+- Tap targets >= 44 pt: segments 44, buttons 52, list rows >= 56, tabs 49 (as the iOS tab bar, with the home-indicator safe area below), sliders 44
+- Spacing: 16 left / right, card radius 14, padding 14, 14 between cards
+- **Segmented control buttons have equal widths**; labels are shortened to fit ("歌手" not "アーティスト", "全曲" not "ライブラリ", "範囲すべて" not "再生範囲すべて")
+- Confirm in green, confirm/secondary actions on a light cyan background, dangerous actions on a light red background; dangerous actions (cancel guidance) ask in a confirm sheet
+- Safe areas via `env(safe-area-inset-*)`. `viewport-fit=cover`, `apple-mobile-web-app-capable`, home-screen name "HU"
+- As a home-screen app (detected by `navigator.standalone` -> `html.standalone`; there is no manifest, so `display-mode: standalone` does not apply; status bar black-translucent),
+  iOS's `100%` is shorter than the screen by the status bar, so `#app` is `100vh` tall; the `html` background is dark too so a gap is never white
+- Icons: a tachometer arc (cyan -> orange near the top) and a white nav arrow on the HU's dark navy gradient.
+  The favicon is round: `favicon.svg` and `favicon.png` (64 px). The home-screen icon is `apple-touch-icon.png` (180 px, iPad scales the same file),
+  a square without transparency (iOS rounds the corners); source `apple-touch-icon.svg`. PNGs are made with `rsvg-convert -w N -h N X.svg -o X.png`
 
-## 却下した案・変更した点
-| 案 | 結果 | 理由 |
-|---|---|---|
-| 構成 B: タブ 2 つ（ナビ / 音楽）+ HU の画面切り替えを各タブの上に常に出す | 却下 | ユーザーが A（ホーム + 3 タブ）を選んだ |
-| 画面に "S660" を出す | 削除 | 別の車両でも使う可能性がある |
-| 縮尺を −/+ のボタンで 1 段ずつ | スライダーに変更 | ユーザーの指示 |
-| 探索条件を変えたら自動で再探索 | 削除 | ユーザーの指示。反映は「再探索」を押したとき |
-| 音楽のライブラリへの入口が 2 つ（操作の列のボタンと、下の行） | 下の行を削除 | 重複していた |
-| リピート [なし|曲|アルバム|アーティスト] | 再生範囲・シャッフル・リピートの 3 つに分けた | ユーザーの指示 |
-| 「探索範囲」という名前 | 「再生範囲」 | ナビの「探索」と紛らわしい |
-| セグメントのボタンの幅をラベルに合わせる | 均等にした | ユーザーの指示 |
-| HU の画面カードに HU のサムネイル・画面名・「自動で切り替え中 / 手動で固定中」 | セグメントだけにし、自動のときだけ見出しの右に今の画面 | ユーザーの指示（2026-11-25）。比べた案: セグメントの上に点、セグメントだけ |
+## Behavior
+- State: `GET /state` every second. On failure, the disconnected display. After an operation, read again at once (a read issued before the operation is discarded)
+- Music: the library is read once with `GET /music/library`. Covers from `/music/cover/<id>`. Volume and compensation are sent when the slider is released.
+  Controls are disabled while there are no tracks (loading, no library)
+- No map preview
 
-## 作っていないもの（必要になったら足す）
-- 設定の画面、再生履歴、登録地点の並べ替えの動作（ハンドルは見た目だけ）
-
-## 実装（2026-11-24）
-- Web UI: `ui/phone/`（`index.html` `app.css` `app.js`）。モックの HTML・CSS をそのまま使い、`app.js` の状態と操作を API につないだ。モックは `var/phone-mock/` に見本として残す（git の外）
-  - 状態は `GET /state` を 1 秒ごとに読む。失敗したら接続切れの表示。操作の後はすぐ読み直す（操作の前に出た読み取りの結果は捨てる）
-  - 地図プレビューは作らない（不要、2026-11-27 に決定。モックにはダミーの絵がある）
-  - 音楽: ライブラリは `GET /music/library` を 1 回読む。ジャケットは `/music/cover/<id>`（cover.jpg そのまま）、無いアルバムはモックと同じ名前の色のグラデーション + 頭文字。音量・補正はスライダーを離したときに送る。曲が無い（読み込み中・ライブラリなし）間は操作の部品を無効にする
-  - 登録地点の並べ替えは、編集モードのハンドルをドラッグする
-  - アイコン（2026-12-01 に決定）: 回転計の弧（シアン → 上の方だけオレンジ）と白いナビの矢印、背景は HU の濃紺のグラデーション。
-    favicon は円形（四角い角がタブで目立つため）: `favicon.svg` と `favicon.png`（64 px）。ホーム画面用は `apple-touch-icon.png`（180 px、iPad も同じファイルを縮めて使う）。
-    iOS が角を丸めるので、こちらは透明部分のない正方形。元の絵は `apple-touch-icon.svg`。PNG は `rsvg-convert -w N -h N X.svg -o X.png` で作る
-- アプリ: `sidecar/src/phone/`。HTTP サーバーは coop の上で動く自前の小さいもの（メインループのスレッドで、状態を直接読み書きする。1 接続 1 リクエスト）。`--http-port`（既定 8660、0 で無効）、`--www`（既定 `<repo>/ui/phone`）
-- 保存（一時ファイルに書いて fsync・rename）:
-  - 登録地点: `<--data>/places.json`
-  - 探索条件・向き・縮尺・HU の画面・目的地: `<--data>/settings.json`。1 秒ごとに変化を見て、変わったときだけ書く（スマホ・キー・到着後の案内の終了のどれでも）。終了時にも書く。目的地は起動時に探索し直す
-  - シナリオを起動オプションで指定した実行（`--script` `--record`）は settings.json を読まず、書かない（検証の再現性のため）。HTTP を無効（`--http-port 0`）にしても読まず、保存しない
-  - `--script` の `<秒> <METHOD> <path> [JSON]` の行は、この API をシミュレーション時刻に合わせて直接呼ぶ（HTTP を通さない。`--http-port 0` でも使える）
-- HU の画面: 「HUD」は、名前と「（未実装）」だけの仮の画面。自動は、探索中・案内中 → ナビ、それ以外 → HUD。到着の 10 秒後に案内を終える（自動なら HUD に戻る）
-- 縮尺: 1 段 2 倍（`NavScreen::zoom_step_factor`）
+## Server (`sidecar/src/phone/`)
+- A small HTTP server on coop, in the main loop's thread, reading and writing the state directly (one request per connection). `--http-port` (default 8660, 0 = off), `--www` (default `<repo>/ui/phone`)
+- Saved files (written to a temporary file, fsync, rename):
+  - saved places: `<--data>/places.json`
+  - search options, orientation, scale, HU screen, destination: `<--data>/settings.json`. Checked every second and written only when changed (by the phone, a key, or ending guidance after arrival); also on exit.
+    The destination is searched again at start
+  - runs with a scenario on the command line (`--script` `--record`) neither read nor write settings.json (reproducible checks). Nor do runs with HTTP off (`--http-port 0`)
+  - `--script` lines `<s> <METHOD> <path> [JSON]` call this API directly on simulation time (not over HTTP; work with `--http-port 0`)
+- HU screen: auto is searching / guiding -> nav, otherwise HUD. Guidance ends 10 s after arrival (auto then returns to HUD)
+- Scale: one step = 2x (`NavScreen::zoom_step_factor`)
 
 ### API
 | | |
 |---|---|
-| `GET /state` | `route`（none / positioning（実 GNSS の fix 待ち） / searching / guiding / error）、`dest`（name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m）、`cond`、`orient`（head / north）、`zoom`（−2〜2）、`hu`、`hu_eff`、`share`（name, addr, lat, lon, approx, age_s, left_s（失効までの秒、小数）, dist_m）、`places`（id, name, addr, lat, lon, dist_m）、`pos`、`noise`（road, engine, boost: 今の上げ幅 dB） |
-| `POST /share {url, name?, addr?, fallback_lat?, fallback_lon?}` | 座標は URL から（`q=lat,lon` → `geocode` の最後 → `daddr` → `@` → `ll`）、無ければ fallback（`approx: true`）。名前・住所は省略すると URL の `q=` / `daddr=` の文字列から取る（〒を除き、最初の語（+「1階」など）が住所、残りが名前）。返事は文（`text/plain`）: 「ナビに送りました: 名前」か、失敗の理由 |
-| `POST /share/address {url}` | URL の文字列から取り出した住所（テキスト、半角の数字、店名・階なし）。無ければダミーの住所。ショートカットが住所から座標を推定するため |
-| `DELETE /share` | 共有を破棄 |
-| `POST /dest {lat, lon, name, addr}` | 今の探索条件で探索して案内 |
-| `DELETE /route` / `POST /route/reroute` | 案内中止 / 再探索 |
-| `POST /debug/position {lat, lon}` | ダミー GNSS の車をそこに置く（停止、案内中なら取り消す）。実 GNSS までの検証・デモ用（`sidecar/scripts/demo/*.txt`） |
-| `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}}` | 一部だけでよい。探索条件は次の探索から |
-| `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | 登録地点 |
-| `GET /state` の `music` | `loaded`、`tracks`（曲数）、`playing`、`range`（album / artist / all）、`shuffle`（off / album / artist / all）、`repeat`（none / one / all）、`level`（0〜100、ナビの案内音に対する音楽の大きさ）、`track`（id, title, artist, album（id）, album_name, album_artist, no, len, pos）、`next`（「次」の曲名） |
-| `GET /music/library` | `artists`: [{name, albums: [{id, name, year, cover（URL か null）, tracks: [{id, title, len}]}]}]。歌手はアルバムの歌手（ALBUMARTIST） |
-| `GET /music/cover/{album id}` | cover.jpg（`Cache-Control: max-age=86400`。URL にディレクトリのハッシュを付けるので、入れ替えても古い絵は出ない） |
-| `POST /music/play {track}` | その曲から再生（キューは今の再生範囲で作り直す） |
-| `POST /music/toggle` / `next` / `prev` / `stop` | 再生/一時停止、次、前、停止（曲の頭で一時停止） |
-| `PUT /music {range, shuffle, repeat, level}` | 一部だけでよい。シャッフルは再生範囲より広くならない |
-| | `/music*` はライブラリを読み終えて曲があるまで 503 |
+| `GET /state` | `route` (none / positioning (waiting for the real GNSS fix) / searching / guiding / error), `dest` (name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m), `cond`, `orient` (head / north), `zoom` (−2..2), `hu`, `hu_eff`, `share` (name, addr, lat, lon, approx, age_s, left_s (seconds to expiry, fractional), dist_m), `places` (id, name, addr, lat, lon, dist_m), `pos`, `noise` (road, engine, boost: the current gain in dB) |
+| `POST /share {url, name?, addr?, fallback_lat?, fallback_lon?}` | coordinates from the URL (`q=lat,lon` -> the last `geocode` -> `daddr` -> `@` -> `ll`; `nav.md` "Sharing a destination"), else the fallback (`approx: true`). Name and address default to the URL's `q=` / `daddr=` text (without 〒: the first word (+ "1階" etc.) is the address, the rest the name). Answers a sentence (`text/plain`): "ナビに送りました: <name>" or why it failed |
+| `POST /share/address {url}` | the address taken from the URL text (plain text, half-width digits, no shop name or floor). A dummy address when there is none (so the shortcut can geocode) |
+| `DELETE /share` | discard the share |
+| `POST /dest {lat, lon, name, addr}` | search with the current options and guide |
+| `DELETE /route` / `POST /route/reroute` | cancel guidance / search again |
+| `POST /debug/position {lat, lon}` | put the dummy GNSS car there (stopped; cancels guidance). For checks and demos without the real GNSS (`sidecar/scripts/demo/*.txt`) |
+| `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}}` | any subset. Search options apply from the next search |
+| `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | saved places |
+| `GET /state` `music` | `loaded`, `tracks` (count), `playing`, `range` (album / artist / all), `shuffle` (off / album / artist / all), `repeat` (none / one / all), `level` (0-100, the music relative to the guidance sounds), `track` (id, title, artist, album (id), album_name, album_artist, no, len, pos), `next` (the next title) |
+| `GET /music/library` | `artists`: [{name, albums: [{id, name, year, cover (URL or null), tracks: [{id, title, len}]}]}]. Artists are album artists (ALBUMARTIST) |
+| `GET /music/cover/{album id}` | cover.jpg as is (`Cache-Control: max-age=86400`; the URL carries a hash of the directory, so a replaced cover is never stale) |
+| `POST /music/play {track}` | play from that track (the queue is rebuilt from the current play range) |
+| `POST /music/toggle` / `next` / `prev` / `stop` | play/pause, next, previous, stop (pause at the track start) |
+| `PUT /music {range, shuffle, repeat, level}` | any subset. Shuffle never gets wider than the play range |
+| | `/music*` answer 503 until the library is read and has tracks |
 
-### Wi-Fi のアクセスポイント
-`sh sidecar/scripts/ap.sh start|stop`（hostapd + dnsmasq、root が要る）。車載モードでは `/etc/s660/late` が起動時に `DATA=/data/sidecar` で start する（`os-image.md`）。設定は `<data>/ap.conf`（初回にランダムなパスワードで作る。git に入れない）: SSID `HU`、WPA2、`192.168.66.1/24`。AP は最初の phy に足す仮想インターフェース（`huap0`）で、同じ phy のクライアント接続（iwd の wlan0）は止めない。チップは 1 チャンネルしか使えないので、wlan0 が接続中ならそのチャンネル、未接続なら `CHANNEL`（既定 6）を使う。wlan0 が別のチャンネルに移ったら stop → start し直す。
-DHCP でゲートウェイと DNS を配らないので、iPhone はインターネットにはモバイル通信を使い続ける（ショートカットの「URL を展開」が動く）。
-開発ホストでは、iwd を止め（インターフェースを作り直す）、systemd-networkd には `/run` に固定アドレスの設定を置く。`stop` で元に戻す。
+### Wi-Fi access point
+`sh sidecar/scripts/ap.sh start|stop` (hostapd + dnsmasq, needs root). In car mode `/etc/s660/late` starts it at boot with `DATA=/data/sidecar` (`os-image.md`).
+Settings in `<data>/ap.conf` (created on first start with a random password; not in git): SSID `HU`, WPA2, `192.168.66.1/24`.
+The AP is a virtual interface (`huap0`) added to the first phy; a client connection on the same phy (iwd's wlan0) keeps running.
+The chip uses one channel only: wlan0's channel while it is connected, else `CHANNEL` (default 6). If wlan0 moves to another channel, stop and start again.
+DHCP hands out no gateway or DNS, so the iPhone keeps using mobile data for the internet (the shortcut's "expand URL" works).
+On a development host, iwd is stopped (the interface is recreated) and systemd-networkd gets a static-address config in `/run`; `stop` restores them.
 
-### iOS ショートカット「ナビへ送る」
-2026-11-24 にユーザーの iPhone で動いた最終版（ユーザーのスクリーンショットから）。URL から住所を取り出すのは Pi（`POST /share/address`）、住所を座標にするのは iPhone のジオコーダ:
+### iOS shortcut "ナビへ送る" (send to nav)
+The Pi extracts the address from the URL (`POST /share/address`); the iPhone's geocoder turns it into coordinates:
 
-| # | アクション | 設定 |
+| # | action | settings |
 |---|---|---|
-| 1 | 共有シートから「テキスト、その他 2 個」の入力を受け取る | 詳細（ⓘ）で「共有シートに表示」をオン。入力がない場合: 停止して応答 |
-| 2 | 現在地を取得 | 結果は使わない（下の注 1） |
-| 3 | ショートカットの入力 から URL を取得 | |
-| 4 | URL を展開 | 入力: 3 の URL |
-| 5 | `http://192.168.66.1:8660/share/address` の内容を取得 | POST、JSON: `url` = 展開された URL。住所の文字列が返る |
-| 6 | URL の内容 を変数 `fetch1` に追加 | 「変数に追加」（下の注 2） |
-| 7 | 位置情報の詳細を取得: 緯度 を `fetch1` から | |
-| 8 | 位置情報の詳細を取得: 経度 を `fetch1` から | |
-| 9 | `http://192.168.66.1:8660/share` の内容を取得 | POST、JSON: `url` = 展開された URL、`fallback_lat` = 7、`fallback_lon` = 8 |
-| 10 | 通知「ナビページを開いてください」を表示 | 固定の文。Pi の返事（9 の内容）は出していない |
+| 1 | receive "text and 2 more" input from the share sheet | details (ⓘ): "show in share sheet" on. If there is no input: stop and respond |
+| 2 | get current location | result unused (note 1) |
+| 3 | get URLs from the shortcut input | |
+| 4 | expand URL | input: the URL of 3 |
+| 5 | get contents of `http://192.168.66.1:8660/share/address` | POST, JSON: `url` = the expanded URL. Returns the address text |
+| 6 | add the URL contents to the variable `fetch1` | "add to variable" (note 2) |
+| 7 | get location details: latitude from `fetch1` | |
+| 8 | get location details: longitude from `fetch1` | |
+| 9 | get contents of `http://192.168.66.1:8660/share` | POST, JSON: `url` = the expanded URL, `fallback_lat` = 7, `fallback_lon` = 8 |
+| 10 | show notification "ナビページを開いてください" | fixed text; the Pi's answer (the contents of 9) is not shown |
 
-注（試行錯誤で分かったこと）:
-1. **「現在地を取得」が無いと、7・8 が住所を座標にせず 0 を返した**（エラーにもならない）。初回の実行で位置情報の許可を求められるので「App の使用中は許可」にする。許可するまで、設定の「位置情報サービス」にショートカットは出てこない
-2. 5 の結果（`text/plain` の応答）をそのまま 7 に渡すと「テキストを位置情報に変換できなかった」で止まった。変数（または「テキスト」アクション）を通すと文字列として渡る
-3. 7 に空の文字列を渡すとショートカットが止まる。そのため Pi は、URL に住所が無いとき（ピン・ルート）ダミーの住所「東京都千代田区丸の内1丁目」を返す。そのときは URL の座標が優先されるので、ダミーの座標は使われない
-4. Pi は住所の全角の数字・「−」を半角にして返す（ジオコーダ向け。効いたかは未確認）。店名や「1階」は外す
-5. 「URL を展開」は、まれに展開しないまま短縮 URL（`maps.app.goo.gl`）を返した。そのとき Pi は「URL を展開できませんでした…」を返す（10 が固定の文なので、iPhone には出ない）
-6. 「テキストを照合」（正規表現）は、ユーザーの iOS では見つからなかった。この版は正規表現も「if 文」も使わない
-7. 初回は iOS が「ローカルネットワーク」へのアクセスの許可を求める
+Notes:
+1. **Without "get current location", 7 and 8 return 0 instead of geocoding** (without an error). The first run asks for location permission: choose "while using the app".
+   The shortcut does not appear in the "location services" settings until it is allowed
+2. Passing 5's result (`text/plain`) straight to 7 stops with "could not convert text to a location". Through a variable (or a "text" action) it is passed as a string
+3. An empty string in 7 stops the shortcut, so the Pi returns a dummy address "東京都千代田区丸の内1丁目" when the URL has no address (pins, routes);
+   the URL's own coordinates take priority then, so the dummy coordinates are never used
+4. The Pi converts full-width digits and "−" in the address to half-width (for the geocoder) and drops shop names and "1階"
+5. "Expand URL" occasionally returns the short URL (`maps.app.goo.gl`) unexpanded; the Pi then answers "URL を展開できませんでした…" (not shown on the iPhone, since 10 is a fixed text)
+6. "Match text" (regex) is not available on the target iOS; this version uses neither regexes nor "if"
+7. On the first run iOS asks for "local network" access
 
-確認できた共有の種類（2026-11-24）: ピン（`q=lat,lon`）、施設（`q=〒… 住所 名前`、住所から推定）、住所だけ（`q=〒… 住所`、名前は住所）。ルートの共有（`geocode=`）は実機では未確認（テストのデータだけ）。
+Share kinds seen working: pins (`q=lat,lon`), places (`q=〒… address name`, geocoded from the address), address only (`q=〒… address`, the name is the address).
