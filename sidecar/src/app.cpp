@@ -188,6 +188,17 @@ auto App::init(const Options& o) -> bool {
         if(!phone.init(*this, uint16_t(opts.http_port), www, opts.data_dir, persist)) {
             LOG_WARN(logger, "phone: http server not started, continuing without the web ui");
         }
+        // the repo's when run from a build dir, else the installed one (os/install-car.sh)
+        auto bt_pair = opts.bt_pair;
+        for(const auto& p : {(std::filesystem::path(exe_dir()) / ".." / ".." / "os" / "pair-bt.sh").lexically_normal().string(), std::string("/usr/lib/s660/pair-bt.sh")}) {
+            if(bt_pair.empty() && std::filesystem::exists(p)) {
+                bt_pair = p;
+            }
+        }
+        if(std::filesystem::exists(bt_pair)) {
+            phone.bt.script = bt_pair;
+        }
+        LOG_INFO(logger, "phone: free3 pairing: {}", phone.bt.script.empty() ? "none" : phone.bt.script);
     }
 
     if(opts.headless) {
@@ -745,6 +756,7 @@ auto App::frame(const double real_dt) -> void {
     }
     real_now += real_dt;
     phone.expire_share();
+    phone.bt.update();
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     // Z / X / C gestures in real time: fast-forward / pause don't change them
     const auto key_now = ticks_ns() * 1e-9;

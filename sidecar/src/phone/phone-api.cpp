@@ -263,6 +263,20 @@ auto PhoneApi::state() const -> json {
     }
     j["places"] = pl;
     j["music"]  = music_state();
+    // the Free3: the connected ones (their keyboard input devices, "Free3-B Keyboard") and the pairing
+    auto keys = json::array();
+    for(const auto& k : app->display->keyboards) {
+        if(k.starts_with("Free3")) {
+            keys.push_back(k.substr(0, k.find(' ')));
+        }
+    }
+    j["bt"] = {
+        {"can_pair", !bt.script.empty()},
+        {"keys", keys},
+        {"pair", BtPair::state_names[size_t(bt.state)]},
+        {"name", bt.name},
+        {"reason", bt.reason},
+    };
     return j;
 }
 
@@ -471,6 +485,20 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         share = s;
         LOG_INFO(logger, "phone: share '{}' / '{}' {:.6f},{:.6f}{}", s.name, s.addr, s.ll.lat, s.ll.lon, s.approx ? " (fallback)" : "");
         return text(200, std::format("ナビに送りました: {}{}", s.name, s.approx ? "（住所から推定した位置）" : ""));
+    }
+    if(m == "POST" && p == "/bt/pair") {
+        if(bt.script.empty()) {
+            return err(503, "no pairing script");
+        }
+        if(bt.running()) {
+            return err(409, "pairing already");
+        }
+        bt.start();
+        return ok(state());
+    }
+    if(m == "DELETE" && p == "/bt/pair") {
+        bt.cancel();
+        return ok(state());
     }
     if(m == "DELETE" && p == "/share") {
         share.reset();

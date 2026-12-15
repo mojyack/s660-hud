@@ -44,6 +44,7 @@ const S = {
     playing: false,
     scope: "album", shuffle: "off", repeat: "all", vol: 80, // the segments' values (UI names); vol: the music level against the nav sounds
     noise: {road: 0, engine: 0, boost: 0}, // the output's boost from speed / rpm (dB at 100 km/h, dB / 1000 rpm, dB now)
+    bt: null,            // the Free3: {can_pair, keys (connected), pair (idle / scanning / pairing / ok / failed), name, reason}
     lib: {ai: 0, bi: 0},
     stack: [],
     screen: null,
@@ -68,7 +69,7 @@ function apply(st) {
     Object.assign(S, {
         conn: true, route: st.route, dest: st.dest || null, hu: st.hu, huEff: st.hu_eff,
         orient: st.orient, zoom: st.zoom, cond: st.cond, share: st.share || null, places: st.places,
-        noise: st.noise || S.noise,
+        noise: st.noise || S.noise, bt: st.bt || null,
     });
     if (S.share) S.lastShare = S.share;
     // the share on the confirm screen went (expired, used by the key, discarded, replaced): keep it, say so
@@ -167,6 +168,30 @@ function confirmPlace() {
     return {...(S.places.find(p => p.id === c.id) || c), approx: false, src: "place"};
 }
 
+// the Free3 card: connected keys, the pairing's progress or result
+const btHint = "Free3 の電源と k1 を 3 秒押して、ペアリングモード（青の点滅）にしてから始めます。";
+const btReasons = {
+    notfound: "Free3 が見つかりませんでした", nobluetooth: "Bluetooth が使えません", failed: "ペアリングに失敗しました",
+    cancelled: "中止しました", timeout: "時間がかかりすぎたため中止しました",
+};
+function btView() {
+    const b = S.bt;
+    if (!b) return {};
+    const busy = b.pair === "scanning" || b.pair === "pairing";
+    const [msg, sub] = {
+        idle: ["", btHint],
+        scanning: ["Free3 を探しています…", "ペアリングモード（青の点滅）にしてください。"],
+        pairing: [`${esc(b.name)} とペアリングしています…`, ""],
+        ok: [`<span class="bt-ok">${esc(b.name)} とペアリングしました</span>`, ""],
+        failed: [`<span class="bt-ng">${btReasons[b.reason] || "ペアリングできませんでした"}</span>`, b.reason === "notfound" ? btHint : ""],
+    }[b.pair] || ["", ""];
+    return {
+        has: true, busy, canStart: b.can_pair && !busy, msg,
+        sub: b.can_pair ? sub : "この環境ではペアリングできません。",
+        keys: b.keys.length ? `<span class="bt-ok">${b.keys.map(esc).join("・")} 接続中</span>` : "未接続",
+    };
+}
+
 function view() {
     const t = S.music?.track;
     const la = libArtist(), lb = libAlbum();
@@ -175,6 +200,7 @@ function view() {
     const has = d && d.remain_m !== undefined;
     return {
         huLabel: huLabels[S.huEff],
+        bt: btView(),
         route: d ? {
             name: esc(d.name), addr: esc(d.addr),
             remain: has ? num(dist(d.remain_m)) : "—",
@@ -336,6 +362,9 @@ const actions = {
         go("artist");
     },
     "play-album": () => { const b = libAlbum(); if (b) send("POST", "/music/play", {track: b.tracks[0].id}); },
+    // the Free3
+    "bt-pair": () => { S.bt = {...S.bt, pair: "scanning", reason: ""}; send("POST", "/bt/pair"); },
+    "bt-cancel": () => send("DELETE", "/bt/pair"),
     // nav
     reroute: () => { S.route = "searching"; send("POST", "/route/reroute"); },
     retry: () => { S.route = "searching"; send("POST", "/route/reroute"); },

@@ -48,6 +48,10 @@ Music ┬─ tap the cover ────────────> artist (albums 
   - road noise 0-12 (1 dB steps): "100 km/h で +6 dB"
   - engine noise 0-4 (0.5 dB steps): "1000 rpm ごとに +1.0 dB"
   - 0 is "補正なし" (off). Applies to guidance sounds and music (`music-hu.md`). No explanatory text
+- **Key control (Free3)** card: the connected Free3s at the top right ("Free3-B 接続中" in green, else "未接続"),
+  [ペアリング] (pair; `keyboard-control.md` "Pairing"). While it runs: "Free3 を探しています…" / "Free3-B とペアリングしています…",
+  a progress bar and [中止] (cancel). The result stays until the next pairing: "Free3-B とペアリングしました" (green) or why it failed (orange).
+  Before a pairing and after "not found", how to enter the pairing mode (power + k1 for 3 s, blue blinking)
 
 ### Nav
 - Share notice (as on Home)
@@ -145,6 +149,8 @@ Music ┬─ tap the cover ────────────> artist (albums 
 | `POST /music/toggle` / `next` / `prev` / `stop` | play/pause, next, previous, stop (pause at the track start) |
 | `PUT /music {range, shuffle, repeat, level}` | any subset. Shuffle never gets wider than the play range |
 | | `/music*` answer 503 until the library is read and has tracks |
+| `GET /state` `bt` | `can_pair` (the pairing script is there), `keys` (the connected Free3s: their keyboard input devices' names, kms only), `pair` (idle / scanning / pairing / ok / failed), `name` (the Free3 being / just paired), `reason` (failed: nobluetooth / notfound / failed / cancelled / timeout / error) |
+| `POST /bt/pair` / `DELETE /bt/pair` | start pairing a Free3 (409 while one runs, 503 without the script) / stop it. Both answer the state |
 
 ### Wi-Fi access point
 `sh sidecar/scripts/ap.sh start|stop` (hostapd + dnsmasq, needs root). In car mode `/etc/s660/late` starts it at boot with `DATA=/data/sidecar` (`os-image.md`).

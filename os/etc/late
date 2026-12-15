@@ -42,10 +42,17 @@ if [ -x /opt/s660/ftavnd ]; then
     done >$ftavnd_log 2>&1 &
 fi
 # Bluetooth for the Free3 (the key control, docs/keyboard-control.md): bluetoothd on a system bus of its own.
-# paired in normal mode: the keys are in /var/lib/bluetooth on the root (ro here). the Free3 connects by itself,
-# its input device appears and the app picks it up (kms.cpp hotplug). bluetoothd carries every key report (uhid):
-# back to the normal priority
+# the Free3 connects by itself, its input device appears and the app picks it up (kms.cpp hotplug). bluetoothd
+# carries every key report (uhid): back to the normal priority
 if [ -x /usr/lib/bluetooth/bluetoothd ]; then
+    # the keys on /data, over /var/lib/bluetooth (the root is ro): the phone UI pairs here (os/pair-bt.sh).
+    # the first time, the keys paired on the root before come along. normal mode mounts it too (/etc/fstab)
+    if [ ! -d /data/bluetooth ]; then
+        rm -rf /data/bluetooth.new
+        if [ -d /var/lib/bluetooth ]; then cp -a /var/lib/bluetooth /data/bluetooth.new; else mkdir -m 700 /data/bluetooth.new; fi &&
+            sync && mv /data/bluetooth.new /data/bluetooth
+    fi
+    mount --bind /data/bluetooth /var/lib/bluetooth || echo "s660-late: no /var/lib/bluetooth: pairing keys are not kept"
     mkdir -p /run/dbus
     dbus-daemon --system --fork --nopidfile
     while :; do

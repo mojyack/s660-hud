@@ -49,10 +49,11 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
   - Volume: ~35 MB per hour of driving (mostly the RCN recording)
 - **Bluetooth** (Free3 key control: `keyboard-control.md`): the Zero 2W's built-in Bluetooth (PL011 serdev, `hci_uart`). late loads `hci_uart uhid hidp`,
   runs a private system bus (`dbus-daemon --system`) and `bluetoothd -n` (restarted 1 s after it exits; every key report goes through bluetoothd (uhid), so it runs at normal priority). Package `bluez` (`build-image.sh`).
-  - Pairing once in normal mode: put the Free3 in pairing mode and run `sh os/pair-bt.sh` (`bluetoothctl --agent NoInputNoOutput`: `pairable on` -> `scan le` -> `pair` -> `trust`; the Free3 is BLE HoG, Just Works).
-    The keys go to root's `/var/lib/bluetooth/<adapter>/`, which car mode reads on the ro root.
+  - Pairing: from the phone UI, or `sh os/pair-bt.sh` in normal mode (`keyboard-control.md` "Pairing"; `bluetoothctl`: package `bluez-utils`).
+    The keys are in `/data/bluetooth` (`<adapter>/<device>/info`), bind-mounted over `/var/lib/bluetooth` by late (car mode) and `/etc/fstab` (normal mode, `nofail`).
+    Late creates it on its first boot with a copy of the root's `/var/lib/bluetooth` (the keys paired before); until then normal mode uses the root's.
+    `install-car.sh` makes the mount point and installs the script as `/usr/lib/s660/pair-bt.sh`.
     Keys are per adapter, so one SD needs pairing separately on the Zero 2W and the Pi 5 (a different Free3 slot each)
-  - bluetoothd complains on every start that it cannot write `info` / `attributes`; reconnecting does not need them (bluetoothd start to input device ~2 s on a ro root)
   - SMP pairing (Secure Connections) uses `stdrng` (the `drbg` module) for the ECDH key; if the module cannot be loaded, pairing fails with "Pairing Failed: Unspecified reason"
     (e.g. when the running kernel's modules were removed by an update)
   - A disconnected Free3 reconnects on a key press (that press is lost).

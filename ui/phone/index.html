@@ -40,6 +40,7 @@
   <symbol id="i-vol-hi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13"/></symbol>
   <symbol id="i-grip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h16M4 12h16M4 16h16"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></symbol>
+  <symbol id="i-bt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7l11 10-5.5 5V2l5.5 5-11 10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 </svg>
 
@@ -113,6 +114,17 @@
       <input class="nz" type="range" min="0" max="12" step="1" data-nz="road">
       <div class="nz-row"><span class="k">エンジンノイズ</span><span class="v" data-nz-v="engine"></span></div>
       <input class="nz" type="range" min="0" max="4" step="0.5" data-nz="engine">
+    </div>
+
+    <div class="card needs-conn" data-show="bt.has">
+      <div class="card-h"><h2>キー操作（Free3）</h2><span class="bt-keys" data-f="bt.keys"></span></div>
+      <div class="bt-msg" data-f="bt.msg"></div>
+      <div class="dest-addr" data-f="bt.sub"></div>
+      <div class="progress-line" data-show="bt.busy"><i></i></div>
+      <div class="btns">
+        <button class="btn accent" data-act="bt-pair" data-show="bt.canStart"><svg><use href="#i-bt"/></svg>ペアリング</button>
+        <button class="btn ghost" data-act="bt-cancel" data-show="bt.busy">中止</button>
+      </div>
     </div>
   </div>
 </section>

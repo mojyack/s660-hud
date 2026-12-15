@@ -22,7 +22,9 @@ doas install -Dm644 "$OS/etc/fstab-car" "$R/etc/s660/fstab"
 doas install -Dm755 "$OS/etc/app" "$R/etc/s660/app"
 doas install -Dm755 "$OS/etc/late" "$R/etc/s660/late"
 doas install -Dm755 "$OS/../sidecar/scripts/ap.sh" "$R/usr/lib/s660/ap.sh"
+doas install -Dm755 "$OS/pair-bt.sh" "$R/usr/lib/s660/pair-bt.sh"
 doas mkdir -p "$R/data" "$R/boot"
+doas install -dm700 "$R/var/lib/bluetooth" # the mount point for /data/bluetooth (/etc/s660/late)
 doas cp "$OS"/boot/* "$R/boot/"
 
 # the 6.18.65 vc4 regression fix (memory: pi-vendor-kernel) from the dev Pi

@@ -12,6 +12,16 @@ Each key has single tap / double tap / long hold, told apart by the app (`KeyGes
 - Key presses while not connected are dropped: the press that wakes it or brings the connection back is lost.
 - Car mode: `docs/os-image.md` "Bluetooth"; the app picks up keyboards as they come and go (`kms.cpp`, inotify on `/dev/input`).
 
+## Pairing
+From the phone UI (Home, "キー操作（Free3）": `phone-ui.md`) in either mode, or `sh os/pair-bt.sh` in normal mode.
+Put the Free3 in the pairing mode first (power + k1 for 3 s: it forgets the slot's bond and blinks blue).
+- The app runs the script (`os/pair-bt.sh` of the repo when run from a build dir, else `/usr/lib/s660/pair-bt.sh`; `--bt-pair PATH`) as a child,
+  reads its progress lines (`scan` / `pair ADDR NAME` / `ok ADDR NAME` / `fail REASON`) every frame and kills it (its process group) on cancel or after 150 s.
+- The script: `scan le` for 6 s, up to 10 times (60 s), then `pair` with the `NoInputNoOutput` agent (Just Works) and `trust` (bluetoothd connects it whenever it advertises).
+- Which Free3: a `Free3*` that advertises and is not paired here; else one paired here that advertises in two scans and is not connected,
+  i.e. one that forgot this host (its old keys are removed first). A working bond is connected as soon as it advertises, so it is never picked.
+  bluetoothctl prints an advertiser only when its RSSI changes, so a Free3 is not in every scan.
+
 ## Assignment
 Tap actions depend on the HU screen; double tap and hold do the same on every screen (usable without looking).
 

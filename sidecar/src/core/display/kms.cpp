@@ -169,6 +169,7 @@ struct KmsDisplay : Display {
     auto keyboard_task(FileDescriptor kfd, std::string name) -> coop::Async<void> {
         const auto dev = device_name(kfd.as_handle());
         LOG_INFO(logger, "kms: keyboard {} ({})", name, dev);
+        keyboards.push_back(dev);
         while(true) {
             const auto r  = co_await coop::wait_for_file(kfd.as_handle(), true, false);
             auto       ev = std::array<input_event, 16>();
@@ -183,6 +184,9 @@ struct KmsDisplay : Display {
             }
         }
         LOG_INFO(logger, "kms: keyboard {} ({}) gone", name, dev);
+        if(const auto it = std::ranges::find(keyboards, dev); it != keyboards.end()) {
+            keyboards.erase(it);
+        }
         std::erase(open_inputs, name);
     }
 
