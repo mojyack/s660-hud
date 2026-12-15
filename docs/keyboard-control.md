@@ -12,7 +12,8 @@ Decided with the user on 2026-12-02.
   bitmap), `Mouse`, `Touchscreen` (no Z / X / C: ignored). Battery service (shown in `bluetoothctl info`).
 - Connection interval 15 ms (report times on the host are multiples of it). A quick double tap measured 105 ms from the release to the second press
   (`double_s` 0.15); taps were 90-135 ms down.
-- Sleeps after 30 min idle (user). After the host drops the link (bluetoothd restart) it is back in ~2 s.
+- Sleeps after 30 min idle (user). Disconnected, a key press brings it back: ~3 s from the press to the input device,
+  and that press is lost. Right after a bluetoothd restart it once came back by itself in ~2 s.
 - Car mode: `docs/os-image.md` "Bluetooth"; the app picks up keyboards as they come and go (`kms.cpp`, inotify on `/dev/input`).
 
 ## Assignment

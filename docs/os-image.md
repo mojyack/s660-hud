@@ -44,10 +44,11 @@
   - 量: 走行 1 時間で約 35 MB（ほとんど RCN の記録。2026-11-27 の 41 分で 21.8 MB）。`/data`（35 GB）で約 900 時間分
 - **Bluetooth**（2026-12-15、Free3 のキー操作: `keyboard-control.md`）: Zero 2W 内蔵の Bluetooth（PL011 の serdev、`hci_uart`）。late が `hci_uart uhid hidp` を読み込み、
   専用の system bus（`dbus-daemon --system`）と `bluetoothd -n`（落ちたら 1 秒後に起動し直す。キーの報告はすべて bluetoothd を通る（uhid）ので優先度は通常に戻す）を動かす。パッケージは `bluez`（`build-image.sh`）。
-  - ペアリングは通常モードで 1 回（`bluetoothctl --agent NoInputNoOutput` で `pairable on` → `scan le` → `pair` → `trust`。Free3 は BLE の HoG・Just Works）。鍵は root の `/var/lib/bluetooth` に入り、車載モードは ro のまま読む。
+  - ペアリングは通常モードで 1 回: Free3 をペアリングモードにして `sh os/pair-bt.sh`（`bluetoothctl --agent NoInputNoOutput` で `pairable on` → `scan le` → `pair` → `trust`。Free3 は BLE の HoG・Just Works）。鍵は root の `/var/lib/bluetooth/<アダプタ>/` に入り、車載モードは ro のまま読む。
+    鍵はアダプタごとなので、同じ SD でも Zero 2W と Pi 5 はそれぞれペアリングが要る（Free3 は最後にペアリングした相手だけを覚えるはず: 未確認）
     bluetoothd は `info` / `attributes` を書けないと毎回ログに出すが、再接続には要らない（Pi 5 で ro にして確認: bluetoothd の起動から入力デバイスまで約 2 s）
   - ペアリングの SMP（Secure Connections）は ECDH の鍵に `stdrng`（`drbg` モジュール）を使う。モジュールが読めないと「Pairing Failed: Unspecified reason」になる（2026-12-15、Pi 5 で起動中のカーネルのモジュールが更新で消えていた）
-  - Free3 は bluetoothd が自動でつなぎ直す。入力デバイスが現れるとアプリが拾う（`kms.cpp` の inotify。`/dev/input` は最初の入力デバイスで作られる）
+  - 切れた Free3 は、キーを押すとつなぎ直す（押してから入力デバイスまで約 3 s。起こしたキーは届かない: 2026-12-15 Pi 5）。bluetoothd を起動し直した直後は自分から来ることもある（約 2 s）。入力デバイスが現れるとアプリが拾う（`kms.cpp` の inotify。`/dev/input` は最初の入力デバイスで作られる）
 - **GNSS**（2026-12-02）: UART（GPIO14/15、Zero 2W では mini UART の ttyS0。Bluetooth は PL011 のまま）は GNSS 受信機（ATGM336H）専用で、コンソールにしない
   （車載の cmdline は `console=tty1`、通常モードの serial-getty も出ない）。`console=` がないと device tree の stdout-path（serial0）がカーネルのコンソールになる:
   2026-12-05 までの車載モードはそうで、`/dev/console` への書き込み（`unix_chkpwd` のメッセージなど）が受信機の線に出て `gnss.log` にも混ざっていた。`enable_uart=1` は残す（mini UART のボーレートが従うコアクロックを固定する）。
