@@ -24,11 +24,11 @@ Tap actions depend on the HU screen; double tap and hold do the same on every sc
 | | Center | zoom in | next track | play / pause |
 | | Right | zoom out | prev track | route action |
 | HUD | Left | jump to Nav | jump to Music | auto screen |
-| | Center | volume down | next track | play / pause |
-| | Right | volume up | prev track | route action |
+| | Center | volume up | next track | play / pause |
+| | Right | volume down | prev track | route action |
 | Music | Left | jump to HUD | jump to Nav | auto screen |
-| | Center | volume down | next track | play / pause |
-| | Right | volume up | prev track | route action |
+| | Center | volume up | next track | play / pause |
+| | Right | volume down | prev track | route action |
 
 - "jump to X" locks the HU screen to X, the same as the phone's HU screen segment. "auto screen" sets it back to auto.
   Every jump goes to a fixed screen (no history), so a press gives the same result every time.

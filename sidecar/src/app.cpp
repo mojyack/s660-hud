@@ -397,10 +397,10 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
             result = jump(screen == Screen::hud ? Screen::nav : Screen::hud);
             break;
         case KeyButton::center:
-            result = screen == Screen::nav ? zoom(1) : volume(-10);
+            result = screen == Screen::nav ? zoom(1) : volume(10);
             break;
         case KeyButton::right:
-            result = screen == Screen::nav ? zoom(-1) : volume(10);
+            result = screen == Screen::nav ? zoom(-1) : volume(-10);
             break;
         }
         break;
