@@ -42,6 +42,12 @@
   - 中身: `dmesg.log`（カーネル・init・アプリ・late。`dmesg -w`）、`ftavnd.log`（ftavnd の出力）、`drives/`（ftavnd の記録 drive-HHMMSS-N.jsonl）、
     `gnss.log`（GNSS を使うとき（`NAV_GNSS=none` 以外）、アプリの NMEA。ATGM336H の GGA + RMC・10 Hz で約 1.6 kB/s = 1 時間 6 MB）。ACC OFF の電源断で失うのは最後の停車の後の分（ftavnd が停車で `/data` を `syncfs` する: `ftavn-daemon.md` §3.5）。それより後は末尾が NUL になることがある（読むときは `tr -d '\0'`）
   - 量: 走行 1 時間で約 35 MB（ほとんど RCN の記録。2026-11-27 の 41 分で 21.8 MB）。`/data`（35 GB）で約 900 時間分
+- **Bluetooth**（2026-12-15、Free3 のキー操作: `keyboard-control.md`）: Zero 2W 内蔵の Bluetooth（PL011 の serdev、`hci_uart`）。late が `hci_uart uhid hidp` を読み込み、
+  専用の system bus（`dbus-daemon --system`）と `bluetoothd -n`（落ちたら 1 秒後に起動し直す。キーの報告はすべて bluetoothd を通る（uhid）ので優先度は通常に戻す）を動かす。パッケージは `bluez`（`build-image.sh`）。
+  - ペアリングは通常モードで 1 回（`bluetoothctl --agent NoInputNoOutput` で `pairable on` → `scan le` → `pair` → `trust`。Free3 は BLE の HoG・Just Works）。鍵は root の `/var/lib/bluetooth` に入り、車載モードは ro のまま読む。
+    bluetoothd は `info` / `attributes` を書けないと毎回ログに出すが、再接続には要らない（Pi 5 で ro にして確認: bluetoothd の起動から入力デバイスまで約 2 s）
+  - ペアリングの SMP（Secure Connections）は ECDH の鍵に `stdrng`（`drbg` モジュール）を使う。モジュールが読めないと「Pairing Failed: Unspecified reason」になる（2026-12-15、Pi 5 で起動中のカーネルのモジュールが更新で消えていた）
+  - Free3 は bluetoothd が自動でつなぎ直す。入力デバイスが現れるとアプリが拾う（`kms.cpp` の inotify。`/dev/input` は最初の入力デバイスで作られる）
 - **GNSS**（2026-12-02）: UART（GPIO14/15、Zero 2W では mini UART の ttyS0。Bluetooth は PL011 のまま）は GNSS 受信機（ATGM336H）専用で、コンソールにしない
   （車載の cmdline は `console=tty1`、通常モードの serial-getty も出ない）。`console=` がないと device tree の stdout-path（serial0）がカーネルのコンソールになる:
   2026-12-05 までの車載モードはそうで、`/dev/console` への書き込み（`unix_chkpwd` のメッセージなど）が受信機の線に出て `gnss.log` にも混ざっていた。`enable_uart=1` は残す（mini UART のボーレートが従うコアクロックを固定する）。

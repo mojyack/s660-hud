@@ -28,8 +28,9 @@ if [ -n "$S660_LOG" ]; then
     done
 fi
 # pl2303: the USB serial of the test GNSS receiver (NAV_GNSS in /data/sidecar/env). raspberrypi_hwmon: the
-# firmware's under-voltage flag, logged by the kernel ("Undervoltage detected!") into $S660_LOG/dmesg.log
-modprobe -a libcomposite usb_f_fs brcmfmac pl2303 raspberrypi_hwmon
+# firmware's under-voltage flag, logged by the kernel ("Undervoltage detected!") into $S660_LOG/dmesg.log.
+# hci_uart: the on-board Bluetooth (serdev on the PL011), uhid / hidp: Bluetooth keyboards (the Free3)
+modprobe -a libcomposite usb_f_fs brcmfmac pl2303 raspberrypi_hwmon hci_uart uhid hidp
 mount -t configfs configfs /sys/kernel/config
 if [ -x /opt/s660/ftavnd ]; then
     # started again 1 s after it exits (a crash). the HU keeps its RCN subscription: the next ftavnd re-enumerates
@@ -39,6 +40,19 @@ if [ -x /opt/s660/ftavnd ]; then
         echo "ftavnd exited ($?), starting again in 1 s"
         sleep 1
     done >$ftavnd_log 2>&1 &
+fi
+# Bluetooth for the Free3 (the key control, docs/keyboard-control.md): bluetoothd on a system bus of its own.
+# paired in normal mode: the keys are in /var/lib/bluetooth on the root (ro here). the Free3 connects by itself,
+# its input device appears and the app picks it up (kms.cpp hotplug). bluetoothd carries every key report (uhid):
+# back to the normal priority
+if [ -x /usr/lib/bluetooth/bluetoothd ]; then
+    mkdir -p /run/dbus
+    dbus-daemon --system --fork --nopidfile
+    while :; do
+        nice -n -19 /usr/lib/bluetooth/bluetoothd -n
+        echo "bluetoothd exited ($?), starting again in 1 s"
+        sleep 1
+    done &
 fi
 # the Wi-Fi AP (SSID HU, password in /data/sidecar/ap.conf: sidecar/scripts/ap.sh) for the phone UI and
 # for ssh (192.168.66.1, keys only). brcmfmac loads its firmware asynchronously: wait for the phy
