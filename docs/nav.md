@@ -103,6 +103,11 @@ Navigation may take tens of seconds (a GNSS cold start included).
 - Accuracy reported: max(GNSS HDOP x 4 m, the covariance's position σ).
 - The estimates carry over when the RCN restarts, but are not saved (each start from the initial values).
 - `tools/poseval` replays recordings and simulated outages against the filter.
+- Load: it runs on the main (render) thread: `push()` per RCN sample (10 Hz) from `App::frame`'s vehicle poll, `observe()` (rollback + replay)
+  per new fix and `at()` every frame in `NmeaGnss::sample()` from `NavScreen::update`. Measured on the Zero 2W with three ATGM336H drives (3.6-5.4 Hz fixes,
+  `-O2`, warm cache / 1 MB of cache evicted before each frame): replay per fix 1-11 measurements (p99 8) and up to 14 RCN steps;
+  a fix's `sample()` (at + observe + at) p50 13-70 / 92-108 µs, p99 88-156 / 188-203 µs, max ~0.5 ms; `push()` mean 2-3 / 8-17 µs; `at()` mean 1.5-2.5 / 6-10 µs.
+  A frame with EKF work: p99 under 0.2 ms (about 1 % of 16.7 ms); about 1 ms of CPU per second.
 
 ### 5.3 Map matching (`src/nav/valhalla-matcher.cpp`, `map-matcher.hpp`)
 - An HMM on Valhalla's graph (Newson & Krumm style), answering the best state of the newest column (no delay).
