@@ -51,11 +51,11 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
   runs a private system bus (`dbus-daemon --system`) and `bluetoothd -n` (restarted 1 s after it exits; every key report goes through bluetoothd (uhid), so it runs at normal priority). Package `bluez` (`build-image.sh`).
   - Pairing once in normal mode: put the Free3 in pairing mode and run `sh os/pair-bt.sh` (`bluetoothctl --agent NoInputNoOutput`: `pairable on` -> `scan le` -> `pair` -> `trust`; the Free3 is BLE HoG, Just Works).
     The keys go to root's `/var/lib/bluetooth/<adapter>/`, which car mode reads on the ro root.
-    Keys are per adapter, so one SD needs pairing separately on the Zero 2W and the Pi 5
+    Keys are per adapter, so one SD needs pairing separately on the Zero 2W and the Pi 5 (a different Free3 slot each)
   - bluetoothd complains on every start that it cannot write `info` / `attributes`; reconnecting does not need them (bluetoothd start to input device ~2 s on a ro root)
   - SMP pairing (Secure Connections) uses `stdrng` (the `drbg` module) for the ECDH key; if the module cannot be loaded, pairing fails with "Pairing Failed: Unspecified reason"
     (e.g. when the running kernel's modules were removed by an update)
-  - A disconnected Free3 reconnects on a key press (~3 s from the press to the input device; the waking press is lost); right after bluetoothd restarts it may come by itself (~2 s).
+  - A disconnected Free3 reconnects on a key press (that press is lost).
     The app picks up input devices as they appear (`kms.cpp` inotify; `/dev/input` is created with the first input device)
 - **GNSS**: the UART (GPIO14/15; on the Zero 2W the mini UART ttyS0, Bluetooth keeps the PL011) is the GNSS receiver's (ATGM336H) only, never a console
   (car cmdline `console=tty1`; no serial-getty in normal mode). Without `console=` the device tree's stdout-path (serial0) becomes the kernel console,

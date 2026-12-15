@@ -1,18 +1,15 @@
-# Key control (HanLinYue Free3)
+# Key control (Free3)
 
-Operating the HU without opening the phone: a 3-key Bluetooth mini keyboard (HanLinYue Free3).
+Operating the HU without opening the phone: a 3-key Bluetooth mini keyboard (HanLinYue Free3, running the freex firmware).
 Each key has single tap / double tap / long hold, told apart by the app (`KeyGestureDetector`) from the key's press and release.
 
 ## Device
-- The Free3 has no gestures of its own: each key is a plain keyboard key, set to `Z` / `X` / `C`
-  (left / center / right) in its app. Press and release come as the key goes down and up (a hold of 1.5 s is 1.5 s down), so the
-  app's detector does all the gesture work.
-- Bluetooth LE (HoG, Just Works, name `Free3-C`), three input devices: `Free3-C Keyboard` (the keys; a full keyboard
-  bitmap), `Mouse`, `Touchscreen` (no Z / X / C: ignored). Battery service (shown in `bluetoothctl info`).
-- Connection interval 15 ms (report times on the host are multiples of it). A quick double tap measured 105 ms from the release to the second press
-  (`double_s` 0.15); taps were 90-135 ms down.
-- Sleeps after 30 min idle. Disconnected, a key press brings it back: ~3 s from the press to the input device,
-  and that press is lost. Right after a bluetoothd restart it once came back by itself in ~2 s.
+- The Free3 runs the freex firmware (re-pico `subprojects/freex`). Its keys are set to plain keyboard keys `Z` / `X` / `C`
+  (left / center / right) on the press trigger: press and release come as the key goes down and up, so the app's detector does all the gesture work.
+- Bluetooth LE (HoG, Just Works). The slide switch picks one of three slots (`Free3-A` .. `Free3-C`), each with its own address and one bond:
+  each host (the Zero 2W, the Pi 5) needs its own slot. A slot accepts pairing while it has no bond, or in the pairing mode (power + k1).
+- The keys come on the `Free3-<slot> Keyboard` input device; its other input devices (consumer, mouse, touch) have no Z / X / C and are ignored.
+- Key presses while not connected are dropped: the press that wakes it or brings the connection back is lost.
 - Car mode: `docs/os-image.md` "Bluetooth"; the app picks up keyboards as they come and go (`kms.cpp`, inotify on `/dev/input`).
 
 ## Assignment
