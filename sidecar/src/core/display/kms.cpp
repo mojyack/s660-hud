@@ -5,6 +5,8 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -17,6 +19,7 @@
 #include <fcntl.h>
 #include <gbm.h>
 #include <linux/input.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <xf86drm.h>
@@ -29,7 +32,8 @@
 // Direct KMS output: renders into a GBM surface and shows each frame with a
 // page flip; the flip-complete event arrives on the DRM fd. Uses the
 // connector's current mode (the HU: 720x480), else its preferred one.
-// Keyboards (development only; the car has none) are read from evdev.
+// Keyboards are read from evdev, hotplugged (inotify on /dev/input): the
+// Free3 (Bluetooth, Z / X / C) comes and goes with its link.
 namespace {
 struct FbHolder {
     int      fd;
@@ -42,6 +46,19 @@ auto has_key(const int fd, const int code) -> bool {
         return false;
     }
     return bits[code / 8] & (1 << (code % 8));
+}
+
+// a dev keyboard or the Free3 (Z / X / C: the key control)
+auto is_keyboard(const int fd) -> bool {
+    return has_key(fd, KEY_Z) && has_key(fd, KEY_X) && has_key(fd, KEY_C);
+}
+
+auto device_name(const int fd) -> std::string {
+    auto name = std::array<char, 256>();
+    if(ioctl(fd, EVIOCGNAME(name.size() - 1), name.data()) < 0) {
+        return "?";
+    }
+    return name.data();
 }
 
 struct KmsDisplay : Display {
@@ -58,11 +75,11 @@ struct KmsDisplay : Display {
     // 480x272 and let the display controller scale the primary plane by a whole
     // number to the screen, so the monitor shows the panel's pixels (no GPU
     // cost; at 1280x720 rendering at the mode's size was 30 fps)
-    uint32_t                    plane_id    = 0;              // the CRTC's primary plane, 0: no scaling
-    uint32_t                    dumb_handle = 0, dumb_fb = 0; // black, mode-sized (show_black); the scaled plane's CRTC fb
-    int                         dst_x = 0, dst_y = 0, dst_w = 0, dst_h = 0;
-    std::vector<FileDescriptor> keyboards;
-    coop::SingleEvent           never;
+    uint32_t                 plane_id    = 0;              // the CRTC's primary plane, 0: no scaling
+    uint32_t                 dumb_handle = 0, dumb_fb = 0; // black, mode-sized (show_black); the scaled plane's CRTC fb
+    int                      dst_x = 0, dst_y = 0, dst_w = 0, dst_h = 0;
+    std::vector<std::string> open_inputs; // /dev/input/eventN names read as keyboards
+    coop::SingleEvent        never;
 
     auto fb_for(gbm_bo* const bo) -> uint32_t {
         if(const auto h = static_cast<FbHolder*>(gbm_bo_get_user_data(bo))) {
@@ -135,17 +152,84 @@ struct KmsDisplay : Display {
         }
     }
 
-    auto keyboard_task(const int kfd) -> coop::Async<void> {
+    // starts reading /dev/input/NAME if it is a keyboard not read yet
+    auto add_keyboard(coop::Runner& runner, const std::string& name) -> void {
+        if(!name.starts_with("event") || std::ranges::contains(open_inputs, name)) {
+            return;
+        }
+        const auto path = "/dev/input/" + name;
+        auto       kfd  = FileDescriptor(open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+        if(kfd.as_handle() < 0 || !is_keyboard(kfd.as_handle())) {
+            return;
+        }
+        open_inputs.push_back(name);
+        runner.push_dependent_task(keyboard_task(std::move(kfd), name));
+    }
+
+    auto keyboard_task(FileDescriptor kfd, std::string name) -> coop::Async<void> {
+        const auto dev = device_name(kfd.as_handle());
+        LOG_INFO(logger, "kms: keyboard {} ({})", name, dev);
         while(true) {
-            const auto r  = co_await coop::wait_for_file(kfd, true, false);
+            const auto r  = co_await coop::wait_for_file(kfd.as_handle(), true, false);
             auto       ev = std::array<input_event, 16>();
-            const auto n  = read(kfd, ev.data(), sizeof(ev));
+            const auto n  = read(kfd.as_handle(), ev.data(), sizeof(ev));
             if(r.error || (n < 0 && errno != EAGAIN)) {
-                co_return; // unplugged
+                break; // unplugged
             }
             for(auto i = 0; i < n / int(sizeof(input_event)); i += 1) {
                 if(ev[i].type == EV_KEY && ev[i].value != 2 && on_key) { // 2: auto repeat
                     on_key(ev[i].code, ev[i].value == 1);
+                }
+            }
+        }
+        LOG_INFO(logger, "kms: keyboard {} ({}) gone", name, dev);
+        std::erase(open_inputs, name);
+    }
+
+    // starts watching /dev/input once it exists (devtmpfs makes it with the first input device: in the car, the
+    // Free3 after boot), then reads the keyboards in it. IN_ATTRIB too: with udev a new node may be unreadable at IN_CREATE
+    auto watch_input(coop::Runner& runner, const int ifd, int& wd) -> void {
+        if(wd >= 0) {
+            return;
+        }
+        wd = inotify_add_watch(ifd, "/dev/input", IN_CREATE | IN_ATTRIB);
+        if(wd < 0) {
+            return;
+        }
+        auto ec = std::error_code();
+        for(const auto& e : std::filesystem::directory_iterator("/dev/input", ec)) {
+            add_keyboard(runner, e.path().filename().string());
+        }
+    }
+
+    auto hotplug_task() -> coop::Async<void> {
+        auto&      runner   = *(co_await coop::reveal_runner());
+        const auto ifd      = FileDescriptor(inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+        const auto wd_dev   = inotify_add_watch(ifd.as_handle(), "/dev", IN_CREATE);
+        auto       wd_input = -1;
+        // the watches before the scan: a node made in between is seen by both (add_keyboard takes it once)
+        watch_input(runner, ifd.as_handle(), wd_input);
+        LOG_INFO(logger, "kms: {} keyboard(s)", open_inputs.size());
+        if(wd_dev < 0) {
+            LOG_ERROR(logger, "kms: no keyboard hotplug: {}", strerror(errno));
+            co_return;
+        }
+        auto buf = std::array<char, 4096>();
+        while(true) {
+            const auto r = co_await coop::wait_for_file(ifd.as_handle(), true, false);
+            const auto n = read(ifd.as_handle(), buf.data(), buf.size());
+            if(r.error || (n < 0 && errno != EAGAIN)) {
+                LOG_ERROR(logger, "kms: inotify failed");
+                co_return;
+            }
+            for(auto p = 0; p < n;) {
+                const auto& e = *reinterpret_cast<const inotify_event*>(buf.data() + p);
+                p += sizeof(inotify_event) + e.len;
+                const auto name = std::string_view(e.len > 0 ? e.name : "");
+                if(e.wd == wd_dev && name == "input") {
+                    watch_input(runner, ifd.as_handle(), wd_input);
+                } else if(e.wd == wd_input && wd_input >= 0) {
+                    add_keyboard(runner, std::string(name));
                 }
             }
         }
@@ -154,9 +238,7 @@ struct KmsDisplay : Display {
     auto event_task() -> coop::Async<void> override {
         auto& runner = *(co_await coop::reveal_runner());
         runner.push_dependent_task(flip_task());
-        for(const auto& kfd : keyboards) {
-            runner.push_dependent_task(keyboard_task(kfd.as_handle()));
-        }
+        runner.push_dependent_task(hotplug_task());
         co_await never; // the children do the work; cancelled with them
     }
 
@@ -378,14 +460,5 @@ auto open_kms_display() -> std::unique_ptr<Display> {
     ensure(d->surface != nullptr, "gbm_surface_create");
     ensure(d->init_egl(EGL_PLATFORM_GBM_KHR, d->gbm, d->surface, GBM_FORMAT_XRGB8888));
 
-    for(const auto& e : std::filesystem::directory_iterator("/dev/input")) {
-        if(e.path().filename().string().starts_with("event")) {
-            auto kfd = FileDescriptor(open(e.path().c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
-            if(has_key(kfd.as_handle(), KEY_Q) && has_key(kfd.as_handle(), KEY_ESC)) {
-                d->keyboards.push_back(std::move(kfd));
-            }
-        }
-    }
-    LOG_INFO(logger, "kms: {} keyboard(s)", d->keyboards.size());
     return d;
 }

@@ -1,8 +1,19 @@
 # Key control (HanLinYue Free3)
 
 Operating the HU without opening the phone: a 3-key Bluetooth mini keyboard (HanLinYue Free3).
-Each key has single tap / double tap / long hold; the keyboard tells them apart itself and sends one key code per gesture
-(9 codes, planned: `1`..`9`). Decided with the user on 2026-12-02. The device has not arrived yet.
+Each key has single tap / double tap / long hold, told apart by the app (`KeyGestureDetector`) from the key's press and release.
+Decided with the user on 2026-12-02.
+
+## Device (2026-12-15)
+- The real Free3 has no gestures of its own (the survey said it had): each key is a plain keyboard key, set to `Z` / `X` / `C`
+  (left / center / right) in its app. Press and release come as the key goes down and up (a hold of 1.5 s is 1.5 s down), so the
+  app's detector, written for the dev keyboard simulation, is the real path.
+- Bluetooth LE (HoG, Just Works, name `Free3-C`), three input devices: `Free3-C Keyboard` (the keys; a full keyboard
+  bitmap), `Mouse`, `Touchscreen` (no Z / X / C: ignored). Battery service (shown in `bluetoothctl info`).
+- Connection interval 15 ms (report times on the host are multiples of it). A quick double tap measured 105 ms from the release to the second press
+  (`double_s` 0.15); taps were 90-135 ms down.
+- Sleeps after 30 min idle (user). After the host drops the link (bluetoothd restart) it is back in ~2 s.
+- Car mode: `docs/os-image.md` "Bluetooth"; the app picks up keyboards as they come and go (`kms.cpp`, inotify on `/dev/input`).
 
 ## Assignment
 Tap actions depend on the HU screen; double tap and hold do the same on every screen (usable without looking).
@@ -52,7 +63,7 @@ Decided with the user on 2026-12-03 (mocks in `var/share-mock/`):
 
 ## Implementation
 - Codes: `1`..`9` = (left, center, right) x (tap, double tap, hold): `1` left tap, `2` left double, `3` left hold, `4` center tap, ... `9` right hold.
-  The same names on the dev keyboard (kms / wayland) and in `--script` lines.
+  The same names on the dev keyboard (kms / wayland) and in `--script` lines (tests skip the timing with them; the Free3 sends Z / X / C).
   The search option dev keys moved off `1`..`3` to `T` (tolls), `W` (winding), `I` (wide).
 - `App::key_action(KeyButton, KeyGesture)` (`sidecar/src/app.cpp`) is the table, switched on `hu_screen()`;
   `App::route_action()` is the right hold. Starting guidance goes through `PhoneApi::guide_to()`, the body of `POST /dest`;
@@ -60,7 +71,8 @@ Decided with the user on 2026-12-03 (mocks in `var/share-mock/`):
 - Every action logs `key <button> <gesture> on <screen>: <result>`, and shows / plays what it did (see "Feedback").
 - Test: `tests/key-control/run.sh [BUILD_DIR]` runs every cell with `--display none --script` and compares the log lines,
   each with the key sound it played (`SE key-done` / `SE key-noop` before it, or none).
-- Dev keyboard simulation: `Z` / `X` / `C` = left / center / right (kms and wayland, not `--script`).
+- `Z` / `X` / `C` = left / center / right: the Free3 and the dev keyboard (kms and wayland, not `--script`).
+  kms reads every input device with Z / X / C, hotplugged.
   `Display::on_key(code, pressed)` passes press and release (kms drops auto repeat); other keys act on press only.
   `KeyGestureDetector` (`sidecar/src/key-gesture.hpp`, one per key, independent) turns them into gestures in real time
   (`ticks_ns()`, so fast-forward and pause don't change them), then calls `key_action`:
@@ -68,7 +80,7 @@ Decided with the user on 2026-12-03 (mocks in `var/share-mock/`):
   - double tap: a second press within `double_s` (0.3 s) of the release; fires on that press
   - tap: no second press within `double_s` of the release (so a tap comes `double_s` late)
   - after a hold or a double tap nothing more until the release (a long second press is only the double)
-  `hold_s` / `double_s` are the knobs to match to the Free3 once it arrives. Test: `key-gesture-test.cpp` (meson test `key-gesture`).
+  `hold_s` / `double_s` are the knobs. Test: `key-gesture-test.cpp` (meson test `key-gesture`).
 
 ## Feedback
 Every press tells what it did (or why nothing happened) by screen and sound, so it works without looking.
