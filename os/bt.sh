@@ -4,6 +4,7 @@
 #   sh os/bt.sh scan          the devices around, as they are seen (60 s)
 #   sh os/bt.sh pair ADDR     pair and trust ADDR, then remove every other paired device (one keyboard at a time)
 #   sh os/bt.sh remove ADDR   unpair ADDR
+#   sh os/bt.sh battery ADDR  the connected device's battery level
 # Run by the app for the phone UI (in car mode as /usr/lib/s660/bt.sh), or by hand in normal mode.
 # The keys go to /var/lib/bluetooth/<adapter>/, /data/bluetooth once it exists (docs/os-image.md "Bluetooth").
 # Output, a line each (the app reads them):
@@ -13,6 +14,7 @@
 #   pair ADDR NAME            pair: started
 #   ok ADDR NAME              pair: done
 #   removed ADDR              pair, remove
+#   battery ADDR PERCENT      battery: nothing if the device does not tell it
 #   fail REASON               nobluetooth / failed / usage
 set -uf # -f: no globbing of the words of scanned lines
 fail() {
@@ -23,16 +25,22 @@ cmd=${1:-}
 addr=${2:-}
 case $cmd in
 list | scan) ;;
-pair | remove) [ -n "$addr" ] || fail usage ;;
+pair | remove | battery) [ -n "$addr" ] || fail usage ;;
 *) fail usage ;;
 esac
+bt() { bluetoothctl "$@" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'; }
+# at each connection: only the query (bluetoothd is up, the adapter on)
+if [ "$cmd" = battery ]; then
+    pgrep -x bluetoothd >/dev/null || fail nobluetooth
+    bt info "$addr" | awk -v a="$addr" '$1 == "Battery" && $2 == "Percentage:" { gsub(/[()]/, "", $4); print "battery " a " " $4; exit }'
+    exit 0
+fi
 # normal mode: bluetoothd is a systemd service, maybe not started (list leaves it so). car mode: /etc/s660/late runs it
 if [ "$cmd" != list ] && ! pgrep -x bluetoothd >/dev/null && [ -d /run/systemd/system ]; then
     doas systemctl start bluetooth && sleep 1
 fi
 pgrep -x bluetoothd >/dev/null || fail nobluetooth # bluetoothctl would wait for it forever
 # --timeout only for scan: with it, other commands also run for the whole time
-bt() { bluetoothctl "$@" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'; }
 # `bluetoothctl devices [FILTER]`: "ADDR NAME" (the lines of events printed meanwhile dropped)
 devices() { bt devices "$@" | awk '$1 == "Device" { sub(/^Device /, ""); print }'; }
 bt show | grep -q "Powered: yes" || bt power on >/dev/null

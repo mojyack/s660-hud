@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <csignal>
 #include <cstring>
+#include <functional>
 
 #include <fcntl.h>
 #include <spawn.h>
@@ -30,12 +32,12 @@ auto split(const std::string& l, const size_t n) -> std::vector<std::string> {
     r.push_back(l.substr(pos));
     return r;
 }
-} // namespace
 
-auto Bt::run(const Op o, const char* const cmd, const std::string& arg) -> bool {
-    ensure(!script.empty() && !running());
-    auto fds = std::array<int, 2>();
-    ensure(pipe2(fds.data(), O_CLOEXEC) == 0, "bt: pipe: {}", strerror(errno));
+// runs `sh SCRIPT CMD [ARG]` in a process group of its own; its stdout in `out` (non-blocking)
+auto spawn_script(const std::string& script, const char* const cmd, const std::string& arg, FileDescriptor& out) -> pid_t {
+    constexpr auto error_value = pid_t(-1);
+    auto           fds         = std::array<int, 2>();
+    ensure_v(pipe2(fds.data(), O_CLOEXEC) == 0, "bt: pipe: {}", strerror(errno));
     auto rd = FileDescriptor(fds[0]);
     auto wr = FileDescriptor(fds[1]);
     fcntl(rd.as_handle(), F_SETFL, O_NONBLOCK);
@@ -45,7 +47,7 @@ auto Bt::run(const Op o, const char* const cmd, const std::string& arg) -> bool 
     posix_spawn_file_actions_adddup2(&actions, wr.as_handle(), STDOUT_FILENO); // dup2 clears CLOEXEC
     posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
     // a process group of its own, to kill bluetoothctl with it. main blocks SIGINT / SIGTERM in every thread
-    // (App's signalfd): unblocked, so stop() can kill it
+    // (App's signalfd): unblocked, so it can be killed
     auto attr = posix_spawnattr_t();
     posix_spawnattr_init(&attr);
     auto mask = sigset_t();
@@ -57,18 +59,44 @@ auto Bt::run(const Op o, const char* const cmd, const std::string& arg) -> bool 
     posix_spawnattr_setsigdefault(&attr, &def);
     posix_spawnattr_setpgroup(&attr, 0);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
+    auto       s    = script;
     auto       a    = arg;
-    auto       argv = std::array{(char*)"sh", script.data(), (char*)cmd, arg.empty() ? nullptr : a.data(), (char*)nullptr};
+    auto       argv = std::array{(char*)"sh", s.data(), (char*)cmd, arg.empty() ? nullptr : a.data(), (char*)nullptr};
+    auto       pid  = pid_t(-1);
     const auto r    = posix_spawn(&pid, "/bin/sh", &actions, &attr, argv.data(), environ);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attr);
-    if(r != 0) {
-        pid = -1;
-        LOG_ERROR(logger, "bt: cannot run {}: {}", script, strerror(r));
+    ensure_v(r == 0, "bt: cannot run {}: {}", script, strerror(r));
+    LOG_INFO(logger, "bt: {} {} (pid {})", cmd, arg, pid);
+    out = std::move(rd);
+    return pid;
+}
+
+// the complete lines available on fd (`line` keeps a partial one)
+auto read_lines(const int fd, std::string& line, const std::function<void(std::string)>& on_line) -> void {
+    auto buf = std::array<char, 256>();
+    while(true) {
+        const auto n = read(fd, buf.data(), buf.size());
+        if(n <= 0) {
+            break; // EAGAIN, or EOF (the script and its children are done with the pipe)
+        }
+        for(auto i = 0; i < n; i += 1) {
+            if(buf[i] == '\n') {
+                on_line(std::exchange(line, {}));
+            } else if(line.size() < 1024) {
+                line += buf[i];
+            }
+        }
+    }
+}
+} // namespace
+
+auto Bt::run(const Op o, const char* const cmd, const std::string& arg) -> bool {
+    ensure(!script.empty() && !running());
+    pid = spawn_script(script, cmd, arg, out);
+    if(pid < 0) {
         return false;
     }
-    LOG_INFO(logger, "bt: {} {} (pid {})", cmd, arg, pid);
-    out     = std::move(rd);
     started = ticks_ns();
     op      = o;
     line.clear();
@@ -156,23 +184,62 @@ auto Bt::kill_child() -> void {
 }
 
 auto Bt::drain() -> void {
-    auto buf = std::array<char, 256>();
-    while(true) {
-        const auto n = read(out.as_handle(), buf.data(), buf.size());
-        if(n <= 0) {
-            break; // EAGAIN, or EOF (the script and its children are done with the pipe)
-        }
-        for(auto i = 0; i < n; i += 1) {
-            if(buf[i] == '\n') {
-                handle_line(std::exchange(line, {}));
-            } else if(line.size() < 1024) {
-                line += buf[i];
+    read_lines(out.as_handle(), line, [this](const std::string& l) { handle_line(l); });
+}
+
+auto Bt::start_battery(const std::string& addr) -> bool {
+    kill_battery();
+    battery = Battery{.addr = addr};
+    ensure(!script.empty());
+    battery.pid = spawn_script(script, "battery", addr, battery.out);
+    ensure(battery.pid >= 0);
+    battery.started = ticks_ns();
+    return true;
+}
+
+auto Bt::battery_done() const -> bool {
+    return battery.pid < 0;
+}
+
+auto Bt::kill_battery() -> void {
+    if(battery.pid < 0) {
+        return;
+    }
+    kill(-battery.pid, SIGTERM);
+    auto status = 0;
+    waitpid(battery.pid, &status, 0);
+    battery.pid = -1;
+    battery.out.close();
+}
+
+auto Bt::update_battery() -> void {
+    if(battery.pid < 0) {
+        return;
+    }
+    const auto take = [this](const std::string& l) {
+        LOG_INFO(logger, "bt: {}", l);
+        const auto w = split(l, 3);
+        if(w.size() == 3 && w[0] == "battery" && w[1] == battery.addr) {
+            auto v = 0;
+            if(std::from_chars(w[2].data(), w[2].data() + w[2].size(), v).ec == std::errc() && v >= 0 && v <= 100) {
+                battery.percent = v;
             }
         }
+    };
+    read_lines(battery.out.as_handle(), battery.line, take);
+    auto status = 0;
+    if(const auto r = waitpid(battery.pid, &status, WNOHANG); r == battery.pid || r < 0) {
+        read_lines(battery.out.as_handle(), battery.line, take);
+        battery.pid = -1;
+        battery.out.close();
+    } else if(double(ticks_ns() - battery.started) * 1e-9 > battery_timeout_s) {
+        LOG_WARN(logger, "bt: battery took too long");
+        kill_battery();
     }
 }
 
 auto Bt::update() -> void {
+    update_battery();
     if(!running()) {
         if(want_list || (!listed && !script.empty() && double(ticks_ns() - list_failed) * 1e-9 > list_retry_s)) {
             start_list();
@@ -265,4 +332,5 @@ auto Bt::finish(const int code) -> void {
 
 Bt::~Bt() {
     kill_child();
+    kill_battery();
 }

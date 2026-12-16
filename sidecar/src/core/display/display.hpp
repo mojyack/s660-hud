@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 
 #include <EGL/egl.h>
 #include <coop/generator.hpp>
@@ -25,6 +26,10 @@ struct Display {
     coop::SingleEvent                                presented;
     std::function<void(uint32_t code, bool pressed)> on_key;   // linux input key code (KEY_*), press / release
     std::function<void()>                            on_close; // window closed by the user
+    // an external keyboard's input device (USB, Bluetooth) started / stopped being read (kms only).
+    // group: the physical device (a Bluetooth address, or the USB port), shared by its input devices;
+    // name: the device's (the HID name, e.g. "Free3-C" for "Free3-C Keyboard")
+    std::function<void(const std::string& group, const std::string& name, bool present)> on_keyboard;
 
     EGLDisplay egl_display = EGL_NO_DISPLAY;
     EGLContext egl_context = EGL_NO_CONTEXT;

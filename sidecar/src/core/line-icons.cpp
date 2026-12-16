@@ -133,6 +133,20 @@ auto shape(const LineIcon icon) -> Shape {
         v.insert(v.end(), {{-.34f, y0}, {-.21f, -.68f}, {.21f, -.68f}, {.34f, y0}});
         return {stroke(v), stroke(arc({0, .16f}, .32f, 0, 2 * pi_f, 32))};
     }
+    case LineIcon::keyboard: { // a rounded slab, a row of keys and the space bar
+        constexpr auto x0 = -.92f, x1 = .92f, y0 = -.58f, y1 = .58f, r = .2f;
+        auto           v = std::vector<FPoint>();
+        for(const auto& a : {arc({x1 - r, y0 + r}, r, -pi_f / 2, 0, 6), arc({x1 - r, y1 - r}, r, 0, pi_f / 2, 6),
+                             arc({x0 + r, y1 - r}, r, pi_f / 2, pi_f, 6), arc({x0 + r, y0 + r}, r, pi_f, pi_f * 3 / 2, 6)}) {
+            v.insert(v.end(), a.begin(), a.end());
+        }
+        v.push_back(v.front());
+        auto s = Shape{stroke(v), stroke({{-.36f, .27f}, {.36f, .27f}})};
+        for(const auto x : {-.54f, -.18f, .18f, .54f}) {
+            s.push_back(disc({x, -.18f}, .1f));
+        }
+        return s;
+    }
     case LineIcon::count:
         break;
     }

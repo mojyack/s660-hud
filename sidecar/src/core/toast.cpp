@@ -83,6 +83,10 @@ auto Toasts::draw(const Renderer& r, TextCache& text) -> void {
             r.set_alpha(alpha);
         } else if(pk < 1) {
             draw_line_icon(r, t.icon, 26, ix, iy, with_a(t.accent, a * (1 - pk)));
+            if(t.slashed) {
+                draw_line_icon(r, LineIcon::slash_gap, 26, ix, iy, with_a(with_a(glass::fill, 255.f / glass::fill.a), a * (1 - pk)));
+                draw_line_icon(r, LineIcon::slash, 26, ix, iy, with_a(t.accent, a * (1 - pk)));
+            }
         }
         if(pk > 0) {
             batch.round_rect(ix - 18, iy - 18, 36, 36, 6, with_a({255, 255, 255}, a * pk));
@@ -90,11 +94,11 @@ auto Toasts::draw(const Renderer& r, TextCache& text) -> void {
         }
         const auto tx = bx + 54;
         if(t.sub.empty()) {
-            const auto title = text.fit(FontSize::sm, t.title, int(bw - 64));
+            const auto title = text.fit(FontSize::sm, t.title, Toasts::text_w);
             text.draw(FontSize::sm, title, tx, text.ink_top(FontSize::sm, title, iy), Align::left, with_a(colors::txt, a));
         } else {
-            text.draw(FontSize::sm, text.fit(FontSize::sm, t.title, int(bw - 64)), tx, text_top(text, FontSize::sm, by + 16), Align::left, with_a(colors::txt, a));
-            text.draw(FontSize::xs, text.fit(FontSize::xs, t.sub, int(bw - 64)), tx, text_top(text, FontSize::xs, by + 33), Align::left, with_a(colors::sub, a));
+            text.draw(FontSize::sm, text.fit(FontSize::sm, t.title, Toasts::text_w), tx, text_top(text, FontSize::sm, by + 16), Align::left, with_a(colors::txt, a));
+            text.draw(FontSize::xs, text.fit(FontSize::xs, t.sub, Toasts::text_w), tx, text_top(text, FontSize::xs, by + 33), Align::left, with_a(colors::sub, a));
         }
     }
 }

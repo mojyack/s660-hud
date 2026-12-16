@@ -72,6 +72,10 @@ auto se_name(const Se kind) -> const char* {
         return "key-noop";
     case Se::share:
         return "share";
+    case Se::kbd_on:
+        return "kbd-on";
+    case Se::kbd_off:
+        return "kbd-off";
     default:
         return "?";
     }
@@ -114,6 +118,11 @@ auto Sound::init(const bool open_device) -> void {
     note(pcm[size_t(Se::key_done)], rate, 0, pop(1200, 0.30, 0.06, 60));
     note(pcm[size_t(Se::key_noop)], rate, 0.00, pop(220, 0.40, 0.10, 28));
     note(pcm[size_t(Se::key_noop)], rate, 0.11, pop(196, 0.40, 0.10, 28));
+    // the keyboard came / went: the keys' pop voice, a rising / falling fifth
+    note(pcm[size_t(Se::kbd_on)], rate, 0.00, pop(660, 0.34, 0.08, 40));
+    note(pcm[size_t(Se::kbd_on)], rate, 0.09, pop(990, 0.34, 0.12, 30));
+    note(pcm[size_t(Se::kbd_off)], rate, 0.00, pop(990, 0.34, 0.08, 40));
+    note(pcm[size_t(Se::kbd_off)], rate, 0.09, pop(660, 0.34, 0.12, 30));
 
     // --- device ---
     if(!open_device) {

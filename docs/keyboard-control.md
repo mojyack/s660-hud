@@ -14,6 +14,9 @@ The one in use: a 3-key Bluetooth mini keyboard (HanLinYue Free3, running the fr
 - Key presses while not connected are dropped: the press that wakes it or brings the connection back is lost.
 - Its pairing mode: power + k1 for 3 s (it forgets the slot's bond and blinks blue). Advertises as a keyboard (appearance 0x03C1).
 - Car mode: `docs/os-image.md` "Bluetooth"; the app picks up keyboards as they come and go (`kms.cpp`, inotify on `/dev/input`).
+- It has no way to end the link: when it sleeps (no key for 30 min), is switched off or goes out of range, the host drops the link
+  after the supervision timeout (6 s; HCI 0x08 Connection Timeout, BlueZ `org.bluez.Reason.Timeout`), so the three look the same.
+  On a wake press the input devices come about 0.7 s after the link is up (encrypted ~0.1 s, then the HID setup); BlueZ has its battery level (Battery Service) just before.
 
 ## Pairing
 From the phone UI (Home -> "キー操作": `phone-ui.md`) in either mode, or `sh os/bt.sh ...` in normal mode.
@@ -31,7 +34,27 @@ One Bluetooth keyboard at a time: pairing a new one removes the others once it s
   `ok ADDR NAME`, then `removed ADDR` for each other paired device. A device paired here before (it forgot this host) loses its old keys first
   and is scanned for again. Keyboards that need a PIN (legacy pairing) are not supported.
 - `bt.sh remove ADDR`: `removed ADDR`. Failures: `fail nobluetooth` / `fail failed`.
+- `bt.sh battery ADDR`: `battery ADDR PERCENT` from `bluetoothctl info`, nothing if the device does not tell it; only the query (no bluetoothd start, no power on).
+  Run at each connection ("Connection") as a second child beside the one above (`Bt::start_battery`), killed after 2 s.
 - Connected: an input device whose `uniq` (`/sys/class/input/input*/uniq`) is the device's address (any display mode).
+
+## Connection
+A toast tells when the keys start and stop reaching the app, so the user knows before a press whether it acts or only wakes the keyboard.
+
+| When | Title | Sub line | Icon | Sound |
+|---|---|---|---|---|
+| a keyboard's first input device is read | キー操作 有効 | `<name> <battery>%` (no level: the name only) | keyboard, white | kbd-on: a rising fifth |
+| its last one is gone | キー操作 無効 | `<name>` | keyboard slashed, grey | kbd-off: a falling fifth |
+
+- Any external keyboard (Bluetooth, USB), from kms (`Display::on_keyboard`): its input devices with keys, grouped by the Bluetooth address
+  (`uniq`) or the USB port (`phys` without `/inputN`); built-in ones (power button, HDMI CEC) are left out. Name: the HID device's
+  (`HID_NAME`, the bluetoothctl name for a Bluetooth keyboard: "Free3-C" for "Free3-C Keyboard"), else the input device's.
+  Wayland and headless report none (`--script` `kbd add|remove GROUP NAME` stands in for kms).
+- The startup's keyboards are told too. A disconnect comes 6 s after the keyboard stopped (the supervision timeout; "Device"): a press in between is lost unannounced.
+- Battery: for a Bluetooth keyboard the connect toast waits for `bt.sh battery` (at most 1 s, `App::kbd_battery_wait_s`, `real_now`);
+  one gone before then gets only the disconnect toast.
+- A long name is cut ("…"), the level stays. 4 s, the usual toast (`hu-ui.md` "Toasts").
+- Code: `App::on_keyboard` / `show_kbd_toast` / `update_kbd_toast`; the log line `keyboard toast: TITLE / SUB`. Test: `tests/kbd-toast/run.sh [BUILD_DIR]`.
 
 ## Keys
 K1 / K2 / K3 are evdev key codes, `Z` / `X` / `C` (44 / 45 / 46) by default, saved in `settings.json` (`keys`).

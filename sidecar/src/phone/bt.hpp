@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,22 @@ struct Bt {
         return pid > 0;
     }
 
+    // a connected device's battery level (`bt.sh battery`), its own child beside the one above;
+    // asked when the device connects (docs/keyboard-control.md "Connection")
+    static constexpr auto battery_timeout_s = 2.0;
+    struct Battery {
+        std::string        addr;
+        std::optional<int> percent; // nullopt: not told (yet)
+        pid_t              pid = -1;
+        FileDescriptor     out;
+        std::string        line;
+        uint64_t           started = 0; // ticks_ns()
+    };
+    Battery battery;
+
+    auto start_battery(const std::string& addr) -> bool; // stops a query still running
+    auto battery_done() const -> bool;
+
     ~Bt();
 
   private:
@@ -77,6 +94,8 @@ struct Bt {
     auto preempt() -> bool;
     auto run(Op o, const char* cmd, const std::string& arg) -> bool;
     auto kill_child() -> void;
+    auto kill_battery() -> void;
+    auto update_battery() -> void;
     auto handle_line(const std::string& l) -> void;
     auto finish(int code) -> void;
     auto drain() -> void;

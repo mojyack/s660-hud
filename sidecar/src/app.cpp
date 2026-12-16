@@ -228,10 +228,72 @@ auto App::create_display() -> bool {
     }
     // KMS: 480x272 -> the whole output (the HU's 720x480, which it maps back
     // onto its 480x272 panel); a window keeps an integer scale
-    stretch           = opts.display != DisplayMode::wayland;
-    display->on_key   = [this](const uint32_t code, const bool pressed) { on_key(code, pressed); };
-    display->on_close = [this] { quit(); };
+    stretch              = opts.display != DisplayMode::wayland;
+    display->on_key      = [this](const uint32_t code, const bool pressed) { on_key(code, pressed); };
+    display->on_close    = [this] { quit(); };
+    display->on_keyboard = [this](const std::string& group, const std::string& name, const bool present) { on_keyboard(group, name, present); };
     return true;
+}
+
+auto App::on_keyboard(const std::string& group, const std::string& name, const bool present) -> void {
+    if(!present && !keyboards.contains(group)) {
+        return;
+    }
+    auto& g = keyboards[group];
+    g.devices += present ? 1 : -1;
+    if(g.devices != (present ? 1 : 0)) {
+        return; // another input device of the same keyboard
+    }
+    if(present) {
+        g.name = name;
+    }
+    const auto label = g.name;
+    if(!present) {
+        keyboards.erase(group);
+    }
+    LOG_INFO(logger, "keyboard {} ({}): {}", label, group, present ? "connected" : "disconnected");
+    if(kbd_toast && kbd_toast->group == group) {
+        kbd_toast.reset(); // gone before its battery level came: only the disconnect
+    }
+    // a Bluetooth device (the group is its address) may tell its battery level
+    const auto bt_addr = group.size() == 17 && group[2] == ':' && group[14] == ':';
+    if(present && bt_addr && !phone.bt.script.empty() && phone.bt.start_battery(group)) {
+        if(kbd_toast) {
+            show_kbd_toast(kbd_toast->name, true, std::nullopt); // another one's query was cut
+        }
+        kbd_toast = KeyboardToast{group, label, real_now};
+        return;
+    }
+    show_kbd_toast(label, present, std::nullopt);
+}
+
+// "キー操作 有効" / "キー操作 無効" (the phone's キー操作), the device and its battery level below
+auto App::show_kbd_toast(const std::string& name, const bool present, const std::optional<int> battery) -> void {
+    // a long name is cut, the level stays
+    const auto level = battery ? std::format(" {}%", *battery) : std::string();
+    const auto title = std::string(present ? "キー操作 有効" : "キー操作 無効");
+    auto       sub   = text.fit(FontSize::xs, name, Toasts::text_w - text.width(FontSize::xs, level)) + level;
+    LOG_INFO(logger, "keyboard toast: {} / {}", title, sub);
+    toasts.show(Toast{.title    = title,
+                      .sub      = std::move(sub),
+                      .icon     = LineIcon::keyboard,
+                      .accent   = present ? colors::txt : colors::sub,
+                      .duration = 4,
+                      .slashed  = !present});
+    sound.play(present ? Se::kbd_on : Se::kbd_off, clock.sim_time);
+}
+
+// the connect toast waiting for the battery level: when the query ends, or after kbd_battery_wait_s without it
+auto App::update_kbd_toast() -> void {
+    if(!kbd_toast) {
+        return;
+    }
+    const auto& b = phone.bt.battery;
+    if(b.addr == kbd_toast->group && !phone.bt.battery_done() && real_now - kbd_toast->at < kbd_battery_wait_s) {
+        return;
+    }
+    show_kbd_toast(kbd_toast->name, true, b.addr == kbd_toast->group ? b.percent : std::nullopt);
+    kbd_toast.reset();
 }
 
 auto App::on_key(const uint32_t code, const bool pressed) -> void {
@@ -312,6 +374,7 @@ auto App::signal_task() -> coop::Async<void> {
 // one entry per line, '#' to the end of the line is a comment:
 //   <sim_sec> <key>                      a key press (handle_key)
 //   <sim_sec> code <N>                   a press and release of the evdev code N (on_key)
+//   <sim_sec> kbd add|remove GROUP NAME  an external keyboard's input device came / went (on_keyboard)
 //   <sim_sec> <METHOD> <path> [json]     a phone API call (GET / POST / PUT / DELETE)
 // entries at the same time run in file order
 auto App::load_script(const std::string& path) -> void {
@@ -349,6 +412,14 @@ auto App::run_script_entry(const std::string& cmd) -> void {
         ss >> code;
         on_key(code, true);
         on_key(code, false);
+        return;
+    }
+    if(method == "kbd") {
+        // "kbd add GROUP NAME" / "kbd remove GROUP NAME": an input device of an external keyboard (on_keyboard)
+        auto op = std::string(), group = std::string(), name = std::string();
+        ss >> op >> group >> std::ws;
+        std::getline(ss, name);
+        on_keyboard(group, name, op == "add");
         return;
     }
     if(method != "GET" && method != "POST" && method != "PUT" && method != "DELETE") {
@@ -798,6 +869,7 @@ auto App::frame(const double real_dt) -> void {
     real_now += real_dt;
     phone.expire_share();
     phone.bt.update();
+    update_kbd_toast();
     if(key_learn && real_now - key_learn_at > key_learn_s) {
         learn_key(std::nullopt);
     }

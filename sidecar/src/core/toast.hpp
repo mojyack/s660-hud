@@ -16,9 +16,10 @@ struct Toast {
     std::string sub;
     LineIcon    icon     = LineIcon::check;
     Color       accent   = colors::green;
-    double      duration = 6;  // seconds
-    GLuint      image    = 0;  // a picture instead of the icon (the music cover; set while shown)
-    int         key      = -1; // the caller's tag (the music cover's album)
+    double      duration = 6;     // seconds
+    bool        slashed  = false; // the icon struck through (a gap cut around the slash): off, gone
+    GLuint      image    = 0;     // a picture instead of the icon (the music cover; set while shown)
+    int         key      = -1;    // the caller's tag (the music cover's album)
     // draws the icon instead of `icon` (the nav's maneuver arrow): queues into b
     // a mark about `size` px centred at (cx, cy); the toast flushes it with its opacity
     std::function<void(GeomBatch& b, float cx, float cy, float size)> paint;
@@ -42,6 +43,7 @@ struct Toasts {
     static constexpr auto in_s    = 0.35; // entry motion (s)
     static constexpr auto out_s   = 0.3;  // exit motion, within the duration
     static constexpr auto empty_s = 0.15; // the empty gauge stays this long before the exit
+    static constexpr auto text_w  = 206;  // px for the title / sub line (longer ones end in "…")
     GeomBatch             batch;
 
     auto show(Toast t) -> uint64_t;

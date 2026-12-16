@@ -25,6 +25,7 @@ enum class LineIcon {
     minus,      // zoom out
     pin,        // a map pin: a shared place
     camera,     // an enforcement point (a speed camera, a past place of enforcement)
+    keyboard,   // the key control's keyboard
     count,
 };
 

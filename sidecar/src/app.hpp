@@ -3,6 +3,7 @@
 #include <csignal>
 #include <cstdint>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -115,6 +116,20 @@ struct App {
     std::array<KeyGestureDetector, 3> key_gestures;
     std::optional<size_t>             key_learn;        // the next press goes to this button (no action)
     double                            key_learn_at = 0; // real_now
+    // external keyboards (Display::on_keyboard): input devices read per group; a toast and a sound when
+    // a group's first one comes or its last one goes (docs/keyboard-control.md "Connection")
+    struct KeyboardGroup {
+        int         devices = 0; // input devices read
+        std::string name;        // the first one's (the toasts')
+    };
+    std::map<std::string, KeyboardGroup> keyboards;
+    // a Bluetooth keyboard's connect toast waits for its battery level (Bt::start_battery), at most this long
+    static constexpr auto kbd_battery_wait_s = 1.0;
+    struct KeyboardToast {
+        std::string group, name;
+        double      at = 0; // real_now
+    };
+    std::optional<KeyboardToast> kbd_toast;
 
     bool running = true;
 
@@ -160,6 +175,9 @@ struct App {
     auto handle_key(const std::string& key) -> void;
     // a key from a keyboard (or a --script "code" line), press and release
     auto on_key(uint32_t code, bool pressed) -> void;
+    auto on_keyboard(const std::string& group, const std::string& name, bool present) -> void;
+    auto show_kbd_toast(const std::string& name, bool present, std::optional<int> battery) -> void;
+    auto update_kbd_toast() -> void;
     // false: not three distinct codes
     auto set_key_codes(const std::array<uint32_t, 3>& codes) -> bool;
     auto learn_key(std::optional<size_t> button) -> void;

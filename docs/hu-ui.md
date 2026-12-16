@@ -39,7 +39,8 @@ A short notification over any screen: an icon (or a picture: the music cover; or
 - In: slides in from the left in 0.35 s. Out: fades in 0.3 s while dropping 8 px. Height 50 px (on one line the text is aligned to the icon's height).
 - The gauge is a thin line at the bottom, shrinking from the right; it empties before the exit, stays empty 0.15 s, then the toast leaves
   (the last 2 px fade so the round cap does not linger as a dot).
-- Users: arrival, the track (`music-hu.md`), guidance / reroute / enforcement on the other screens (`nav.md`, `enforcement.md`), shared places (60 s, pin icon, `keyboard-control.md`), key feedback.
+- A title or sub line longer than the card ends in "…". `Toast::slashed` strikes the icon through (a gap cut around the slash, as the nav's chips): off / gone.
+- Users: arrival, the track (`music-hu.md`), guidance / reroute / enforcement on the other screens (`nav.md`, `enforcement.md`), shared places (60 s, pin icon, `keyboard-control.md`), key feedback, the keyboard's connection (`keyboard-control.md` "Connection").
 
 ## Sounds (`core/sound.*`)
 - One stereo 48 kHz stream (the HU is silent at 44.1 kHz) written by an audio thread; never stops (silence when idle). Music mixes under it (`music-hu.md`).
@@ -58,4 +59,5 @@ A short notification over any screen: an icon (or a picture: the music cover; or
   | enf_first / enf_over | enforcement warning (`enforcement.md`) | alternating E6 / C6 |
   | key_done / key_noop | key feedback (`keyboard-control.md`) | a pop ~1.2 kHz with a pitch drop (60 ms) / two low pops A3, G3 |
   | share | a place was shared from the phone | E6 -> A6, short rising |
+  | kbd_on / kbd_off | the key control's keyboard connected / disconnected (`keyboard-control.md`) | the key pop, 660 -> 990 Hz / 990 -> 660 Hz |
 - Music is ducked while an effect plays.

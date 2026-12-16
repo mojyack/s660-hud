@@ -31,6 +31,8 @@ enum class Se {
     key_done,  // a key of the key control did something
     key_noop,  // ... did nothing (at the end, nothing to do)
     share,     // a place was shared from the phone
+    kbd_on,    // the key control's keyboard connected (its keys work)
+    kbd_off,   // ... disconnected (the next press only brings it back)
     count,
 };
 
