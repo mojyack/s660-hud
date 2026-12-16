@@ -10,7 +10,7 @@ add_project_arguments('-Wno-missing-field-initializers', language: 'cpp')
 
 # cutil / cutil-macros: header-only, via the src/util and src/macros symlinks (submod)
 json_dep = dependency('nlohmann_json')
-coop_dep = dependency('coop', version: ['>=1.3.1', '<1.4.0'])
+coop_dep = dependency('coop', version: ['>=2.0.0', '<2.1.0'])
 
 # the protocol codec and the socket client: also compiled into the app (sidecar/meson.build)
 protocol_files = files(

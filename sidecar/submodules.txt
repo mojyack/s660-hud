@@ -1,3 +1,3 @@
 cutil https://github.com/mojyack/cutil.git 8d0babcd064100af203599bc74d59204404ef8f3
 cutil-macros https://github.com/mojyack/cutil-macros.git e3d95d06be45548f4bd5a195a6c9a54a7b24f072
-towl https://github.com/mojyack/towl.git 93b9e027117001ee32c9e6bd18e06cb8c3854080
+towl https://github.com/mojyack/towl.git 0f24d03e7a4a3df41aa72d9833af242f39248833

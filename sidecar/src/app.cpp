@@ -967,13 +967,16 @@ auto App::run() -> int {
     }
     runner.push_task(phone.persist_task(), &persist_events);
     runner.push_task(main_loop());
-    runner.run();
+    const auto ok = runner.run();
+    if(!ok) {
+        LOG_ERROR(logger, "coop runner deadlocked");
+    }
     // always keep the final frame in a recording (e.g. the arrival screen)
     if(!opts.record_dir.empty() && frame_no > 0 && last_recorded != frame_no - 1) {
         record_frame();
     }
     LOG_INFO(logger, "run finished at sim t={:.2f}, {} frames", clock.sim_time, frame_no);
-    return 0;
+    return ok ? 0 : 1;
 }
 
 // One frame per iteration. On a screen, swap() returns at once and the loop

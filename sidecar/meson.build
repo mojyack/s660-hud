@@ -17,7 +17,7 @@ deps = [
     dependency('glesv2'),
     dependency('gbm'),
     dependency('libdrm'),
-    dependency('coop', version: ['>=1.3.1', '<1.4.0']),
+    dependency('coop', version: ['>=2.0.0', '<2.1.0']),
     dependency('nlohmann_json'),
     dependency('vorbisfile'),
     dependency('vorbis'),

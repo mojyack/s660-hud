@@ -153,13 +153,16 @@ auto Daemon::run() -> int {
             co::cancel(c.writer);
         }
     }(this, sfd.as_handle(), &quit, &main_handles));
-    r.run();
+    const auto ok = r.run();
+    if(!ok) {
+        LOG_ERROR(logger, "coop runner deadlocked");
+    }
     bulk.close();
     rec_close();
     unlink(opts.sock_path.data());
     // the gadget stays configured (bound) so a restarted ftavnd finds it; ep0
     // closing takes the function away
-    return 0;
+    return ok ? 0 : 1;
 }
 
 auto main(const int argc, char** const argv) -> int {
