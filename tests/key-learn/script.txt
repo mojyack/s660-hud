@@ -1,0 +1,20 @@
+# assigning keys from the phone (docs/keyboard-control.md "Keys"): POST /keys/learn, then the next key
+# press from a keyboard ("code N": evdev codes; Z / X / C = 44 / 45 / 46 at start). run.sh compares the
+# app's "key K.." / "key learn" lines and the scripted calls that failed with the "#=" comments, in order
+1 POST /keys/learn {"k":2}              #= key learn: K2
+2 code 30                               #= key K2 = 30
+# a key of another button: the two swap (K1 = 30, K2 = 44)
+3 POST /keys/learn {"k":1}              #= key learn: K1
+4 code 30                               #= key K1 = 30
+5 PUT /settings {"keys":[30,30,46]}     #= PUT /settings: 400
+6 PUT /settings {"keys":[30,44]}        #= PUT /settings: 400
+7 POST /keys/learn {"k":4}              #= POST /keys/learn: 400
+# no key: the wait ends after 15 s
+8 POST /keys/learn {"k":3}              #= key learn: K3
+# 23: key learn: off                    #= key learn: off
+30 PUT /settings {"keys":[44,45,46]}
+31 POST /keys/learn {"k":2}             #= key learn: K2
+32 DELETE /keys/learn                   #= key learn: off
+# K3 is C again (46): learning it to X (45) swaps them back
+33 POST /keys/learn {"k":3}             #= key learn: K3
+34 code 45                              #= key K3 = 45

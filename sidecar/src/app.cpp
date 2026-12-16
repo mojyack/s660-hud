@@ -189,16 +189,16 @@ auto App::init(const Options& o) -> bool {
             LOG_WARN(logger, "phone: http server not started, continuing without the web ui");
         }
         // the repo's when run from a build dir, else the installed one (os/install-car.sh)
-        auto bt_pair = opts.bt_pair;
-        for(const auto& p : {(std::filesystem::path(exe_dir()) / ".." / ".." / "os" / "pair-bt.sh").lexically_normal().string(), std::string("/usr/lib/s660/pair-bt.sh")}) {
-            if(bt_pair.empty() && std::filesystem::exists(p)) {
-                bt_pair = p;
+        auto bt_script = opts.bt_script;
+        for(const auto& p : {(std::filesystem::path(exe_dir()) / ".." / ".." / "os" / "bt.sh").lexically_normal().string(), std::string("/usr/lib/s660/bt.sh")}) {
+            if(bt_script.empty() && std::filesystem::exists(p)) {
+                bt_script = p;
             }
         }
-        if(std::filesystem::exists(bt_pair)) {
-            phone.bt.script = bt_pair;
+        if(std::filesystem::exists(bt_script)) {
+            phone.bt.script = bt_script;
         }
-        LOG_INFO(logger, "phone: free3 pairing: {}", phone.bt.script.empty() ? "none" : phone.bt.script);
+        LOG_INFO(logger, "phone: bluetooth: {}", phone.bt.script.empty() ? "none" : phone.bt.script);
     }
 
     if(opts.headless) {
@@ -228,23 +228,55 @@ auto App::create_display() -> bool {
     }
     // KMS: 480x272 -> the whole output (the HU's 720x480, which it maps back
     // onto its 480x272 panel); a window keeps an integer scale
-    stretch         = opts.display != DisplayMode::wayland;
-    display->on_key = [this](const uint32_t code, const bool pressed) {
-        constexpr auto gesture_keys = std::array{KEY_Z, KEY_X, KEY_C};
-        if(const auto it = std::ranges::find(gesture_keys, code); it != gesture_keys.end()) {
-            auto&      d   = key_gestures[size_t(it - gesture_keys.begin())];
-            const auto now = ticks_ns() * 1e-9;
-            if(!pressed) {
-                d.release(now);
-            } else if(const auto g = d.press(now)) {
-                key_action(KeyButton(it - gesture_keys.begin()), *g);
-            }
-        } else if(const auto name = key_name(code); pressed && !name.empty()) {
-            handle_key(std::string(name));
-        }
-    };
+    stretch           = opts.display != DisplayMode::wayland;
+    display->on_key   = [this](const uint32_t code, const bool pressed) { on_key(code, pressed); };
     display->on_close = [this] { quit(); };
     return true;
+}
+
+auto App::on_key(const uint32_t code, const bool pressed) -> void {
+    if(key_learn && pressed && code != 0) {
+        auto codes = key_codes;
+        // the key of another button: the two swap
+        if(const auto it = std::ranges::find(codes, code); it != codes.end()) {
+            *it = codes[*key_learn];
+        }
+        codes[*key_learn] = code;
+        LOG_INFO(logger, "key K{} = {}", *key_learn + 1, code);
+        set_key_codes(codes);
+        key_learn = std::nullopt;
+        sound.play(Se::key_done, clock.sim_time);
+        return;
+    }
+    if(const auto it = std::ranges::find(key_codes, code); it != key_codes.end()) {
+        auto&      d   = key_gestures[size_t(it - key_codes.begin())];
+        const auto now = ticks_ns() * 1e-9;
+        if(!pressed) {
+            d.release(now);
+        } else if(const auto g = d.press(now)) {
+            key_action(KeyButton(it - key_codes.begin()), *g);
+        }
+    } else if(const auto name = key_name(code); pressed && !name.empty()) {
+        handle_key(std::string(name));
+    }
+}
+
+auto App::set_key_codes(const std::array<uint32_t, 3>& codes) -> bool {
+    const auto ok = [](const uint32_t c) { return c > 0 && c <= KEY_MAX; };
+    ensure(std::ranges::all_of(codes, ok) && codes[0] != codes[1] && codes[1] != codes[2] && codes[0] != codes[2]);
+    if(codes != key_codes) {
+        key_codes    = codes;
+        key_gestures = {}; // a key held across the change would be stuck
+    }
+    return true;
+}
+
+auto App::learn_key(const std::optional<size_t> button) -> void {
+    if(button != key_learn) {
+        LOG_INFO(logger, "key learn: {}", button ? std::format("K{}", *button + 1) : "off");
+    }
+    key_learn    = button;
+    key_learn_at = real_now;
 }
 
 auto App::hu_screen() const -> Screen {
@@ -279,6 +311,7 @@ auto App::signal_task() -> coop::Async<void> {
 
 // one entry per line, '#' to the end of the line is a comment:
 //   <sim_sec> <key>                      a key press (handle_key)
+//   <sim_sec> code <N>                   a press and release of the evdev code N (on_key)
 //   <sim_sec> <METHOD> <path> [json]     a phone API call (GET / POST / PUT / DELETE)
 // entries at the same time run in file order
 auto App::load_script(const std::string& path) -> void {
@@ -310,6 +343,14 @@ auto App::run_script_entry(const std::string& cmd) -> void {
     auto ss     = std::istringstream(cmd);
     auto method = std::string();
     ss >> method;
+    if(method == "code") {
+        // "code N": a press and release of the evdev code N, as from a keyboard (the gestures run on real time)
+        auto code = uint32_t(0);
+        ss >> code;
+        on_key(code, true);
+        on_key(code, false);
+        return;
+    }
     if(method != "GET" && method != "POST" && method != "PUT" && method != "DELETE") {
         handle_key(cmd);
         return;
@@ -344,7 +385,7 @@ auto App::handle_key(const std::string& key) -> void {
         running = false;
         LOG_INFO(logger, "key {}: quit", key);
     } else if(key.size() == 1 && key[0] >= '1' && key[0] <= '9') {
-        // the Free3's codes: 1-3 left, 4-6 center, 7-9 right; tap / double tap / hold each
+        // the key control's codes: 1-3 left, 4-6 center, 7-9 right; tap / double tap / hold each
         const auto i = key[0] - '1';
         key_action(KeyButton(i / 3), KeyGesture(i % 3));
     } else if(!screen_key(key) && !music_key(key) && !hud_key(key) && !nav.handle_key(key)) {
@@ -757,8 +798,11 @@ auto App::frame(const double real_dt) -> void {
     real_now += real_dt;
     phone.expire_share();
     phone.bt.update();
+    if(key_learn && real_now - key_learn_at > key_learn_s) {
+        learn_key(std::nullopt);
+    }
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
-    // Z / X / C gestures in real time: fast-forward / pause don't change them
+    // the key control's gestures in real time: fast-forward / pause don't change them
     const auto key_now = ticks_ns() * 1e-9;
     for(auto i = 0uz; i < key_gestures.size(); i += 1) {
         if(const auto g = key_gestures[i].update(key_now)) {

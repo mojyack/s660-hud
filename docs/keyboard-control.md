@@ -1,26 +1,46 @@
-# Key control (Free3)
+# Key control
 
-Operating the HU without opening the phone: a 3-key Bluetooth mini keyboard (HanLinYue Free3, running the freex firmware).
+Operating the HU without opening the phone: three keys K1 / K2 / K3 (left / center / right) of a keyboard.
+Any keyboard works (Bluetooth: one paired at a time, from the phone UI); which keys they are is set from the phone ("Keys").
 Each key has single tap / double tap / long hold, told apart by the app (`KeyGestureDetector`) from the key's press and release.
 
 ## Device
+The one in use: a 3-key Bluetooth mini keyboard (HanLinYue Free3, running the freex firmware).
 - The Free3 runs the freex firmware (re-pico `subprojects/freex`). Its keys are set to plain keyboard keys `Z` / `X` / `C`
   (left / center / right) on the press trigger: press and release come as the key goes down and up, so the app's detector does all the gesture work.
 - Bluetooth LE (HoG, Just Works). The slide switch picks one of three slots (`Free3-A` .. `Free3-C`), each with its own address and one bond:
   each host (the Zero 2W, the Pi 5) needs its own slot. A slot accepts pairing while it has no bond, or in the pairing mode (power + k1).
-- The keys come on the `Free3-<slot> Keyboard` input device; its other input devices (consumer, mouse, touch) have no Z / X / C and are ignored.
+- The keys come on the `Free3-<slot> Keyboard` input device; its consumer control device (media keys) is read too; mouse and touch are not.
 - Key presses while not connected are dropped: the press that wakes it or brings the connection back is lost.
+- Its pairing mode: power + k1 for 3 s (it forgets the slot's bond and blinks blue). Advertises as a keyboard (appearance 0x03C1).
 - Car mode: `docs/os-image.md` "Bluetooth"; the app picks up keyboards as they come and go (`kms.cpp`, inotify on `/dev/input`).
 
 ## Pairing
-From the phone UI (Home, "キー操作（Free3）": `phone-ui.md`) in either mode, or `sh os/pair-bt.sh` in normal mode.
-Put the Free3 in the pairing mode first (power + k1 for 3 s: it forgets the slot's bond and blinks blue).
-- The app runs the script (`os/pair-bt.sh` of the repo when run from a build dir, else `/usr/lib/s660/pair-bt.sh`; `--bt-pair PATH`) as a child,
-  reads its progress lines (`scan` / `pair ADDR NAME` / `ok ADDR NAME` / `fail REASON`) every frame and kills it (its process group) on cancel or after 150 s.
-- The script: `scan le` for 6 s, up to 10 times (60 s), then `pair` with the `NoInputNoOutput` agent (Just Works) and `trust` (bluetoothd connects it whenever it advertises).
-- Which Free3: a `Free3*` that advertises and is not paired here; else one paired here that advertises in two scans and is not connected,
-  i.e. one that forgot this host (its old keys are removed first). A working bond is connected as soon as it advertises, so it is never picked.
-  bluetoothctl prints an advertiser only when its RSSI changes, so a Free3 is not in every scan.
+From the phone UI (Home -> "キー操作": `phone-ui.md`) in either mode, or `sh os/bt.sh ...` in normal mode.
+One Bluetooth keyboard at a time: pairing a new one removes the others once it succeeds (a failed pairing keeps the old one).
+- The app runs the script (`os/bt.sh` of the repo when run from a build dir, else `/usr/lib/s660/bt.sh`; `--bt-script PATH`) as a child, one at a time
+  (`Bt`, `sidecar/src/phone/bt.*`), reads its lines every frame and kills it (its process group) on cancel or after 150 s.
+  A scan or a pairing stops when another one starts; a remove is never cut.
+- `bt.sh list`: `dev ADDR NAME` per paired device. At start (again every 10 s until bluetoothd answers) and after every pair / remove;
+  it never starts bluetoothd (`scan` / `pair` / `remove` start the systemd service in normal mode).
+- `bt.sh scan`: `bluetoothctl --timeout 60 scan on` (LE and BR/EDR). `found ADDR KIND NAME` for each named device that is not connected,
+  when first seen and again when its name / icon / UUIDs change (the app keeps one entry per address). KIND from `bluetoothctl info`:
+  `keyboard` (icon input-keyboard), `input` (another input-* icon or the HID service), `other`. Unnamed devices (most LE advertisers) are left out.
+  bluetoothctl prints an advertiser only when something about it changes, so a device is not printed at every advertisement.
+- `bt.sh pair ADDR`: `pair ADDR NAME`, then `pair` with the `NoInputNoOutput` agent (Just Works) and `trust` (bluetoothd connects it whenever it advertises),
+  `ok ADDR NAME`, then `removed ADDR` for each other paired device. A device paired here before (it forgot this host) loses its old keys first
+  and is scanned for again. Keyboards that need a PIN (legacy pairing) are not supported.
+- `bt.sh remove ADDR`: `removed ADDR`. Failures: `fail nobluetooth` / `fail failed`.
+- Connected: an input device whose `uniq` (`/sys/class/input/input*/uniq`) is the device's address (any display mode).
+
+## Keys
+K1 / K2 / K3 are evdev key codes, `Z` / `X` / `C` (44 / 45 / 46) by default, saved in `settings.json` (`keys`).
+- The phone's key row (`POST /keys/learn {k}`) makes the app wait for a key: the next press from any keyboard becomes that button's
+  (logged `key K<n> = <code>`, `Se::key_done`), with no action. A key another button has: the two swap. The wait ends after 15 s (`App::key_learn_s`, `real_now`),
+  on `DELETE /keys/learn`, or when the phone leaves the screen.
+- kms reads every input device with keys (keyboards, consumer controls, remotes): any EV_KEY code below `BTN_MISC` or from `KEY_OK` to `BTN_DPAD_UP`
+  (mice, touch and game pads have only buttons). A mapped key goes to the gestures; any other key to the dev keys (`sidecar/README.md`), press only.
+- Test: `tests/key-learn/run.sh [BUILD_DIR]` (`--script` `code N` lines: a press and release of the code N).
 
 ## Assignment
 Tap actions depend on the HU screen; double tap and hold do the same on every screen (usable without looking).
@@ -69,7 +89,7 @@ A shared place is deleted 60 s after it arrives (real time), so a forgotten shar
 
 ## Implementation
 - Codes: `1`..`9` = (left, center, right) x (tap, double tap, hold): `1` left tap, `2` left double, `3` left hold, `4` center tap, ... `9` right hold.
-  The same names on the dev keyboard (kms / wayland) and in `--script` lines (tests skip the timing with them; the Free3 sends Z / X / C).
+  The same names on the dev keyboard (kms / wayland) and in `--script` lines (tests skip the timing with them; the keyboard sends K1 / K2 / K3).
   The search option dev keys moved off `1`..`3` to `T` (tolls), `W` (winding), `I` (wide).
 - `App::key_action(KeyButton, KeyGesture)` (`sidecar/src/app.cpp`) is the table, switched on `hu_screen()`;
   `App::route_action()` is the right hold. Starting guidance goes through `PhoneApi::guide_to()`, the body of `POST /dest`;
@@ -77,9 +97,8 @@ A shared place is deleted 60 s after it arrives (real time), so a forgotten shar
 - Every action logs `key <button> <gesture> on <screen>: <result>`, and shows / plays what it did (see "Feedback").
 - Test: `tests/key-control/run.sh [BUILD_DIR]` runs every cell with `--display none --script` and compares the log lines,
   each with the key sound it played (`SE key-done` / `SE key-noop` before it, or none).
-- `Z` / `X` / `C` = left / center / right: the Free3 and the dev keyboard (kms and wayland, not `--script`).
-  kms reads every input device with Z / X / C, hotplugged.
-  `Display::on_key(code, pressed)` passes press and release (kms drops auto repeat); other keys act on press only.
+- K1 / K2 / K3 = left / center / right (`App::key_codes`; "Keys"), from any keyboard (kms, hotplugged, and wayland; `--script` `code N`).
+  `Display::on_key(code, pressed)` passes press and release (kms drops auto repeat) to `App::on_key`; other keys act on press only.
   `KeyGestureDetector` (`sidecar/src/key-gesture.hpp`, one per key, independent) turns them into gestures in real time
   (`ticks_ns()`, so fast-forward and pause don't change them), then calls `key_action`:
   - hold: still down `hold_s` (0.5 s) after the press; fires while held

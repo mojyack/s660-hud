@@ -43,6 +43,8 @@ body {
     -webkit-text-size-adjust: 100%;
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+/* iOS Safari sends a tap on a non-button to the document's click handler only with a pointer cursor */
+[data-go], [data-act] { cursor: pointer; }
 svg { display: block; }
 
 /* ---------- simulated device chrome (gallery only) ---------- */
@@ -188,11 +190,29 @@ html.disc .conn .ng { display: inline; }
 .spinner { width: 40px; height: 40px; margin: 4px auto 10px; border-radius: 50%; border: 4px solid var(--dim); border-top-color: var(--cyan); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .err .ic { color: var(--orange); }
-.bt-keys { font-size: 14px; color: var(--sub); }
-.bt-msg { font-size: 17px; font-weight: 600; }
-.bt-msg:empty { display: none; }
-.bt-ok { color: var(--green); }
-.bt-ng { color: var(--orange); }
+/* keys */
+.kb-sum { font-size: 16px; }
+.kb-sum .none { color: var(--sub); font-size: 15px; }
+.kb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: 1px; background: var(--off); }
+.kb-dot.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.row .s.on { color: var(--green); }
+.row .link.danger { color: var(--red); }
+.row.dimmed .t { color: var(--sub); }
+.keycap { min-width: 44px; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); border-bottom-width: 3px;
+    background: #0a0f1b; display: grid; place-items: center; font-size: 15px; font-weight: 600; flex: none; white-space: nowrap; }
+.keycap.wait { border-color: var(--cyan); color: var(--cyan); animation: pulse 1s ease-in-out infinite; font-weight: 400; font-size: 14px; }
+.keycap.hit { border-color: var(--green); color: var(--green); }
+@keyframes pulse { 50% { opacity: .45; } }
+.kno { width: 36px; height: 36px; border-radius: 10px; background: var(--dim); display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--cyan); flex: none; }
+.row.learn { background: rgba(0, 220, 255, .08); box-shadow: inset 3px 0 0 var(--cyan); }
+.mini-spin { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--dim); border-top-color: var(--cyan); animation: spin 1s linear infinite; flex: none; }
+.scan-h { display: flex; align-items: center; justify-content: space-between; }
+.scan-h .mini-spin { width: 14px; height: 14px; border-width: 2px; }
+.msgbox { display: flex; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 14px; align-items: center; }
+.msgbox:empty { display: none; }
+.msgbox svg { width: 20px; height: 20px; flex: none; }
+.msgbox.ok { background: rgba(60, 255, 110, .1); color: var(--green); }
+.msgbox.ng { background: rgba(255, 150, 0, .1); color: var(--orange); }
 .progress-line { height: 4px; border-radius: 2px; background: var(--dim); overflow: hidden; margin-top: 12px; }
 .progress-line i { display: block; height: 100%; width: 40%; background: var(--cyan); animation: slide 1.4s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }

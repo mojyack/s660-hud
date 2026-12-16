@@ -8,7 +8,7 @@
 #include "core/render/text.hpp"
 #include "core/toast.hpp"
 
-// What a Free3 key did, on the HU (docs/keyboard-control.md "Feedback"):
+// What a key of the key control did, on the HU (docs/keyboard-control.md "Feedback"):
 // a pill at the bottom center (icon + text; only on the screen the action
 // belongs to, else the app shows a toast), or a gauge at the right edge (map
 // zoom, music level). One shown at a time; a new one replaces the other (one

@@ -1,5 +1,5 @@
 # normal mode (systemd). car mode uses /etc/s660/fstab (fstab-car) and never mounts /boot
 PARTUUID=5660c0de-01  /boot  vfat  defaults,noatime  0 2
 PARTUUID=5660c0de-03  /data  ext4  defaults,noatime  0 2
-# the Bluetooth keys (the Free3), shared with car mode (/etc/s660/late makes the dir on its first boot)
+# the Bluetooth keys (the key control's keyboard), shared with car mode (/etc/s660/late makes the dir on its first boot)
 /data/bluetooth  /var/lib/bluetooth  none  bind,nofail  0 0

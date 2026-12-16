@@ -1,6 +1,7 @@
 #include "phone-api.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -72,6 +73,37 @@ auto latlon(const json& j, const char* const lat, const char* const lon) -> std:
 }
 
 // a power cut mid-write leaves the old file: write a temporary, fsync, rename
+// a Bluetooth address, "AA:BB:CC:DD:EE:FF"
+auto is_addr(const std::string_view a) -> bool {
+    if(a.size() != 17) {
+        return false;
+    }
+    for(auto i = 0uz; i < a.size(); i += 1) {
+        if(i % 3 == 2 ? a[i] != ':' : !std::isxdigit(static_cast<unsigned char>(a[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+auto same_addr(const std::string_view a, const std::string_view b) -> bool {
+    return a.size() == b.size() && std::ranges::equal(a, b, [](const char x, const char y) { return std::tolower(x) == std::tolower(y); });
+}
+
+// the uniq of every input device (a Bluetooth device's address: hidp, uhid from bluetoothd); sysfs, readable by anyone
+auto input_uniqs() -> std::vector<std::string> {
+    auto r  = std::vector<std::string>();
+    auto ec = std::error_code();
+    for(const auto& e : std::filesystem::directory_iterator("/sys/class/input", ec)) {
+        auto in = std::ifstream(e.path() / "uniq");
+        auto u  = std::string();
+        if(e.path().filename().string().starts_with("input") && std::getline(in, u) && !u.empty()) {
+            r.push_back(std::move(u));
+        }
+    }
+    return r;
+}
+
 auto write_file_atomic(const std::string& path, const std::string& text) -> bool {
     const auto tmp = path + ".tmp";
     auto*      f   = std::fopen(tmp.c_str(), "w");
@@ -163,6 +195,7 @@ auto PhoneApi::settings() const -> json {
         {"dest", nullptr},
         {"music", app->music_settings()},
         {"noise", {{"road", app->noise.road}, {"engine", app->noise.engine}}},
+        {"keys", app->key_codes},
     };
     if(nav.have_dest) {
         j["dest"] = {{"lat", nav.dest.lat}, {"lon", nav.dest.lon}, {"name", nav.dest_name}, {"addr", dest_addr}};
@@ -263,19 +296,30 @@ auto PhoneApi::state() const -> json {
     }
     j["places"] = pl;
     j["music"]  = music_state();
-    // the Free3: the connected ones (their keyboard input devices, "Free3-B Keyboard") and the pairing
-    auto keys = json::array();
-    for(const auto& k : app->display->keyboards) {
-        if(k.starts_with("Free3")) {
-            keys.push_back(k.substr(0, k.find(' ')));
-        }
+    // the Bluetooth keyboard: connected when one of its input devices is there (uniq: its address)
+    const auto uniqs = input_uniqs();
+    auto       devs  = json::array();
+    for(const auto& d : bt.devices) {
+        const auto connected = std::ranges::any_of(uniqs, [&](const std::string& u) { return same_addr(u, d.addr); });
+        devs.push_back({{"addr", d.addr}, {"name", d.name}, {"connected", connected}});
+    }
+    auto found = json::array();
+    for(const auto& f : bt.found) {
+        found.push_back({{"addr", f.addr}, {"kind", f.kind}, {"name", f.name}});
     }
     j["bt"] = {
         {"can_pair", !bt.script.empty()},
-        {"keys", keys},
-        {"pair", BtPair::state_names[size_t(bt.state)]},
+        {"devices", devs},
+        {"op", Bt::op_names[size_t(bt.op)]},
+        {"found", found},
+        {"target", bt.target},
+        {"result", Bt::result_names[size_t(bt.result)]},
         {"name", bt.name},
         {"reason", bt.reason},
+    };
+    j["keys"] = {
+        {"codes", app->key_codes},
+        {"learn", app->key_learn ? json(*app->key_learn + 1) : json(nullptr)},
     };
     return j;
 }
@@ -486,18 +530,51 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         LOG_INFO(logger, "phone: share '{}' / '{}' {:.6f},{:.6f}{}", s.name, s.addr, s.ll.lat, s.ll.lon, s.approx ? " (fallback)" : "");
         return text(200, std::format("ナビに送りました: {}{}", s.name, s.approx ? "（住所から推定した位置）" : ""));
     }
-    if(m == "POST" && p == "/bt/pair") {
-        if(bt.script.empty()) {
-            return err(503, "no pairing script");
+    if(p.starts_with("/bt/") && bt.script.empty()) {
+        return err(503, "no bluetooth script");
+    }
+    if(m == "POST" && p == "/bt/scan") {
+        if(bt.busy()) {
+            return err(409, "removing a device");
         }
-        if(bt.running()) {
-            return err(409, "pairing already");
-        }
-        bt.start();
+        bt.start_scan();
         return ok(state());
     }
-    if(m == "DELETE" && p == "/bt/pair") {
-        bt.cancel();
+    if(m == "DELETE" && p == "/bt/scan") {
+        bt.stop(); // a pairing too
+        return ok(state());
+    }
+    if(m == "POST" && p == "/bt/pair") {
+        const auto addr = str(body, "addr", 17);
+        if(!addr || !is_addr(*addr)) {
+            return err(400, "addr required");
+        }
+        if(bt.busy()) {
+            return err(409, "removing a device");
+        }
+        bt.start_pair(*addr);
+        return ok(state());
+    }
+    if(m == "DELETE" && p.starts_with("/bt/devices/")) {
+        const auto addr = p.substr(std::string_view("/bt/devices/").size());
+        if(!is_addr(addr)) {
+            return err(400, "bad address");
+        }
+        if(bt.busy()) {
+            return err(409, "removing a device");
+        }
+        bt.start_remove(addr);
+        return ok(state());
+    }
+    if(m == "POST" && p == "/keys/learn") {
+        if(!body.contains("k") || !body["k"].is_number_integer() || body["k"].get<int>() < 1 || body["k"].get<int>() > 3) {
+            return err(400, "k (1-3) required");
+        }
+        app->learn_key(size_t(body["k"].get<int>() - 1));
+        return ok(state());
+    }
+    if(m == "DELETE" && p == "/keys/learn") {
+        app->learn_key(std::nullopt);
         return ok(state());
     }
     if(m == "DELETE" && p == "/share") {
@@ -563,6 +640,19 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
             };
             num("road", app->noise.road, 12);    // dB at 100 km/h
             num("engine", app->noise.engine, 4); // dB / 1000 rpm
+        }
+        // last: a bad value answers 400 after the rest is applied (settings.json is loaded through here)
+        if(body.contains("keys")) {
+            auto codes = std::array<uint32_t, 3>();
+            if(!body["keys"].is_array() || body["keys"].size() != 3 || !std::ranges::all_of(body["keys"], [](const json& c) { return c.is_number_unsigned(); })) {
+                return err(400, "keys: three key codes");
+            }
+            for(auto i = 0uz; i < 3; i += 1) {
+                codes[i] = body["keys"][i].get<uint32_t>();
+            }
+            if(!app->set_key_codes(codes)) {
+                return err(400, "keys: three different key codes");
+            }
         }
         return ok(state());
     }

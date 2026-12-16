@@ -14,7 +14,7 @@ Common HU screen parts (output, overlays, toasts, sounds, animation): `hu-ui.md`
 | positioning | **UART GNSS module with a separate antenna** + RCN (yaw_rate, wheel speeds) for dead reckoning. The Zero 2W's only USB is the HU's (FTAvn gadget), so no USB GNSS |
 | network | the Pi is a Wi-Fi AP (2.4 GHz) and **fully offline** |
 | destination input | (1) Google Maps share -> iOS shortcut -> Pi, (2) saved places in the phone web UI (`phone-ui.md`) |
-| controls | the phone web UI and the 3-key Free3 (`keyboard-control.md`); screens switch automatically |
+| controls | the phone web UI and three keys of a Bluetooth keyboard (`keyboard-control.md`); screens switch automatically |
 | sound | sound effects only (no voice), over HDMI audio |
 | coverage | all of Japan |
 | search options | toll roads on / off, prefer winding roads, prefer wide roads |

@@ -11,6 +11,7 @@
 
 #include <coop/generator.hpp>
 #include <coop/task-handle.hpp>
+#include <linux/input-event-codes.h>
 
 #include "args.hpp"
 #include "core/anim.hpp"
@@ -71,7 +72,7 @@ struct App {
     uint64_t                  share_toast    = 0;  // the toast of phone.share (0: none)
     double                    share_toast_at = -1; // the arrival of the share it shows
     uint32_t                  enf_beeps      = 0;  // nav.enf_beeps already toasted
-    KeyFeedback               key_feedback;        // what a Free3 key did
+    KeyFeedback               key_feedback;        // what a key of the key control did
     Library                   library;
     std::future<Library>      library_scan; // --music, on a worker thread
     Player                    player;
@@ -106,8 +107,14 @@ struct App {
     // out of it (one screen drawn per frame, plus one dark quad while it runs)
     std::optional<Screen> shown_screen; // nullopt: before the first frame
     Anim                  screen_dip = {0, 0.15f};
-    // the dev keyboard's Z / X / C: the Free3's left / center / right, gestures detected here
+    // the key control's left / center right (K1 / K2 / K3): evdev codes from any keyboard, set from the phone;
+    // gestures detected here
+    static constexpr auto             default_key_codes = std::array<uint32_t, 3>{KEY_Z, KEY_X, KEY_C};
+    static constexpr auto             key_learn_s       = 15.0; // the phone's wait for a key gives up after this
+    std::array<uint32_t, 3>           key_codes         = default_key_codes;
     std::array<KeyGestureDetector, 3> key_gestures;
+    std::optional<size_t>             key_learn;        // the next press goes to this button (no action)
+    double                            key_learn_at = 0; // real_now
 
     bool running = true;
 
@@ -151,6 +158,11 @@ struct App {
     auto main_loop() -> coop::Async<void>;
     auto frame(double real_dt) -> void;
     auto handle_key(const std::string& key) -> void;
+    // a key from a keyboard (or a --script "code" line), press and release
+    auto on_key(uint32_t code, bool pressed) -> void;
+    // false: not three distinct codes
+    auto set_key_codes(const std::array<uint32_t, 3>& codes) -> bool;
+    auto learn_key(std::optional<size_t> button) -> void;
     auto music_key(const std::string& key) -> bool;
     auto update_music(double real_dt) -> void;
     auto sync_stream() -> void;

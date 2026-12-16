@@ -21,7 +21,8 @@ Three tabs at the bottom: **Home / Nav / Music**. Tapping a tab returns to that 
 ```
 Home ─┬─ (share notice) ───────────> destination confirm
       ├─ guidance card ────────────> Nav
-      └─ now playing card ─────────> Music
+      ├─ now playing card ─────────> Music
+      └─ key control card ─────────> key control
 Nav ──┬─ (share notice) ───────────> destination confirm
       └─ saved places ─┬─ tap a row ─> destination confirm
                        └─ edit (toggled in place)
@@ -48,10 +49,21 @@ Music ┬─ tap the cover ────────────> artist (albums 
   - road noise 0-12 (1 dB steps): "100 km/h で +6 dB"
   - engine noise 0-4 (0.5 dB steps): "1000 rpm ごとに +1.0 dB"
   - 0 is "補正なし" (off). Applies to guidance sounds and music (`music-hu.md`). No explanatory text
-- **Key control (Free3)** card: the connected Free3s at the top right ("Free3-B 接続中" in green, else "未接続"),
-  [ペアリング] (pair; `keyboard-control.md` "Pairing"). While it runs: "Free3 を探しています…" / "Free3-B とペアリングしています…",
-  a progress bar and [中止] (cancel). The result stays until the next pairing: "Free3-B とペアリングしました" (green) or why it failed (orange).
-  Before a pairing and after "not found", how to enter the pairing mode (power + k1 for 3 s, blue blinking)
+- **Key control** card (tap -> key control): the paired keyboard (a green dot when connected, else grey and "（未接続）"),
+  or "キーボードが登録されていません". No key assignment here
+
+### Key control
+(`keyboard-control.md` "Pairing", "Keys")
+- **キーボード**: the paired keyboard (normally one): icon, name, "接続中" (green) / "未接続", [解除] (red; confirmed on a sheet
+  "<name> の登録を解除します。もう一度使うには、ペアリングし直してください。"). None: "登録されていません"
+  (and "この環境では Bluetooth を使えません" without the script)
+- Under it the last pairing's result until the next scan: "<name> とペアリングしました" (green) / "<name> とペアリングできませんでした" (orange;
+  "Bluetooth が使えません" without bluetoothd), then [キーボードを登録] (none paired) / [別のキーボードに変更]
+- While scanning or pairing, instead of the button: **近くのキーボード** (with a small spinner): the found devices, keyboards first, then other input devices,
+  then the rest (dimmed, "その他の機器"); "探しています…" while none. Tapping one pairs it (its row: "ペアリングしています…" and a spinner). [中止]
+- **キーの割り当て**: K1 / K2 / K3 rows: what the key does (tap; "2 回" double and "長押し" hold in small text) and its key as a keycap
+  (a name for media keys: "音量＋"). Tapping a row waits for a key: the row in cyan, "キーを押してください" / "もう一度タップで中止", a blinking "待機中";
+  the key that comes is shown green for 2 s. [初期値に戻す（Z / X / C）]
 
 ### Nav
 - Share notice (as on Home)
@@ -123,7 +135,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
 - A small HTTP server on coop, in the main loop's thread, reading and writing the state directly (one request per connection). `--http-port` (default 8660, 0 = off), `--www` (default `<repo>/ui/phone`)
 - Saved files (written to a temporary file, fsync, rename):
   - saved places: `<--data>/places.json`
-  - search options, orientation, scale, HU screen, destination: `<--data>/settings.json`. Checked every second and written only when changed (by the phone, a key, or ending guidance after arrival); also on exit.
+  - search options, orientation, scale, HU screen, destination, key codes: `<--data>/settings.json`. Checked every second and written only when changed (by the phone, a key, or ending guidance after arrival); also on exit.
     The destination is searched again at start
   - runs with a scenario on the command line (`--script` `--record`) neither read nor write settings.json (reproducible checks). Nor do runs with HTTP off (`--http-port 0`)
   - `--script` lines `<s> <METHOD> <path> [JSON]` call this API directly on simulation time (not over HTTP; work with `--http-port 0`)
@@ -140,7 +152,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
 | `POST /dest {lat, lon, name, addr}` | search with the current options and guide |
 | `DELETE /route` / `POST /route/reroute` | cancel guidance / search again |
 | `POST /debug/position {lat, lon}` | put the dummy GNSS car there (stopped; cancels guidance). For checks and demos without the real GNSS (`sidecar/scripts/demo/*.txt`) |
-| `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}}` | any subset. Search options apply from the next search |
+| `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}, keys: [K1, K2, K3]}` | any subset. Search options apply from the next search. `keys`: three different codes, else 400 (the rest still applies) |
 | `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | saved places |
 | `GET /state` `music` | `loaded`, `tracks` (count), `playing`, `range` (album / artist / all), `shuffle` (off / album / artist / all), `repeat` (none / one / all), `level` (0-100, the music relative to the guidance sounds), `track` (id, title, artist, album (id), album_name, album_artist, no, len, pos), `next` (the next title) |
 | `GET /music/library` | `artists`: [{name, albums: [{id, name, year, cover (URL or null), tracks: [{id, title, len}]}]}]. Artists are album artists (ALBUMARTIST) |
@@ -149,8 +161,13 @@ Music ┬─ tap the cover ────────────> artist (albums 
 | `POST /music/toggle` / `next` / `prev` / `stop` | play/pause, next, previous, stop (pause at the track start) |
 | `PUT /music {range, shuffle, repeat, level}` | any subset. Shuffle never gets wider than the play range |
 | | `/music*` answer 503 until the library is read and has tracks |
-| `GET /state` `bt` | `can_pair` (the pairing script is there), `keys` (the connected Free3s: their keyboard input devices' names, kms only), `pair` (idle / scanning / pairing / ok / failed), `name` (the Free3 being / just paired), `reason` (failed: nobluetooth / notfound / failed / cancelled / timeout / error) |
-| `POST /bt/pair` / `DELETE /bt/pair` | start pairing a Free3 (409 while one runs, 503 without the script) / stop it. Both answer the state |
+| `GET /state` `bt` | `can_pair` (the script is there), `devices` (paired: addr, name, connected), `op` (none / list / scan / pair / remove), `found` (the scan's: addr, kind (keyboard / input / other), name), `target` (the name being paired), `result` (none / paired / failed, until the next scan / pair / remove), `name` (the result's), `reason` (failed: nobluetooth / failed / timeout / error) |
+| `POST /bt/scan` / `DELETE /bt/scan` | scan for 60 s (stops a pairing) / stop a scan or a pairing |
+| `POST /bt/pair {addr}` | pair it (stops a scan); the other paired devices are removed when it succeeds |
+| `DELETE /bt/devices/{addr}` | unpair it |
+| | `/bt/*` answer 503 without the script, 409 while a remove runs. All answer the state |
+| `GET /state` `keys` | `codes` (K1, K2, K3: evdev key codes), `learn` (1-3: waiting for that key's press; null) |
+| `POST /keys/learn {k}` / `DELETE /keys/learn` | wait for the next key press for K`k` (1-3; 15 s) / stop waiting |
 
 ### Wi-Fi access point
 `sh sidecar/scripts/ap.sh start|stop` (hostapd + dnsmasq, needs root). In car mode `/etc/s660/late` starts it at boot with `DATA=/data/sidecar` (`os-image.md`).

@@ -47,17 +47,26 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
     `gnss.log` (with a GNSS (`NAV_GNSS` not `none`), the app's NMEA; ATGM336H GGA + RMC at 10 Hz is ~1.6 kB/s = 6 MB/h).
     A power cut at ACC OFF loses what came after the last stop (ftavnd `syncfs`es `/data` on stopping: `ftavn-daemon.md` §3.5); file ends may then be NUL (read with `tr -d '\0'`)
   - Volume: ~35 MB per hour of driving (mostly the RCN recording)
-- **Bluetooth** (Free3 key control: `keyboard-control.md`): the Zero 2W's built-in Bluetooth (PL011 serdev, `hci_uart`). late loads `hci_uart uhid hidp`,
+- **Bluetooth** (the key control's keyboard: `keyboard-control.md`): the Zero 2W's built-in Bluetooth (PL011 serdev, `hci_uart`). late loads `hci_uart uhid hidp`,
   runs a private system bus (`dbus-daemon --system`) and `bluetoothd -n` (restarted 1 s after it exits; every key report goes through bluetoothd (uhid), so it runs at normal priority). Package `bluez` (`build-image.sh`).
-  - Pairing: from the phone UI, or `sh os/pair-bt.sh` in normal mode (`keyboard-control.md` "Pairing"; `bluetoothctl`: package `bluez-utils`).
+  - Pairing: from the phone UI, or `sh os/bt.sh` in normal mode (`keyboard-control.md` "Pairing"; `bluetoothctl`: package `bluez-utils`).
     The keys are in `/data/bluetooth` (`<adapter>/<device>/info`), bind-mounted over `/var/lib/bluetooth` by late (car mode) and `/etc/fstab` (normal mode, `nofail`).
     Late creates it on its first boot with a copy of the root's `/var/lib/bluetooth` (the keys paired before); until then normal mode uses the root's.
-    `install-car.sh` makes the mount point and installs the script as `/usr/lib/s660/pair-bt.sh`.
-    Keys are per adapter, so one SD needs pairing separately on the Zero 2W and the Pi 5 (a different Free3 slot each)
+    `install-car.sh` makes the mount point and installs the script as `/usr/lib/s660/bt.sh`.
+    Keys are per adapter, so one SD needs pairing separately on the Zero 2W and the Pi 5 (a different Free3 slot each, when it is the Free3)
   - SMP pairing (Secure Connections) uses `stdrng` (the `drbg` module) for the ECDH key; if the module cannot be loaded, pairing fails with "Pairing Failed: Unspecified reason"
     (e.g. when the running kernel's modules were removed by an update)
-  - A disconnected Free3 reconnects on a key press (that press is lost).
+  - A disconnected Free3 reconnects on a key press (that press is lost; other keyboards may differ).
     The app picks up input devices as they appear (`kms.cpp` inotify; `/dev/input` is created with the first input device)
+  - Wi-Fi coexistence on the Pi 5 (BCM43455): with the nvram's `btc_mode=1` (full TDM) and the AP (2.4 GHz) up, the controller almost never sends
+    the LE packets that answer an advertisement (CONNECT_IND, the active scan's SCAN_REQ): pairing fails with `ConnectionAttemptFailed`
+    (`0x3e` Connection Failed to be Established) and a bonded keyboard's reconnect takes 10-50 s. A client-only wlan0 does not cause it.
+    `btc_mode=3` (lite) fixes both (pairing in seconds, reconnect in < 0.1 s); the phone's Wi-Fi keeps working (ping: no loss, latency a few ms higher during an LE scan).
+    `install-car.sh` writes the installed nvram with `btc_mode=3` as `/usr/lib/s660/firmware/brcm/brcmfmac43455-sdio.raspberrypi,5-model-b.txt`,
+    which the kernel finds first through `firmware_class.path=/usr/lib/s660/firmware` in every cmdline (a package update of the nvram needs `install-car.sh` again).
+    The Zero 2W (CYW43438) pairs and reconnects with the AP up as is; its nvram is not changed.
+    `btc_mode` can be read and set at runtime through brcmfmac's nl80211 vendor command (OUI `0x001018`, subcommand 1: a `WLC_GET_VAR`/`WLC_SET_VAR` dcmd);
+    it lasts until the driver is reloaded
 - **GNSS**: the UART (GPIO14/15; on the Zero 2W the mini UART ttyS0, Bluetooth keeps the PL011) is the GNSS receiver's (ATGM336H) only, never a console
   (car cmdline `console=tty1`; no serial-getty in normal mode). Without `console=` the device tree's stdout-path (serial0) becomes the kernel console,
   and writes to `/dev/console` (e.g. `unix_chkpwd` messages) go down the receiver's line and into `gnss.log`. `enable_uart=1` stays (it fixes the core clock the mini UART's baud rate depends on).

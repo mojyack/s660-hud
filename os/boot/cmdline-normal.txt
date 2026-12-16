@@ -1,1 +1,1 @@
-root=PARTUUID=5660c0de-02 rootfstype=ext4 rw rootwait console=tty1
+root=PARTUUID=5660c0de-02 rootfstype=ext4 rw rootwait firmware_class.path=/usr/lib/s660/firmware console=tty1

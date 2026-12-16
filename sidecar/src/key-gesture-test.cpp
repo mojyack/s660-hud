@@ -1,4 +1,4 @@
-// checks the Z / X / C gesture detector (docs/keyboard-control.md)
+// checks the key control's gesture detector (docs/keyboard-control.md)
 #include <cassert>
 
 #include "key-gesture.hpp"

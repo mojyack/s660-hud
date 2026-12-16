@@ -44,7 +44,9 @@ const S = {
     playing: false,
     scope: "album", shuffle: "off", repeat: "all", vol: 80, // the segments' values (UI names); vol: the music level against the nav sounds
     noise: {road: 0, engine: 0, boost: 0}, // the output's boost from speed / rpm (dB at 100 km/h, dB / 1000 rpm, dB now)
-    bt: null,            // the Free3: {can_pair, keys (connected), pair (idle / scanning / pairing / ok / failed), name, reason}
+    bt: null,            // the Bluetooth keyboard: {can_pair, devices: [{addr, name, connected}], op, found: [{addr, kind, name}], target, result, name, reason}
+    keys: null,          // the key control's keys: {codes: [K1, K2, K3] (evdev), learn: 1-3 / null}
+    keyHit: [0, 0, 0],   // when each key was just assigned (Date.now(); shown green for a moment)
     lib: {ai: 0, bi: 0},
     stack: [],
     screen: null,
@@ -71,6 +73,13 @@ function apply(st) {
         orient: st.orient, zoom: st.zoom, cond: st.cond, share: st.share || null, places: st.places,
         noise: st.noise || S.noise, bt: st.bt || null,
     });
+    // a key just assigned (the wait ended with a new code)
+    const k = st.keys, old = S.keys;
+    if (k && old?.learn && !k.learn && k.codes[old.learn - 1] !== old.codes[old.learn - 1]) {
+        S.keyHit[old.learn - 1] = Date.now();
+        setTimeout(render, keyHitMs + 50);
+    }
+    S.keys = k || null;
     if (S.share) S.lastShare = S.share;
     // the share on the confirm screen went (expired, used by the key, discarded, replaced): keep it, say so
     const c = S.confirm;
@@ -124,7 +133,7 @@ async function send(method, path, body) {
 
 // ---------------- helpers ----------------
 const tabs = [["home", "ホーム", "i-home"], ["nav", "ナビ", "i-nav"], ["music", "音楽", "i-music"]];
-const tabOf = {places: "nav", confirm: "nav", artists: "music", artist: "music", album: "music"};
+const tabOf = {places: "nav", confirm: "nav", artists: "music", artist: "music", album: "music", keys: "home"};
 const zoomLabels = {"-2": "かなり広く", "-1": "広く", "0": "標準", "1": "詳しく", "2": "かなり詳しく"};
 const scopes = ["album", "artist", "library"];
 const huLabels = {hud: "HUD", nav: "ナビ", music: "音楽"};
@@ -168,28 +177,76 @@ function confirmPlace() {
     return {...(S.places.find(p => p.id === c.id) || c), approx: false, src: "place"};
 }
 
-// the Free3 card: connected keys, the pairing's progress or result
-const btHint = "Free3 の電源と k1 を 3 秒押して、ペアリングモード（青の点滅）にしてから始めます。";
-const btReasons = {
-    notfound: "Free3 が見つかりませんでした", nobluetooth: "Bluetooth が使えません", failed: "ペアリングに失敗しました",
-    cancelled: "中止しました", timeout: "時間がかかりすぎたため中止しました",
-};
+// ---------------- key control ----------------
+// evdev key codes (linux/input-event-codes.h) -> labels
+const keyLabels = (() => {
+    const m = {1: "Esc", 14: "BS", 15: "Tab", 28: "Enter", 29: "Ctrl", 42: "Shift", 54: "右Shift", 56: "Alt", 57: "Space", 58: "Caps",
+        12: "-", 13: "=", 26: "[", 27: "]", 39: ";", 40: "'", 41: "`", 43: "\\", 51: ",", 52: ".", 53: "/",
+        102: "Home", 103: "↑", 104: "PgUp", 105: "←", 106: "→", 107: "End", 108: "↓", 109: "PgDn", 110: "Ins", 111: "Del",
+        113: "ミュート", 114: "音量−", 115: "音量＋", 116: "電源", 139: "メニュー", 158: "戻る", 159: "進む", 172: "ホーム",
+        163: "次の曲", 164: "再生/停止", 165: "前の曲", 166: "停止", 200: "再生", 201: "一時停止", 212: "カメラ", 352: "OK", 353: "選択"};
+    [..."1234567890"].forEach((c, i) => m[2 + i] = c);
+    [["QWERTYUIOP", 16], ["ASDFGHJKL", 30], ["ZXCVBNM", 44]].forEach(([r, b]) => [...r].forEach((c, i) => m[b + i] = c));
+    [59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88].forEach((c, i) => m[c] = `F${i + 1}`);
+    return m;
+})();
+const keyLabel = c => keyLabels[c] || `#${c}`;
+const keyHitMs = 2000;
+const keyRoles = [["画面の切り替え", "2 回: 音楽 / ナビ・長押し: 自動切替"], ["拡大 / 音量＋", "2 回: 次の曲・長押し: 再生/停止"], ["縮小 / 音量−", "2 回: 前の曲・長押し: 案内開始/中止"]];
+const btKinds = {keyboard: "キーボード", input: "入力機器", other: "その他の機器"};
+
 function btView() {
     const b = S.bt;
-    if (!b) return {};
-    const busy = b.pair === "scanning" || b.pair === "pairing";
-    const [msg, sub] = {
-        idle: ["", btHint],
-        scanning: ["Free3 を探しています…", "ペアリングモード（青の点滅）にしてください。"],
-        pairing: [`${esc(b.name)} とペアリングしています…`, ""],
-        ok: [`<span class="bt-ok">${esc(b.name)} とペアリングしました</span>`, ""],
-        failed: [`<span class="bt-ng">${btReasons[b.reason] || "ペアリングできませんでした"}</span>`, b.reason === "notfound" ? btHint : ""],
-    }[b.pair] || ["", ""];
+    if (!b) return {summary: ""};
+    const scanning = b.op === "scan" || b.op === "pair";
     return {
-        has: true, busy, canStart: b.can_pair && !busy, msg,
-        sub: b.can_pair ? sub : "この環境ではペアリングできません。",
-        keys: b.keys.length ? `<span class="bt-ok">${b.keys.map(esc).join("・")} 接続中</span>` : "未接続",
+        summary: b.devices.length
+            ? b.devices.map(d => `<div><span class="kb-dot ${d.connected ? "on" : ""}"></span>${esc(d.name)}${d.connected ? "" : '<span class="none">（未接続）</span>'}</div>`).join("")
+            : '<span class="none">キーボードが登録されていません</span>',
+        scanning,
+        canAdd: b.can_pair && !scanning,
+        addLabel: b.devices.length ? "別のキーボードに変更" : "キーボードを登録",
     };
+}
+
+function renderKeys() {
+    const b = S.bt, k = S.keys;
+    if (b) {
+        const removing = b.op === "remove";
+        setHTML($("[data-bt-devs]"), b.devices.length
+            ? b.devices.map(d => `<div class="row"><div class="pl-ic"><svg><use href="#i-kbd"/></svg></div>
+                <div class="main"><div class="t">${esc(d.name)}</div>${removing ? '<div class="s">解除しています…</div>'
+                    : d.connected ? '<div class="s on">接続中</div>' : '<div class="s">未接続</div>'}</div>
+                ${b.can_pair && !removing ? `<button class="link danger" data-act="bt-remove" data-addr="${esc(d.addr)}" data-name="${esc(d.name)}">解除</button>` : ""}</div>`).join("")
+            : `<div class="row"><div class="pl-ic"><svg style="color:var(--off)"><use href="#i-kbd"/></svg></div><div class="main"><div class="t" style="color:var(--sub)">登録されていません</div>
+                ${b.can_pair ? "" : '<div class="s">この環境では Bluetooth を使えません</div>'}</div></div>`);
+        const msg = $("[data-bt-msg]");
+        const idle = b.op === "none" || b.op === "list";
+        const [cls, text] = !idle || b.result === "none" ? ["", ""]
+            : b.result === "paired" ? ["ok", `${esc(b.name)} とペアリングしました`]
+            : ["ng", `<svg><use href="#i-warn"/></svg>${b.reason === "nobluetooth" ? "Bluetooth が使えません" : `${esc(b.name)} とペアリングできませんでした`}`];
+        msg.className = `msgbox ${cls}`;
+        setHTML(msg, text);
+        $("[data-f-icon]").setAttribute("href", b.devices.length ? "#i-bt" : "#i-plus");
+        const order = {keyboard: 0, input: 1, other: 2};
+        const found = [...b.found].sort((x, y) => order[x.kind] - order[y.kind]);
+        setHTML($("[data-bt-found]"), found.length ? found.map(f => {
+            const busy = b.op === "pair" && b.target === f.name;
+            return `<button class="row ${f.kind === "other" ? "dimmed" : ""}" data-pick-bt="${esc(f.addr)}" ${b.op === "pair" ? "disabled" : ""}>
+                <div class="pl-ic"><svg><use href="#i-${f.kind === "other" ? "dev" : "kbd"}"/></svg></div>
+                <div class="main"><div class="t">${esc(f.name)}</div><div class="s">${busy ? "ペアリングしています…" : btKinds[f.kind]}</div></div>
+                ${busy ? '<div class="mini-spin"></div>' : ""}</button>`;
+        }).join("") : '<div class="row"><div class="main"><div class="t" style="color:var(--sub)">探しています…</div></div></div>');
+    }
+    if (k) {
+        const now = Date.now();
+        setHTML($("[data-keys]"), keyRoles.map(([t, s], i) => k.learn === i + 1
+            ? `<button class="row learn" data-learn="${i + 1}"><div class="kno">K${i + 1}</div>
+                 <div class="main"><div class="t">キーを押してください</div><div class="s">もう一度タップで中止</div></div><div class="keycap wait">待機中</div></button>`
+            : `<button class="row" data-learn="${i + 1}"><div class="kno">K${i + 1}</div>
+                 <div class="main"><div class="t">${t}</div><div class="s">${s}</div></div>
+                 <div class="keycap ${now - S.keyHit[i] < keyHitMs ? "hit" : ""}">${esc(keyLabel(k.codes[i]))}</div></button>`).join(""));
+    }
 }
 
 function view() {
@@ -281,6 +338,7 @@ function render() {
 
     renderPlaces();
     renderLibrary();
+    renderKeys();
 
     // screens + tab bar
     $$(".screen").forEach(s => s.classList.toggle("on", s.id === `s-${S.screen}`));
@@ -325,7 +383,11 @@ function renderLibrary() {
 }
 
 // ---------------- navigation & actions ----------------
+function leaveKeys(to) {
+    if (S.screen === "keys" && to !== "keys" && S.keys?.learn) { S.keys.learn = null; send("DELETE", "/keys/learn"); }
+}
 function go(screen) {
+    leaveKeys(screen);
     if (screen === "back") { S.screen = S.stack.pop() || "home"; return render(); }
     if (!tabOf[screen]) S.stack = [];
     else if (S.screen) S.stack.push(S.screen);
@@ -362,9 +424,12 @@ const actions = {
         go("artist");
     },
     "play-album": () => { const b = libAlbum(); if (b) send("POST", "/music/play", {track: b.tracks[0].id}); },
-    // the Free3
-    "bt-pair": () => { S.bt = {...S.bt, pair: "scanning", reason: ""}; send("POST", "/bt/pair"); },
-    "bt-cancel": () => send("DELETE", "/bt/pair"),
+    // key control
+    "bt-scan": () => { S.bt = {...S.bt, op: "scan", found: [], result: "none"}; send("POST", "/bt/scan"); },
+    "bt-stop": () => { S.bt = {...S.bt, op: "none"}; send("DELETE", "/bt/scan"); },
+    "bt-remove": el => sheet(`${el.dataset.name} の登録を解除します。もう一度使うには、ペアリングし直してください。`, "登録を解除",
+        () => { send("DELETE", `/bt/devices/${el.dataset.addr}`); }),
+    "keys-reset": () => { if (S.keys) S.keys.codes = [44, 45, 46]; send("PUT", "/settings", {keys: [44, 45, 46]}); },
     // nav
     reroute: () => { S.route = "searching"; send("POST", "/route/reroute"); },
     retry: () => { S.route = "searching"; send("POST", "/route/reroute"); },
@@ -400,10 +465,10 @@ const actions = {
 };
 
 document.addEventListener("click", e => {
-    const t = e.target.closest("[data-go],[data-act],[data-tab],[data-toggle],[data-seg] button,[data-pick-place],[data-pick-artist],[data-pick-album],[data-pick-track]");
+    const t = e.target.closest("[data-go],[data-act],[data-tab],[data-toggle],[data-seg] button,[data-pick-place],[data-pick-artist],[data-pick-album],[data-pick-track],[data-pick-bt],[data-learn]");
     if (!t) return;
     const d = t.dataset;
-    if (d.tab) { S.stack = []; S.screen = d.tab; return render(); }
+    if (d.tab) { leaveKeys(d.tab); S.stack = []; S.screen = d.tab; return render(); }
     if (d.go) {
         if (d.go === "confirm") S.confirm = {src: "share", snap: S.share};
         return go(d.go);
@@ -421,6 +486,18 @@ document.addEventListener("click", e => {
     }
     if (d.pickArtist) { S.lib = {ai: +d.pickArtist, bi: 0}; return go("artist"); }
     if (d.pickAlbum) { S.lib.bi = +d.pickAlbum; return go("album"); }
+    if (d.pickBt) {
+        const f = S.bt?.found.find(f => f.addr === d.pickBt);
+        S.bt = {...S.bt, op: "pair", target: f?.name ?? ""};
+        send("POST", "/bt/pair", {addr: d.pickBt});
+        return render();
+    }
+    if (d.learn) {
+        const k = +d.learn, on = S.keys?.learn === k;
+        if (S.keys) S.keys.learn = on ? null : k;
+        if (on) send("DELETE", "/keys/learn"); else send("POST", "/keys/learn", {k});
+        return render();
+    }
     if (d.pickTrack) { send("POST", "/music/play", {track: +d.pickTrack}); return render(); }
     const seg = t.parentElement.dataset.seg;
     if (seg) {

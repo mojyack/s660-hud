@@ -2,8 +2,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <string>
-#include <vector>
 
 #include <EGL/egl.h>
 #include <coop/generator.hpp>
@@ -25,9 +23,8 @@ struct Display {
     bool scaled = false;
 
     coop::SingleEvent                                presented;
-    std::function<void(uint32_t code, bool pressed)> on_key;    // linux input key code (KEY_*), press / release
-    std::function<void()>                            on_close;  // window closed by the user
-    std::vector<std::string>                         keyboards; // the names of the input devices read as keyboards (kms; the phone shows the Free3)
+    std::function<void(uint32_t code, bool pressed)> on_key;   // linux input key code (KEY_*), press / release
+    std::function<void()>                            on_close; // window closed by the user
 
     EGLDisplay egl_display = EGL_NO_DISPLAY;
     EGLContext egl_context = EGL_NO_CONTEXT;

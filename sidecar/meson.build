@@ -93,7 +93,7 @@ executable(
         'src/nav/nmea-gnss.cpp',
         'src/nav/route-tracker.cpp',
         'src/nav/map/renderer.cpp',
-        'src/phone/bt-pair.cpp',
+        'src/phone/bt.cpp',
         'src/phone/http-server.cpp',
         'src/phone/phone-api.cpp',
         'src/phone/share-url.cpp',

@@ -8,7 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../nav/geo.hpp"
-#include "bt-pair.hpp"
+#include "bt.hpp"
 #include "http-server.hpp"
 
 struct App;
@@ -39,7 +39,7 @@ struct PhoneApi {
     std::optional<Share> share;
     std::vector<Place>   places;
     std::string          dest_addr; // for the state; the name and coordinates live in NavScreen
-    BtPair               bt;        // the Free3 pairing (POST /bt/pair)
+    Bt                   bt;        // the key control's Bluetooth keyboard (/bt/*)
 
     // persist: load <data>/settings.json now and keep it up to date
     auto init(App& app, uint16_t port, std::string www_dir, std::string data_dir, bool persist) -> bool;

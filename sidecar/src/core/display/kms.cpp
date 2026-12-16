@@ -33,32 +33,34 @@
 // page flip; the flip-complete event arrives on the DRM fd. Uses the
 // connector's current mode (the HU: 720x480), else its preferred one.
 // Keyboards are read from evdev, hotplugged (inotify on /dev/input): the
-// Free3 (Bluetooth, Z / X / C) comes and goes with its link.
+// Bluetooth keyboard of the key control comes and goes with its link.
 namespace {
 struct FbHolder {
     int      fd;
     uint32_t fb;
 };
 
-auto has_key(const int fd, const int code) -> bool {
+// anything with keys (any key may be assigned to the key control): keyboards, consumer controls (media keys),
+// remotes. Not mice, touch or game pads, whose EV_KEY codes are only buttons (BTN_MISC..KEY_OK, BTN_DPAD_UP..)
+auto is_keyboard(const int fd) -> bool {
     auto bits = std::array<uint8_t, KEY_MAX / 8 + 1>();
     if(ioctl(fd, EVIOCGBIT(EV_KEY, bits.size()), bits.data()) < 0) {
         return false;
     }
-    return bits[code / 8] & (1 << (code % 8));
-}
-
-// a dev keyboard or the Free3 (Z / X / C: the key control)
-auto is_keyboard(const int fd) -> bool {
-    return has_key(fd, KEY_Z) && has_key(fd, KEY_X) && has_key(fd, KEY_C);
-}
-
-auto device_name(const int fd) -> std::string {
-    auto name = std::array<char, 256>();
-    if(ioctl(fd, EVIOCGNAME(name.size() - 1), name.data()) < 0) {
-        return "?";
+    for(auto code = 1; code < BTN_DPAD_UP; code += 1) {
+        if((code < BTN_MISC || code >= KEY_OK) && (bits[code / 8] & (1 << (code % 8)))) {
+            return true;
+        }
     }
-    return name.data();
+    return false;
+}
+
+auto device_string(const int fd, const unsigned long req) -> std::string {
+    auto s = std::array<char, 256>();
+    if(ioctl(fd, req, s.data()) < 0) {
+        return {};
+    }
+    return s.data();
 }
 
 struct KmsDisplay : Display {
@@ -167,9 +169,10 @@ struct KmsDisplay : Display {
     }
 
     auto keyboard_task(FileDescriptor kfd, std::string name) -> coop::Async<void> {
-        const auto dev = device_name(kfd.as_handle());
-        LOG_INFO(logger, "kms: keyboard {} ({})", name, dev);
-        keyboards.push_back(dev);
+        // uniq: a Bluetooth device's address (hidp, uhid from bluetoothd)
+        const auto dev  = device_string(kfd.as_handle(), EVIOCGNAME(255));
+        const auto uniq = device_string(kfd.as_handle(), EVIOCGUNIQ(255));
+        LOG_INFO(logger, "kms: keyboard {} ({}{}{})", name, dev, uniq.empty() ? "" : ", ", uniq);
         while(true) {
             const auto r  = co_await coop::wait_for_file(kfd.as_handle(), true, false);
             auto       ev = std::array<input_event, 16>();
@@ -184,14 +187,11 @@ struct KmsDisplay : Display {
             }
         }
         LOG_INFO(logger, "kms: keyboard {} ({}) gone", name, dev);
-        if(const auto it = std::ranges::find(keyboards, dev); it != keyboards.end()) {
-            keyboards.erase(it);
-        }
         std::erase(open_inputs, name);
     }
 
     // starts watching /dev/input once it exists (devtmpfs makes it with the first input device: in the car, the
-    // Free3 after boot), then reads the keyboards in it. IN_ATTRIB too: with udev a new node may be unreadable at IN_CREATE
+    // Bluetooth keyboard after boot), then reads the keyboards in it. IN_ATTRIB too: with udev a new node may be unreadable at IN_CREATE
     auto watch_input(coop::Runner& runner, const int ifd, int& wd) -> void {
         if(wd >= 0) {
             return;

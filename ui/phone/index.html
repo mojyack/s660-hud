@@ -41,6 +41,9 @@
   <symbol id="i-grip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h16M4 12h16M4 16h16"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></symbol>
   <symbol id="i-bt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7l11 10-5.5 5V2l5.5 5-11 10"/></symbol>
+  <symbol id="i-kbd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-dev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 </svg>
 
@@ -116,15 +119,9 @@
       <input class="nz" type="range" min="0" max="4" step="0.5" data-nz="engine">
     </div>
 
-    <div class="card needs-conn" data-show="bt.has">
-      <div class="card-h"><h2>キー操作（Free3）</h2><span class="bt-keys" data-f="bt.keys"></span></div>
-      <div class="bt-msg" data-f="bt.msg"></div>
-      <div class="dest-addr" data-f="bt.sub"></div>
-      <div class="progress-line" data-show="bt.busy"><i></i></div>
-      <div class="btns">
-        <button class="btn accent" data-act="bt-pair" data-show="bt.canStart"><svg><use href="#i-bt"/></svg>ペアリング</button>
-        <button class="btn ghost" data-act="bt-cancel" data-show="bt.busy">中止</button>
-      </div>
+    <div class="card tap" data-go="keys">
+      <div class="card-h"><h2>キー操作</h2><span class="more">設定 ›</span></div>
+      <div class="kb-sum" data-f="bt.summary"></div>
     </div>
   </div>
 </section>
@@ -245,6 +242,34 @@
       <button class="btn accent" data-act="save-place" data-show="c.canSave"><svg><use href="#i-star"/></svg>登録地点に追加</button>
       <button class="btn ghost" data-act="discard" data-show="c.live">破棄</button>
     </div>
+  </div>
+</section>
+
+<!-- ================= KEYS ================= -->
+<section class="screen" id="s-keys">
+  <div class="topbar push">
+    <div class="side"><button class="back" data-go="home"><svg><use href="#i-back"/></svg>ホーム</button></div>
+    <h1>キー操作</h1>
+    <div class="side r"></div>
+  </div>
+  <div data-inc="disc"></div>
+  <div class="scroll">
+    <div class="section-h">キーボード</div>
+    <div class="list needs-conn" data-bt-devs></div>
+    <div class="msgbox" data-bt-msg></div>
+    <div class="btns needs-conn" style="margin-top:10px" data-show="bt.canAdd">
+      <button class="btn accent" data-act="bt-scan"><svg><use data-f-icon href="#i-plus"/></svg><span data-f="bt.addLabel"></span></button>
+    </div>
+    <div data-show="bt.scanning">
+      <div class="section-h scan-h"><span>近くのキーボード</span><span class="mini-spin"></span></div>
+      <div class="list needs-conn" data-bt-found></div>
+      <div class="btns needs-conn" style="margin-top:10px"><button class="btn ghost" data-act="bt-stop">中止</button></div>
+    </div>
+
+    <div class="section-h">キーの割り当て</div>
+    <div class="list needs-conn" data-keys></div>
+    <div class="note">行をタップしてから、割り当てるキーをキーボードで押します。</div>
+    <button class="btn ghost needs-conn" style="margin-top:6px" data-act="keys-reset">初期値に戻す（Z / X / C）</button>
   </div>
 </section>
 

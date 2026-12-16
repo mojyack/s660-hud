@@ -13,14 +13,14 @@ enum class KeyGesture {
     hold,
 };
 
-// One key's press / release -> tap / double tap / hold, as the Free3 does it
-// itself (the dev keyboard's Z / X / C simulate it). Times are real seconds.
+// One key's press / release -> tap / double tap / hold (the keyboard sends
+// presses and releases only). Times are real seconds.
 //   hold:   still down hold_s after the press (fires while held)
 //   double: a second press within double_s of the release (fires on that press)
 //   tap:    no second press within double_s of the release (so it comes double_s late)
 // After a hold or a double, nothing until the key is released.
 struct KeyGestureDetector {
-    // knobs: match them to the Free3 once it arrives
+    // knobs
     static constexpr auto hold_s   = 0.5;
     static constexpr auto double_s = 0.15;
 

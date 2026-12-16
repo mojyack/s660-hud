@@ -22,10 +22,17 @@ doas install -Dm644 "$OS/etc/fstab-car" "$R/etc/s660/fstab"
 doas install -Dm755 "$OS/etc/app" "$R/etc/s660/app"
 doas install -Dm755 "$OS/etc/late" "$R/etc/s660/late"
 doas install -Dm755 "$OS/../sidecar/scripts/ap.sh" "$R/usr/lib/s660/ap.sh"
-doas install -Dm755 "$OS/pair-bt.sh" "$R/usr/lib/s660/pair-bt.sh"
+doas install -Dm755 "$OS/bt.sh" "$R/usr/lib/s660/bt.sh"
+doas rm -f "$R/usr/lib/s660/pair-bt.sh"
 doas mkdir -p "$R/data" "$R/boot"
 doas install -dm700 "$R/var/lib/bluetooth" # the mount point for /data/bluetooth (/etc/s660/late)
 doas cp "$OS"/boot/* "$R/boot/"
+
+# the Pi 5's Wi-Fi nvram with btc_mode=3 (docs/os-image.md "Bluetooth"), found first through the cmdlines' firmware_class.path
+FW=$R/usr/lib/s660/firmware/brcm
+doas install -dm755 "$FW"
+sed 's/^btc_mode=.*/btc_mode=3/' "$R/usr/lib/firmware/updates/brcm/brcmfmac43455-sdio.txt" |
+    doas tee "$FW/brcmfmac43455-sdio.raspberrypi,5-model-b.txt" >/dev/null
 
 # the 6.18.65 vc4 regression fix (memory: pi-vendor-kernel) from the dev Pi
 for v in $(ls "$R/usr/lib/modules"); do
