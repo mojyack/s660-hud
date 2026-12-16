@@ -9,6 +9,7 @@
 #include <coop/io.hpp>
 #include <coop/promise.hpp>
 #include <coop/runner.hpp>
+#include <coop/task-handle.hpp>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -16,6 +17,7 @@
 
 #include "../core/log.hpp"
 #include "../util/charconv.hpp"
+#include "../util/cleaner.hpp"
 #include "../util/trim.hpp"
 
 namespace {
@@ -65,7 +67,15 @@ auto HttpServer::init(const uint16_t port) -> bool {
 }
 
 auto HttpServer::task() -> coop::Async<void> {
-    auto& runner = *(co_await coop::reveal_runner());
+    auto&      runner = *(co_await coop::reveal_runner());
+    const auto guard  = Cleaner{[this] {
+        // each cancel erases only its own entry
+        for(auto it = connections.begin(); it != connections.end();) {
+            const auto next = std::next(it);
+            it->cancel();
+            it = next;
+        }
+    }};
     while(true) {
         co_await coop::wait_for_file(listen_fd.as_handle(), true, false);
         const auto fd = accept4(listen_fd.as_handle(), nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
@@ -78,12 +88,19 @@ auto HttpServer::task() -> coop::Async<void> {
         setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
         setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof(intvl));
         setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof(cnt));
-        runner.push_dependent_task(serve(FileDescriptor(fd)));
+        const auto self = connections.emplace(connections.end());
+        if(!runner.push_task(serve(FileDescriptor(fd), self), &*self)) {
+            connections.erase(self);
+        }
     }
 }
 
-auto HttpServer::serve(FileDescriptor fd) -> coop::Async<void> {
-    const auto h = fd.as_handle();
+auto HttpServer::serve(FileDescriptor fd, const std::list<coop::TaskHandle>::iterator self) -> coop::Async<void> {
+    const auto guard = Cleaner{[this, self] {
+        self->dissociate(); // no-op when cancelled
+        connections.erase(self);
+    }};
+    const auto h     = fd.as_handle();
     // read the head, then Content-Length bytes of body
     auto buf      = std::string();
     auto head_end = std::string::npos;

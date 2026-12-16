@@ -1,9 +1,11 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <string>
 
 #include <coop/generator.hpp>
+#include <coop/task-handle.hpp>
 
 #include "../util/fd.hpp"
 
@@ -30,9 +32,11 @@ struct HttpServer {
 
     FileDescriptor                                  listen_fd;
     std::function<HttpResponse(const HttpRequest&)> handler;
+    std::list<coop::TaskHandle>                     connections;
 
     auto init(uint16_t port) -> bool;
-    // accepts until cancelled; connections are child tasks (cancelled with it)
+    // accepts until cancelled; the open connections are cancelled with it.
+    // connections are independent tasks: coop never resumes a task with children
     auto task() -> coop::Async<void>;
-    auto serve(FileDescriptor fd) -> coop::Async<void>;
+    auto serve(FileDescriptor fd, std::list<coop::TaskHandle>::iterator self) -> coop::Async<void>;
 };

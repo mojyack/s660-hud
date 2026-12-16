@@ -133,6 +133,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
 
 ## Server (`sidecar/src/phone/`)
 - A small HTTP server on coop, in the main loop's thread, reading and writing the state directly (one request per connection). `--http-port` (default 8660, 0 = off), `--www` (default `<repo>/ui/phone`)
+  - connections are served side by side: a silent or slow one does not hold up the others. Test: `tests/http-accept/run.sh [BUILD_DIR] [PORT]`
 - Saved files (written to a temporary file, fsync, rename):
   - saved places: `<--data>/places.json`
   - search options, orientation, scale, HU screen, destination, key codes: `<--data>/settings.json`. Checked every second and written only when changed (by the phone, a key, or ending guidance after arrival); also on exit.
