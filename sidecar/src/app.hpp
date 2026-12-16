@@ -103,6 +103,7 @@ struct App {
     PhoneApi              phone;
     coop::TaskHandle      http_events;
     coop::TaskHandle      persist_events;
+    coop::TaskHandle      bt_events;
     std::optional<Screen> hu_mode; // HU screen from the phone; nullopt: auto
     // HU screen switch: the shown screen dips to dark, the new one comes up
     // out of it (one screen drawn per frame, plus one dark quad while it runs)

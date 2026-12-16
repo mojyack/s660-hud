@@ -188,17 +188,6 @@ auto App::init(const Options& o) -> bool {
         if(!phone.init(*this, uint16_t(opts.http_port), www, opts.data_dir, persist)) {
             LOG_WARN(logger, "phone: http server not started, continuing without the web ui");
         }
-        // the repo's when run from a build dir, else the installed one (os/install-car.sh)
-        auto bt_script = opts.bt_script;
-        for(const auto& p : {(std::filesystem::path(exe_dir()) / ".." / ".." / "os" / "bt.sh").lexically_normal().string(), std::string("/usr/lib/s660/bt.sh")}) {
-            if(bt_script.empty() && std::filesystem::exists(p)) {
-                bt_script = p;
-            }
-        }
-        if(std::filesystem::exists(bt_script)) {
-            phone.bt.script = bt_script;
-        }
-        LOG_INFO(logger, "phone: bluetooth: {}", phone.bt.script.empty() ? "none" : phone.bt.script);
     }
 
     if(opts.headless) {
@@ -257,7 +246,7 @@ auto App::on_keyboard(const std::string& group, const std::string& name, const b
     }
     // a Bluetooth device (the group is its address) may tell its battery level
     const auto bt_addr = group.size() == 17 && group[2] == ':' && group[14] == ':';
-    if(present && bt_addr && !phone.bt.script.empty() && phone.bt.start_battery(group)) {
+    if(present && bt_addr && phone.bt.start_battery(group)) {
         if(kbd_toast) {
             show_kbd_toast(kbd_toast->name, true, std::nullopt); // another one's query was cut
         }
@@ -966,6 +955,7 @@ auto App::run() -> int {
         runner.push_task(phone.http.task(), &http_events);
     }
     runner.push_task(phone.persist_task(), &persist_events);
+    runner.push_task(phone.bt.task(), &bt_events);
     runner.push_task(main_loop());
     const auto ok = runner.run();
     if(!ok) {
@@ -1070,6 +1060,7 @@ auto App::main_loop() -> coop::Async<void> {
         runner.cancel_task(http_events);
     }
     runner.cancel_task(persist_events);
+    runner.cancel_task(bt_events);
     phone.save_settings_if_changed(); // the last second's changes
 }
 

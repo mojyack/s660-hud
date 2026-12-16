@@ -1,7 +1,10 @@
 # keyboard connect / disconnect toasts (docs/keyboard-control.md "Connection"): "kbd add|remove GROUP NAME" is an
-# external keyboard's input device as kms reports it; bt.sh here is a stand-in giving battery levels. run.sh compares
+# external keyboard's input device as kms reports it; fake-bluez (devices.json) stands in for bluetoothd. run.sh compares
 # the app's toast lines, each with the sound played ([kbd-on] / [kbd-off]), with the "#=" comments, in order
-# a Bluetooth keyboard of two input devices: one toast, with its battery level
+# connected already at the app's start (before bluetoothd's objects are read): its level all the same
+0 kbd add aa:00:00:00:00:01 Free3-C  #= キー操作 有効 / Free3-C 85% [kbd-on]
+0.5 kbd remove aa:00:00:00:00:01 Free3-C  #= キー操作 無効 / Free3-C [kbd-off]
+# a Bluetooth keyboard of two input devices: one toast, with its battery level (BlueZ's Battery1, already known)
 1 kbd add aa:00:00:00:00:01 Free3-C  #= キー操作 有効 / Free3-C 85% [kbd-on]
 1.05 kbd add aa:00:00:00:00:01 Free3-C
 2 kbd remove aa:00:00:00:00:01 Free3-C
@@ -22,3 +25,6 @@
 11.2 kbd remove aa:00:00:00:00:03 Free3-A  #= キー操作 無効 / Free3-A [kbd-off]
 # a long name is cut, the level kept
 12 kbd add aa:00:00:00:00:01 Logitech Wireless Keyboard K270 With A Very Long Name  #= キー操作 有効 / Logitech Wireless Keyboar… 85% [kbd-on]
+# Battery1 not known yet when it connects: asked (Properties.Get)
+13 kbd add aa:00:00:00:00:04 Free3-D  #= キー操作 有効 / Free3-D 60% [kbd-on]
+14 kbd remove aa:00:00:00:00:04 Free3-D  #= キー操作 無効 / Free3-D [kbd-off]

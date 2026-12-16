@@ -23,6 +23,7 @@ deps = [
     dependency('vorbis'),
     dependency('libturbojpeg'),
     dependency('soxr'),
+    dependency('libsystemd'), # sd-bus: BlueZ (src/phone/bt.cpp)
 ]
 
 # libvalhalla (task 02's fork, a static archive installed into

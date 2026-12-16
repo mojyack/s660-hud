@@ -308,7 +308,7 @@ auto PhoneApi::state() const -> json {
         found.push_back({{"addr", f.addr}, {"kind", f.kind}, {"name", f.name}});
     }
     j["bt"] = {
-        {"can_pair", !bt.script.empty()},
+        {"can_pair", bt.connected()},
         {"devices", devs},
         {"op", Bt::op_names[size_t(bt.op)]},
         {"found", found},
@@ -530,8 +530,8 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
         LOG_INFO(logger, "phone: share '{}' / '{}' {:.6f},{:.6f}{}", s.name, s.addr, s.ll.lat, s.ll.lon, s.approx ? " (fallback)" : "");
         return text(200, std::format("ナビに送りました: {}{}", s.name, s.approx ? "（住所から推定した位置）" : ""));
     }
-    if(p.starts_with("/bt/") && bt.script.empty()) {
-        return err(503, "no bluetooth script");
+    if(p.starts_with("/bt/") && !bt.connected()) {
+        return err(503, "no system bus");
     }
     if(m == "POST" && p == "/bt/scan") {
         if(bt.busy()) {

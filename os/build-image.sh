@@ -48,6 +48,7 @@ SYSROOT=$SYSROOT sh "$OS/install-car.sh" "$R"
 echo s660 | doas tee "$R/etc/hostname" >/dev/null
 doas ln -sfn /usr/share/zoneinfo/Asia/Tokyo "$R/etc/localtime" # JST: the app's clock (nav ETA) is local time
 doas passwd -R "$R" -d root >/dev/null # normal mode: serial / tty login without password (no network service is enabled)
+doas systemctl --root="$R" enable bluetooth.service # normal mode: the key control's keyboard (the app never starts bluetoothd)
 
 # app
 B=$REPO/sidecar/build-cross

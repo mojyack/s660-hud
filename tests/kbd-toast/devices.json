@@ -1,0 +1,6 @@
+[
+    {"addr": "aa:00:00:00:00:01", "name": "Free3-C", "icon": "input-keyboard", "paired": true, "connected": true, "battery": 85},
+    {"addr": "aa:00:00:00:00:02", "name": "Free3-B", "icon": "input-keyboard", "paired": true, "connected": true, "get": "error"},
+    {"addr": "aa:00:00:00:00:03", "name": "Free3-A", "icon": "input-keyboard", "paired": true, "connected": true, "get": "late"},
+    {"addr": "aa:00:00:00:00:04", "name": "Free3-D", "icon": "input-keyboard", "paired": true, "connected": true, "get": 60}
+]

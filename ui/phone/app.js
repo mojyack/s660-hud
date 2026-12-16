@@ -221,7 +221,7 @@ function renderKeys() {
             : `<div class="row"><div class="pl-ic"><svg style="color:var(--off)"><use href="#i-kbd"/></svg></div><div class="main"><div class="t" style="color:var(--sub)">登録されていません</div>
                 ${b.can_pair ? "" : '<div class="s">この環境では Bluetooth を使えません</div>'}</div></div>`);
         const msg = $("[data-bt-msg]");
-        const idle = b.op === "none" || b.op === "list";
+        const idle = b.op === "none";
         const [cls, text] = !idle || b.result === "none" ? ["", ""]
             : b.result === "paired" ? ["ok", `${esc(b.name)} とペアリングしました`]
             : ["ng", `<svg><use href="#i-warn"/></svg>${b.reason === "nobluetooth" ? "Bluetooth が使えません" : `${esc(b.name)} とペアリングできませんでした`}`];

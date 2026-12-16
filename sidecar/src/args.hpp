@@ -61,7 +61,6 @@ struct Options {
     // phone web UI / API
     int         http_port = 8660; // --http-port N (0 = off)
     std::string www_dir;          // --www DIR (default: ui/phone of the repo, found from the executable)
-    std::string bt_script;        // --bt-script PATH: the Bluetooth keyboard script (default: os/bt.sh of the repo, else /usr/lib/s660/bt.sh)
 };
 
 namespace args {
@@ -102,7 +101,6 @@ inline auto parse_args(const int argc, const char* const* const argv) -> std::op
     // phone
     parser.kwarg(&opts.http_port, {"--http-port"}, "N", "web UI / API port, 0 = off ", def);
     parser.kwarg(&opts.www_dir, {"--www"}, "DIR", "web UI files (default: <repo>/ui/phone)", opt);
-    parser.kwarg(&opts.bt_script, {"--bt-script"}, "PATH", "the Bluetooth keyboard script for the web UI (default: <repo>/os/bt.sh, else /usr/lib/s660/bt.sh)", opt);
     // vehicle
     parser.kwarg(&opts.vehicle_log, {"--vehicle-log"}, "FILE", "replay RCN from a session log (JSONL recorded by ftavnd / proto/session.py)", opt);
     parser.kwarg(&opts.vehicle_socket, {"--vehicle-socket"}, "[PATH]", "live RCN from ftavnd's socket (default PATH: /run/ftavn.sock)", opt);

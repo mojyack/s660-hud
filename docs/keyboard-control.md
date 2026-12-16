@@ -19,23 +19,33 @@ The one in use: a 3-key Bluetooth mini keyboard (HanLinYue Free3, running the fr
   On a wake press the input devices come about 0.7 s after the link is up (encrypted ~0.1 s, then the HID setup); BlueZ has its battery level (Battery Service) just before.
 
 ## Pairing
-From the phone UI (Home -> "キー操作": `phone-ui.md`) in either mode, or `sh os/bt.sh ...` in normal mode.
+From the phone UI (Home -> "キー操作": `phone-ui.md`) in either mode (by hand: `bluetoothctl`).
 One Bluetooth keyboard at a time: pairing a new one removes the others once it succeeds (a failed pairing keeps the old one).
-- The app runs the script (`os/bt.sh` of the repo when run from a build dir, else `/usr/lib/s660/bt.sh`; `--bt-script PATH`) as a child, one at a time
-  (`Bt`, `sidecar/src/phone/bt.*`), reads its lines every frame and kills it (its process group) on cancel or after 150 s.
-  A scan or a pairing stops when another one starts; a remove is never cut.
-- `bt.sh list`: `dev ADDR NAME` per paired device. At start (again every 10 s until bluetoothd answers) and after every pair / remove;
-  it never starts bluetoothd (`scan` / `pair` / `remove` start the systemd service in normal mode).
-- `bt.sh scan`: `bluetoothctl --timeout 60 scan on` (LE and BR/EDR). `found ADDR KIND NAME` for each named device that is not connected,
-  when first seen and again when its name / icon / UUIDs change (the app keeps one entry per address). KIND from `bluetoothctl info`:
-  `keyboard` (icon input-keyboard), `input` (another input-* icon or the HID service), `other`. Unnamed devices (most LE advertisers) are left out.
-  bluetoothctl prints an advertiser only when something about it changes, so a device is not printed at every advertisement.
-- `bt.sh pair ADDR`: `pair ADDR NAME`, then `pair` with the `NoInputNoOutput` agent (Just Works) and `trust` (bluetoothd connects it whenever it advertises),
-  `ok ADDR NAME`, then `removed ADDR` for each other paired device. A device paired here before (it forgot this host) loses its old keys first
-  and is scanned for again. Keyboards that need a PIN (legacy pairing) are not supported.
-- `bt.sh remove ADDR`: `removed ADDR`. Failures: `fail nobluetooth` / `fail failed`.
-- `bt.sh battery ADDR`: `battery ADDR PERCENT` from `bluetoothctl info`, nothing if the device does not tell it; only the query (no bluetoothd start, no power on).
-  Run at each connection ("Connection") as a second child beside the one above (`Bt::start_battery`), killed after 2 s.
+- The app talks to bluetoothd over the system bus (BlueZ's D-Bus API, sd-bus; `Bt`, `sidecar/src/phone/bt.*`). `Bt::task` runs the bus on the
+  coop runner (waits for its fd, dispatches); every call is asynchronous, so the main loop never waits. Calls never start bluetoothd
+  (no bus activation). One op at a time: a scan or a pairing stops when another one starts; a remove is never cut; any op fails after 150 s.
+- The paired list and the finds come from bluetoothd's objects: `ObjectManager.GetManagedObjects` when bluetoothd is there, then
+  `InterfacesAdded` / `InterfacesRemoved` / `PropertiesChanged`. Paired: the `Device1`s with `Paired` (name: `Alias`).
+- No bluetoothd (normal mode: the service stopped; car mode: before late starts it, or while it restarts) or no adapter: scan / pair / remove fail
+  with `nobluetooth` ("Bluetooth が使えません"); the paired list stays as last seen. bluetoothd coming back (`NameOwnerChanged` of `org.bluez`) is
+  picked up without a restart. No system bus: tried again every 5 s (`can_pair` false meanwhile).
+- Scan: `Adapter1.StartDiscovery` for 60 s (LE and BR/EDR, no filter; the adapter powered on and pairable first). Found: each device that
+  appears or changes while it runs, when it has a `Name` (most LE advertisers have none) and is not connected; again when it changes.
+  KIND: `keyboard` (`Icon` input-keyboard), `input` (another input-* icon, or a HID / HoG UUID), `other`.
+- Pair: `Device1.Pair` with the app's agent (`/s660/agent`, `NoInputNoOutput`, registered when bluetoothd comes; not the default agent,
+  so only the app's pairings reach it): Just Works is accepted; a PIN or passkey to enter (legacy pairing) is not supported. Then `Trusted`
+  (bluetoothd connects it whenever it advertises), then `Adapter1.RemoveDevice` of every other paired device. A device paired here before
+  (it forgot this host) loses its old keys first and is looked for again (discovery, 20 s).
+- Remove: `Adapter1.RemoveDevice`. A paired device whose object goes by itself (bluetoothctl, or bluetoothd stopping: devices first,
+  then the adapter, then the name) leaves the list for 0.5 s (`Bt::list_hold_s`), so it stays when bluetoothd turns out to be going.
+- Test: `tests/bt-pair/run.sh [BUILD_DIR]`: scan, pair (fails, stopped, succeeds, again after the device forgot this host), remove,
+  bluetoothd absent / going / back, against `tests/fake-bluez/fake-bluez.py` on a private bus (`DBUS_SYSTEM_BUS_ADDRESS`).
+- On the device (Pi 5 + Free3-C, its own slot; the app on kms, so its toasts show too): the log's `bt:` lines tell each step.
+  1. start the app with the Free3-C connected: `キー操作 有効 / Free3-C N%` (the level waits for bluetoothd's objects)
+  2. phone: 解除, then キーボードを登録 with the Free3-C in its pairing mode (power + k1 3 s): `paired`, reconnects, the toast with its level
+  3. pairing mode again (it forgets this host), 別のキーボードに変更 -> Free3-C: `was paired before: removing its keys`,
+     `StartDiscovery: in progress, again in 0.2 s` (the scan's stop still going), `is there again`, `paired`, the toast
+  4. `doas systemctl stop bluetooth` / `start`: the list stays, 登録 answers "Bluetooth が使えません", back without a restart
 - Connected: an input device whose `uniq` (`/sys/class/input/input*/uniq`) is the device's address (any display mode).
 
 ## Connection
@@ -48,13 +58,14 @@ A toast tells when the keys start and stop reaching the app, so the user knows b
 
 - Any external keyboard (Bluetooth, USB), from kms (`Display::on_keyboard`): its input devices with keys, grouped by the Bluetooth address
   (`uniq`) or the USB port (`phys` without `/inputN`); built-in ones (power button, HDMI CEC) are left out. Name: the HID device's
-  (`HID_NAME`, the bluetoothctl name for a Bluetooth keyboard: "Free3-C" for "Free3-C Keyboard"), else the input device's.
+  (`HID_NAME`, BlueZ's name for a Bluetooth keyboard: "Free3-C" for "Free3-C Keyboard"), else the input device's.
   Wayland and headless report none (`--script` `kbd add|remove GROUP NAME` stands in for kms).
 - The startup's keyboards are told too. A disconnect comes 6 s after the keyboard stopped (the supervision timeout; "Device"): a press in between is lost unannounced.
-- Battery: for a Bluetooth keyboard the connect toast waits for `bt.sh battery` (at most 1 s, `App::kbd_battery_wait_s`, `real_now`);
-  one gone before then gets only the disconnect toast.
+- Battery: for a Bluetooth keyboard, `Battery1.Percentage` of its device: known already (the object is there ~0.09 s before the input devices),
+  else asked (`Properties.Get`) and the connect toast waits for it (at most 1 s, `App::kbd_battery_wait_s`, `real_now`); one gone before then
+  gets only the disconnect toast. No bluetoothd / unknown device: the toast at once, without a level.
 - A long name is cut ("…"), the level stays. 4 s, the usual toast (`hu-ui.md` "Toasts").
-- Code: `App::on_keyboard` / `show_kbd_toast` / `update_kbd_toast`; the log line `keyboard toast: TITLE / SUB`. Test: `tests/kbd-toast/run.sh [BUILD_DIR]`.
+- Code: `App::on_keyboard` / `show_kbd_toast` / `update_kbd_toast`; the log line `keyboard toast: TITLE / SUB`. Test: `tests/kbd-toast/run.sh [BUILD_DIR]` (bluetoothd: `tests/fake-bluez`, as above).
 
 ## Keys
 K1 / K2 / K3 are evdev key codes, `Z` / `X` / `C` (44 / 45 / 46) by default, saved in `settings.json` (`keys`).

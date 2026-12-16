@@ -45,7 +45,7 @@ fi
 # the keyboard connects by itself, its input device appears and the app picks it up (kms.cpp hotplug). bluetoothd
 # carries every key report (uhid): back to the normal priority
 if [ -x /usr/lib/bluetooth/bluetoothd ]; then
-    # the keys on /data, over /var/lib/bluetooth (the root is ro): the phone UI pairs here (os/bt.sh).
+    # the keys on /data, over /var/lib/bluetooth (the root is ro): the phone UI pairs here (the app, over D-Bus).
     # the first time, the keys paired on the root before come along. normal mode mounts it too (/etc/fstab)
     if [ ! -d /data/bluetooth ]; then
         rm -rf /data/bluetooth.new

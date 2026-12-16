@@ -1,0 +1,10 @@
+[
+    {"addr": "aa:00:00:00:00:01", "name": "Free3-C", "icon": "input-keyboard", "paired": true, "advertise": 0.3},
+    {"addr": "aa:00:00:00:00:11", "name": "Free3-A", "icon": "input-keyboard", "advertise": 0.2},
+    {"addr": "aa:00:00:00:00:12", "name": "Mouse", "icon": "input-mouse", "advertise": 0.2},
+    {"addr": "aa:00:00:00:00:13", "uuids": ["00001812-0000-1000-8000-00805f9b34fb"], "advertise": 0.2, "name_later": "Late HID"},
+    {"addr": "aa:00:00:00:00:14", "name": "Phone", "icon": "phone", "connected": true, "advertise": 0.2},
+    {"addr": "aa:00:00:00:00:15", "advertise": 0.2},
+    {"addr": "aa:00:00:00:00:16", "name": "Speaker", "icon": "audio-card", "advertise": 0.2, "pair": "fail"},
+    {"addr": "aa:00:00:00:00:17", "name": "Slow", "icon": "input-keyboard", "advertise": 0.2, "pair": "slow"}
+]

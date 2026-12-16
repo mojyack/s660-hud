@@ -56,7 +56,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
 (`keyboard-control.md` "Pairing", "Keys")
 - **キーボード**: the paired keyboard (normally one): icon, name, "接続中" (green) / "未接続", [解除] (red; confirmed on a sheet
   "<name> の登録を解除します。もう一度使うには、ペアリングし直してください。"). None: "登録されていません"
-  (and "この環境では Bluetooth を使えません" without the script)
+  (and "この環境では Bluetooth を使えません" without a system bus)
 - Under it the last pairing's result until the next scan: "<name> とペアリングしました" (green) / "<name> とペアリングできませんでした" (orange;
   "Bluetooth が使えません" without bluetoothd), then [キーボードを登録] (none paired) / [別のキーボードに変更]
 - While scanning or pairing, instead of the button: **近くのキーボード** (with a small spinner): the found devices, keyboards first, then other input devices,
@@ -162,11 +162,11 @@ Music ┬─ tap the cover ────────────> artist (albums 
 | `POST /music/toggle` / `next` / `prev` / `stop` | play/pause, next, previous, stop (pause at the track start) |
 | `PUT /music {range, shuffle, repeat, level}` | any subset. Shuffle never gets wider than the play range |
 | | `/music*` answer 503 until the library is read and has tracks |
-| `GET /state` `bt` | `can_pair` (the script is there), `devices` (paired: addr, name, connected), `op` (none / list / scan / pair / remove), `found` (the scan's: addr, kind (keyboard / input / other), name), `target` (the name being paired), `result` (none / paired / failed, until the next scan / pair / remove), `name` (the result's), `reason` (failed: nobluetooth / failed / timeout / error) |
+| `GET /state` `bt` | `can_pair` (on the system bus), `devices` (paired: addr, name, connected), `op` (none / scan / pair / remove), `found` (the scan's: addr, kind (keyboard / input / other), name), `target` (the name being paired), `result` (none / paired / failed, until the next scan / pair / remove), `name` (the result's), `reason` (failed: nobluetooth / failed / timeout / error) |
 | `POST /bt/scan` / `DELETE /bt/scan` | scan for 60 s (stops a pairing) / stop a scan or a pairing |
 | `POST /bt/pair {addr}` | pair it (stops a scan); the other paired devices are removed when it succeeds |
 | `DELETE /bt/devices/{addr}` | unpair it |
-| | `/bt/*` answer 503 without the script, 409 while a remove runs. All answer the state |
+| | `/bt/*` answer 503 without a system bus, 409 while a remove runs. All answer the state |
 | `GET /state` `keys` | `codes` (K1, K2, K3: evdev key codes), `learn` (1-3: waiting for that key's press; null) |
 | `POST /keys/learn {k}` / `DELETE /keys/learn` | wait for the next key press for K`k` (1-3; 15 s) / stop waiting |
 
