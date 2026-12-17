@@ -82,6 +82,7 @@ struct App {
     SessionLog                vehicle;      // RCN replay (--vehicle-log)
     FtavnFeed                 vehicle_live; // live RCN from ftavnd (--vehicle-socket)
     NoiseGain                 noise;        // the output level from speed / rpm
+    Spectrum                  spectrum;     // of the music heard, behind the HUD and the music screen
     // song toasts stack, each with its album's cover: the last few albums' covers
     // ponytail: 4 slots round robin; a 5th album while 4 others are still shown takes the oldest's picture away
     struct ToastCover {
@@ -94,7 +95,7 @@ struct App {
     size_t                    toast_cover_next = 0; // the slot taken next
     size_t                    toast_cover_slot = 0; // the slot toast_cover decodes into
     std::future<Cover>        toast_cover;
-    // audio (only with a device; else the player runs on its timer)
+    // audio (without a device the main thread pulls it: Sound::pump)
     MusicStream           stream;
     int                   tokens = 0, cur_token = -1, follow_token = -1;
     int                   sent_serial = -1, follow_track = -2;

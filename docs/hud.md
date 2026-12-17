@@ -44,6 +44,8 @@ Panel 480x272, square pixels. No Japanese on the screen: only numbers and units;
   (fits water 105 and voltage 14.8).
 - Background: the theme color (normal light blue / sport red, blended with the Select transition) layered from the bottom: over the lower 60%
   a gradient from 25% at the bottom edge to 0% upward (one translucent quad).
+- Spectrum of the music (if chosen: `music-hu.md` "Spectrum") over the background, under everything else, in the theme color
+  (follows the Select switch with the background).
 
 ## Motion
 - rpm LEDs and pedal segments: on / off switch with a τ 20 ms fade (both ways). From 7700 rpm the whole strip blinks 0.1 s on / 0.1 s off (shift light; same τ 20 ms).
@@ -61,4 +63,6 @@ Panel 480x272, square pixels. No Japanese on the screen: only numbers and units;
   (rpm from below 300 to 400 or more). Without the socket (replays etc.): when the HUD is shown within 3 s of start. Key `O` plays it too.
 - Select switch (~1.25 s): elements on only one screen fade out in 0.22 s. Gear and the water / intake / voltage tiles move to their new places (0.08-0.45 s).
   The background color switches. LED colors are the same on both screens and stay. New elements come in from 0.25 s, then the same sweep from 0.45 s.
+- Spectrum: hidden while waiting for the first RCN and during the opening; it fades in (0.3 s) from 1.2 s, after the sweep.
+  An opening on engine start fades it out (0.3 s) first. It stays through the Select switch.
 - Key `V` flips Select (for checking without the car).

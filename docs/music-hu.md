@@ -1,6 +1,6 @@
 # HU music screen
 
-Code: `sidecar/src/music/` (library, player, stream, screen), `core/sound.*`.
+Code: `sidecar/src/music/` (library, player, stream, screen), `core/sound.*`, `core/spectrum.*` (the background spectrum).
 The HU only displays; control is on the phone (`phone-ui.md`) and the keys (`keyboard-control.md`), so the screen has no buttons.
 
 ## Layout (480x272)
@@ -16,6 +16,8 @@ The HU only displays; control is on the phone (`phone-ui.md`) and the keys (`key
 - Bottom: "次  <next title>" (next) 13 px, centered, y 258, opacity 0.7.
 - Paused: the cover darkened (`#020308` 0.55) with ⏸ in the middle (two white bars on a black circle). The bar in the secondary color (`#8296af`).
 - Albums without `cover.jpg`: a dark square with ♪; the background is a gradient, not a blur.
+- Spectrum (if chosen, "Spectrum" below): over the background, under everything else; pale white `#d7e4ff` at 0.75 of the HUD's opacity,
+  0.7 of its height. The mirror's line is the cover's middle (y 82) and its bars leave the cover's span (x 172-308) out.
 
 ## The two top badges (translucent black rounded strips, height 28)
 - Top left: the track number **within the album** (regardless of the play range). Icon i1 (three lines, a ▶ pointing at the middle one; ▶ and the middle line white,
@@ -77,7 +79,24 @@ The HU only displays; control is on the phone (`phone-ui.md`) and the keys (`key
   (frames written − device delay). The shown track switches when the sound actually switches.
 - Pause, resume and skips fade over 10 ms (no clicks).
 - Mixing with sound effects: the music is ducked to 0.35x while an effect plays (down in 50 ms, back in 50 ms).
-- Without an audio device (`--display none` etc.) the position advances by the clock.
+- Without an audio device (`--display none`, no `$NAV_ALSA_DEVICE`) the main thread pulls the stream itself each frame (`Sound::pump`, frame time x 48 kHz),
+  heard at once: decoding, gapless changes, track ends and the spectrum work as with a device (no sound effects are mixed).
+
+## Spectrum
+A faint spectrum of the music being heard, behind the HUD (`hud.md`) and the music screen. The style is chosen per screen on the phone
+(`phone-ui.md` "Music"): off / bars / wave / dots / mirror. Mocks: `var/spec-mock/`.
+- Source: the audio thread copies the music it outputs (before the ducking under effects and `Sound::master`) into a ring by stream frame (`SpectrumTap`).
+  Each frame the main thread takes the 2048 frames just before the frame being heard, so the picture follows the sound, not the decoder.
+  The music level is divided out (ReplayGain stays, so tracks look alike whatever the level); level 0 shows nothing.
+- Analysis (main thread, only while a screen shows a style): Hann window, 2048-point FFT, 64 log-spaced bands 40 Hz-16 kHz (the strongest bin in each),
+  +3 dB per octave around 1 kHz, −45..−15 dBFS -> 0..1. Levels rise with τ 30 ms and fall with τ 220 ms; peaks hold 0.35 s, then fall 0.7 / s.
+  Paused or stopped, the output is silent, so everything falls to 0.
+- Styles (480x272; HUD heights; color and opacity from the screen):
+  - bars: 48 bars from the bottom edge, up to 150 px, a vertical gradient (stronger at the bottom), a 1.5 px peak mark over each
+  - wave: a filled curve of the levels (up to 130 px, a 1.4 px edge) with a slower curve (τ 0.6 s, 1.15x) behind it
+  - dots: a 40 x 14 matrix like the rpm LEDs (8.5 x 5 px), the column's level lights its dots, each on / off with τ 20 ms; unlit dots stay faint
+  - mirror: 64 bars up and down from a line (HUD: the middle, up to 84 px each way), the lows in the middle and the highs at both edges
+- A style change crossfades in 0.3 s.
 
 ## Saved state (`<data>/settings.json`, `music`)
 - Track (path), position (rounded down to 10 s, so playback writes at most every 10 s), paused, play range, shuffle, repeat, music level (`level`).

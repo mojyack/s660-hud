@@ -157,6 +157,22 @@ auto Sound::start() -> void {
     }
 }
 
+auto Sound::pump(const double dt) -> void {
+    pump_carry += dt * rate;
+    const auto frames = int(pump_carry);
+    pump_carry -= frames;
+    if(frames <= 0) {
+        return;
+    }
+    pump_buf.assign(size_t(frames) * 2, 0.f);
+    if(music) {
+        music(pump_buf.data(), frames, pumped);
+    }
+    tap.write(pump_buf.data(), frames, pumped);
+    pumped += uint64_t(frames);
+    heard = pumped;
+}
+
 auto Sound::play(const Se kind, const double sim_time) -> void {
     LOG_INFO(logger, "SE {} t={:.2f}", se_name(kind), sim_time);
     if(device == nullptr) {
@@ -189,6 +205,7 @@ auto Sound::loop() -> void {
         if(music) {
             music(buf.data(), period, written);
         }
+        tap.write(buf.data(), period, written);
         {
             auto l = std::lock_guard(lock);
             for(auto i = 0; i < period; i += 1) {

@@ -6,6 +6,7 @@
 #include "../../../ftavn/src/protocol/rcn.hpp"
 #include "../core/render/renderer.hpp"
 #include "../core/render/text.hpp"
+#include "../core/spectrum.hpp"
 #include "gear-estimator.hpp"
 
 // The HUD (vehicle information) screen, docs/hud.md. Select OFF: boost ring,
@@ -38,6 +39,10 @@ struct HudScreen {
 
     Renderer*  r    = nullptr;
     TextCache* text = nullptr;
+    // the music's spectrum in the background; hidden until the opening has ended
+    const Spectrum* spectrum = nullptr;
+    SpectrumLayer   spectrum_layer;
+    Anim            spectrum_k = {0, .3f};
 
     // samples (ring): interpolation with one sample of delay, the 10 s pedal trace
     static constexpr auto      hist_n = 128;

@@ -5,6 +5,7 @@
 #include "../core/anim.hpp"
 #include "../core/render/renderer.hpp"
 #include "../core/render/text.hpp"
+#include "../core/spectrum.hpp"
 #include "player.hpp"
 
 // The HU music screen (docs/music-hu.md): blurred cover background, cover,
@@ -25,9 +26,11 @@ struct MusicScreen {
         float        mq  = 0;           // title scroll offset (px); frozen when it becomes `prev`
     };
 
-    const Player* player = nullptr;
-    Renderer*     r      = nullptr;
-    TextCache*    text   = nullptr;
+    const Player*   player   = nullptr;
+    Renderer*       r        = nullptr;
+    TextCache*      text     = nullptr;
+    const Spectrum* spectrum = nullptr; // the background's
+    SpectrumLayer   spectrum_layer;
 
     View cur, prev;
     int  serial = -1;            // player serial `cur` shows

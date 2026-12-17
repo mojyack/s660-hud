@@ -42,6 +42,7 @@ const S = {
     confirm: null,       // {src: "share"} or {src: "place", id, ...place}, saved
     music: null,         // GET /state's music: {loaded, playing, range, shuffle, repeat, level, track, next}
     playing: false,
+    spec_hud: "off", spec_music: "off", // the background spectrum's style per HU screen
     scope: "album", shuffle: "off", repeat: "all", vol: 80, // the segments' values (UI names); vol: the music level against the nav sounds
     noise: {road: 0, engine: 0, boost: 0}, // the output's boost from speed / rpm (dB at 100 km/h, dB / 1000 rpm, dB now)
     bt: null,            // the Bluetooth keyboard: {can_pair, devices: [{addr, name, connected}], op, found: [{addr, kind, name}], target, result, name, reason}
@@ -72,6 +73,7 @@ function apply(st) {
         conn: true, route: st.route, dest: st.dest || null, hu: st.hu, huEff: st.hu_eff,
         orient: st.orient, zoom: st.zoom, cond: st.cond, share: st.share || null, places: st.places,
         noise: st.noise || S.noise, bt: st.bt || null,
+        spec_hud: st.spectrum?.hud ?? S.spec_hud, spec_music: st.spectrum?.music ?? S.spec_music,
     });
     // a key just assigned (the wait ended with a new code)
     const k = st.keys, old = S.keys;
@@ -503,6 +505,7 @@ document.addEventListener("click", e => {
     if (seg) {
         S[seg] = t.dataset.v;
         if (seg === "hu" || seg === "orient") send("PUT", "/settings", {[seg]: t.dataset.v});
+        if (seg === "spec_hud" || seg === "spec_music") send("PUT", "/settings", {spectrum: {[seg.slice(5)]: t.dataset.v}});
         // shuffle can't be wider than the play scope
         if (scopes.indexOf(S.shuffle) > scopes.indexOf(S.scope)) S.shuffle = S.scope;
         if (seg === "scope" || seg === "shuffle" || seg === "repeat")

@@ -29,6 +29,7 @@ sidecar/
       display/                 出力: KMS（GBM + EGL、ページフリップ）、Wayland（xdg-shell、frame コールバック）、画面なし（EGL surfaceless）
       render/                  GLES2 の描画（太線・三角形・GeomBatch）、TextCache（FreeType + グリフアトラス）
       sound.*                  音声の出力: 専用スレッドで音楽と SE を混ぜて ALSA へ（SE の間は音楽を下げる）
+      spectrum.*               聞こえている音楽のスペクトラム（HUD と音楽画面の背景、docs/music-hu.md）
       colors.hpp, log.hpp
     hud/                     HUD（車両情報画面、docs/hud.md）: hud-screen.*（Select OFF / ON の 2 画面と動き）、gear-estimator.hpp（回転数と車速からギアを推定）
     vehicle/                 車両データ: ftavn-feed.*（ftavnd のソケットから RCN を受ける）、session-log.*（JSONL ログの再生）。

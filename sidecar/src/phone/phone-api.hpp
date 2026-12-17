@@ -58,6 +58,7 @@ struct PhoneApi {
     auto save_places() const -> bool;
     // search conditions, orientation, zoom step, HU screen and the destination
     auto settings() const -> nlohmann::json;
+    auto spectrum_json() const -> nlohmann::json; // the screens' spectrum styles
     auto load_settings() -> void;
     auto save_settings_if_changed() -> void;
     // checks for changes every second (phone, keys, the end of guidance alike)

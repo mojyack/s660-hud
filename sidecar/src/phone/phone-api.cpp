@@ -183,6 +183,10 @@ auto PhoneApi::save_places() const -> bool {
     return write_file_atomic(places_path, j.dump(1));
 }
 
+auto PhoneApi::spectrum_json() const -> json {
+    return {{"hud", spectrum_style_names[size_t(app->hud.spectrum_layer.want)]}, {"music", spectrum_style_names[size_t(app->music.spectrum_layer.want)]}};
+}
+
 auto PhoneApi::settings() const -> json {
     const auto& nav = app->nav;
     auto        j   = json{
@@ -196,6 +200,7 @@ auto PhoneApi::settings() const -> json {
         {"music", app->music_settings()},
         {"noise", {{"road", app->noise.road}, {"engine", app->noise.engine}}},
         {"keys", app->key_codes},
+        {"spectrum", spectrum_json()},
     };
     if(nav.have_dest) {
         j["dest"] = {{"lat", nav.dest.lat}, {"lon", nav.dest.lon}, {"name", nav.dest_name}, {"addr", dest_addr}};
@@ -261,6 +266,7 @@ auto PhoneApi::state() const -> json {
         {"hu_eff", screen_names[size_t(app->hu_screen())]},
         {"pos", {{"lat", here.lat}, {"lon", here.lon}}},
         {"noise", {{"road", app->noise.road}, {"engine", app->noise.engine}, {"boost", app->noise.boost}}},
+        {"spectrum", spectrum_json()},
     };
     if(route != RouteState::none) {
         auto d = json{
@@ -640,6 +646,14 @@ auto PhoneApi::handle(const HttpRequest& req) -> HttpResponse {
             };
             num("road", app->noise.road, 12);    // dB at 100 km/h
             num("engine", app->noise.engine, 4); // dB / 1000 rpm
+        }
+        if(body.contains("spectrum") && body["spectrum"].is_object()) {
+            for(auto [key, layer] : {std::pair{"hud", &app->hud.spectrum_layer}, std::pair{"music", &app->music.spectrum_layer}}) {
+                const auto v = str(body["spectrum"], key);
+                if(const auto i = v ? name_index(spectrum_style_names, *v) : -1; i >= 0) {
+                    layer->want = SpectrumStyle(i);
+                }
+            }
         }
         // last: a bad value answers 400 after the rest is applied (settings.json is loaded through here)
         if(body.contains("keys")) {

@@ -10,6 +10,8 @@
 
 #include <alsa/asoundlib.h>
 
+#include "spectrum.hpp"
+
 // The audio output: one stereo stream that an audio thread keeps fed with the
 // music (a callback, music/stream.*) and the sound effects (§2-9, synthesized
 // chimes, mixed on top at a fixed level; the music ducks while one plays),
@@ -50,6 +52,8 @@ struct Sound {
     std::function<void(float* out, int frames, uint64_t at)> music;
     // frames of the stream heard so far (written minus the device's delay)
     std::atomic<uint64_t> heard = 0;
+    // the music as output (before the ducking and `master`), for the spectrum
+    SpectrumTap tap;
     // linear gain of the whole output, set by the main thread (eased here over ~20 ms)
     std::atomic<float> master = 1;
 
@@ -65,11 +69,19 @@ struct Sound {
     // start the audio thread (no-op without a device)
     auto start() -> void;
 
+    // without a device (headless, no $NAV_ALSA_DEVICE): the main thread pulls
+    // the music for `dt` seconds itself, heard at once (no effects mixed)
+    auto pump(double dt) -> void;
+
     // log + queue for playback. Safe to call with no device.
     auto play(Se kind, double sim_time) -> void;
 
     auto deinit() -> void;
 
   private:
+    uint64_t           pumped     = 0;
+    double             pump_carry = 0;
+    std::vector<float> pump_buf;
+
     auto loop() -> void;
 };

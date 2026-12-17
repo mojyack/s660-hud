@@ -354,6 +354,10 @@ auto MusicScreen::render_player() -> void {
     } else {
         draw_bg(slot, 1);
     }
+    if(spectrum != nullptr) {
+        // fainter and lower than the HUD's (the text is over it); the mirror opens from the cover's sides
+        spectrum_layer.draw(*spectrum, *r, batch, Color{215, 228, 255}, .75f, {.hs = .7f, .my = 82, .gap_x0 = 172, .gap_x1 = 308});
+    }
     if(album_move && changing) {
         // e: the old cover sinks back (75%, darker) sideways, the new one comes forward from the other side
         draw_art(slot ^ 1, 176 - dirn * 48 * ke, 1 - .25f * ke, 1 - ke, .45f * ke);

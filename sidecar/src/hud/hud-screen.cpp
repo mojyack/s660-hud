@@ -402,6 +402,8 @@ auto HudScreen::update(const double dt, const double sim_now, const bool shown) 
     if(open_t >= 0 && (open_t += dt) > 1.7) {
         open_t = -1;
     }
+    // the spectrum: not while waiting for the first RCN; fades in after the opening's sweep
+    spectrum_k.step(!(live && hist_count == 0) && !(open_t >= 0 && open_t < 1.2), dt);
 
     // LEDs / pedal segments: each lamp is on or off (a lamp lights when the value reaches its whole step),
     // on and off in about 20 ms. the sweep lights them the same way.
@@ -499,6 +501,9 @@ auto HudScreen::render() -> void {
         constexpr auto glow_h = canvas_h * .6f;
         const auto     ac     = mix(colors::cyan, colors::red, bg_k);
         r->vgrad(0, canvas_h - glow_h, canvas_w, glow_h, with_a(ac, 0), with_a(ac, .25f));
+        if(spectrum != nullptr) {
+            spectrum_layer.draw(*spectrum, *r, b, ac, spectrum_k.value(), {});
+        }
     }
     if(live && hist_count == 0) {
         return; // no RCN yet: nothing but the background

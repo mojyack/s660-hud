@@ -161,6 +161,9 @@ auto App::init(const Options& o) -> bool {
     nav.toasts = &toasts;
     music.init(player, *renderer, text);
     hud.init(*renderer, text);
+    spectrum.init();
+    music.spectrum = &spectrum;
+    hud.spectrum   = &spectrum;
     if(!opts.vehicle_log.empty()) {
         vehicle.open_replay(opts.vehicle_log);
     } else if(!opts.vehicle_socket.empty()) {
@@ -662,10 +665,18 @@ auto App::update_music(const double real_dt) -> void {
         }
         toast_track = player.track(); // the first track is not news
     }
+    sync_stream();
     if(sound.device == nullptr) {
-        player.update(real_dt);
+        sound.pump(real_dt);
+    }
+    hud.spectrum_layer.update(real_dt);
+    music.spectrum_layer.update(real_dt);
+    if(hud.spectrum_layer.visible() || music.spectrum_layer.visible()) {
+        // as heard: ReplayGain stays, the music level is taken out (0: nothing heard, nothing shown)
+        const auto v = player.level / 100.f;
+        spectrum.update(sound.tap, sound.heard, v > 0 ? 1 / (v * v) : 0.f, real_dt);
     } else {
-        sync_stream();
+        spectrum.reset();
     }
     music.update(real_dt, shown_screen == Screen::music);
     if(const auto* const t = player.track(); t != toast_track) {

@@ -100,6 +100,8 @@ Music ┬─ tap the cover ────────────> artist (albums 
   - **再生範囲** (play range) [アルバム|歌手|全曲]: what next/prev move through
   - **シャッフル** [なし|アルバム|歌手|全曲]: only ranges up to the play range can be chosen (wider ones shown disabled). Narrowing the play range narrows shuffle with it
   - **リピート** [なし|1 曲|範囲すべて]
+- **スペクトラム** card (the HU background's spectrum, `music-hu.md` "Spectrum"): two rows, HUD and 音楽画面, each a segment of five pictograms with a label
+  [なし|バー|ウェーブ|ドット|ミラー]. A display setting: usable without tracks (dimmed only while disconnected)
 - Artists: name, album count
 - Artist: a 2-column grid of albums (cover, name, year / track count)
 - Album: cover, name, artist, year / track count, [再生] (a small button under the info beside the cover), the track list (number, title, length; the current track in cyan). Tapping a track plays from it
@@ -136,7 +138,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
   - connections are served side by side: a silent or slow one does not hold up the others. Test: `tests/http-accept/run.sh [BUILD_DIR] [PORT]`
 - Saved files (written to a temporary file, fsync, rename):
   - saved places: `<--data>/places.json`
-  - search options, orientation, scale, HU screen, destination, key codes: `<--data>/settings.json`. Checked every second and written only when changed (by the phone, a key, or ending guidance after arrival); also on exit.
+  - search options, orientation, scale, HU screen, destination, key codes, spectrum styles: `<--data>/settings.json`. Checked every second and written only when changed (by the phone, a key, or ending guidance after arrival); also on exit.
     The destination is searched again at start
   - runs with a scenario on the command line (`--script` `--record`) neither read nor write settings.json (reproducible checks). Nor do runs with HTTP off (`--http-port 0`)
   - `--script` lines `<s> <METHOD> <path> [JSON]` call this API directly on simulation time (not over HTTP; work with `--http-port 0`)
@@ -146,14 +148,14 @@ Music ┬─ tap the cover ────────────> artist (albums 
 ### API
 | | |
 |---|---|
-| `GET /state` | `route` (none / positioning (waiting for the real GNSS fix) / searching / guiding / error), `dest` (name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m), `cond`, `orient` (head / north), `zoom` (−2..2), `hu`, `hu_eff`, `share` (name, addr, lat, lon, approx, age_s, left_s (seconds to expiry, fractional), dist_m), `places` (id, name, addr, lat, lon, dist_m), `pos`, `noise` (road, engine, boost: the current gain in dB) |
+| `GET /state` | `route` (none / positioning (waiting for the real GNSS fix) / searching / guiding / error), `dest` (name, addr, lat, lon, error, remain_m, dur_s, eta_sod, toll_m), `cond`, `orient` (head / north), `zoom` (−2..2), `hu`, `hu_eff`, `share` (name, addr, lat, lon, approx, age_s, left_s (seconds to expiry, fractional), dist_m), `places` (id, name, addr, lat, lon, dist_m), `pos`, `noise` (road, engine, boost: the current gain in dB), `spectrum` (hud, music: off / bars / wave / dots / mirror) |
 | `POST /share {url, name?, addr?, fallback_lat?, fallback_lon?}` | coordinates from the URL (`q=lat,lon` -> the last `geocode` -> `daddr` -> `@` -> `ll`; `nav.md` "Sharing a destination"), else the fallback (`approx: true`). Name and address default to the URL's `q=` / `daddr=` text (without 〒: the first word (+ "1階" etc.) is the address, the rest the name). Answers a sentence (`text/plain`): "ナビに送りました: <name>" or why it failed |
 | `POST /share/address {url}` | the address taken from the URL text (plain text, half-width digits, no shop name or floor). A dummy address when there is none (so the shortcut can geocode) |
 | `DELETE /share` | discard the share |
 | `POST /dest {lat, lon, name, addr}` | search with the current options and guide |
 | `DELETE /route` / `POST /route/reroute` | cancel guidance / search again |
 | `POST /debug/position {lat, lon}` | put the dummy GNSS car there (stopped; cancels guidance). For checks and demos without the real GNSS (`sidecar/scripts/demo/*.txt`) |
-| `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}, keys: [K1, K2, K3]}` | any subset. Search options apply from the next search. `keys`: three different codes, else 400 (the rest still applies) |
+| `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}, keys: [K1, K2, K3], spectrum: {hud, music}}` | any subset (also within `spectrum`; unknown styles are ignored). Search options apply from the next search. `keys`: three different codes, else 400 (the rest still applies) |
 | `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | saved places |
 | `GET /state` `music` | `loaded`, `tracks` (count), `playing`, `range` (album / artist / all), `shuffle` (off / album / artist / all), `repeat` (none / one / all), `level` (0-100, the music relative to the guidance sounds), `track` (id, title, artist, album (id), album_name, album_artist, no, len, pos), `next` (the next title) |
 | `GET /music/library` | `artists`: [{name, albums: [{id, name, year, cover (URL or null), tracks: [{id, title, len}]}]}]. Artists are album artists (ALBUMARTIST) |
