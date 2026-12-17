@@ -31,6 +31,7 @@ Every change on the HU animates (the rules are in the project's AGENTS.md "HU UI
 Every part drawn over a screen (toasts, key pills and gauges, the nav's status chips, info strip, enlarged panel, notices, the enforcement tile) has one look,
 the glass card of `core/glass.hpp`: a translucent dark fill (`{14, 18, 28}` alpha 205) with a 1 px light edge drawn on top of the fill (white alpha 38), no shadow,
 6 px from the screen edges and between cards, corner radius 10 (pills: half the height). No background blur (no extra full-screen pass).
+The key control's press mark (`keyboard-control.md` "Press mark") is the fill without the edge.
 Icons are line icons (`core/line-icons.*`): anti-aliased sheets at 16 / 20 / 26 px rendered on the CPU from distance fields.
 
 ## Toasts (`core/toast.*`)

@@ -300,12 +300,18 @@ auto App::on_key(const uint32_t code, const bool pressed) -> void {
         return;
     }
     if(const auto it = std::ranges::find(key_codes, code); it != key_codes.end()) {
-        auto&      d   = key_gestures[size_t(it - key_codes.begin())];
+        const auto b   = KeyButton(it - key_codes.begin());
+        auto&      d   = key_gestures[size_t(b)];
         const auto now = ticks_ns() * 1e-9;
         if(!pressed) {
             d.release(now);
-        } else if(const auto g = d.press(now)) {
-            key_action(KeyButton(it - key_codes.begin()), *g);
+            key_feedback.key_release(b);
+        } else {
+            key_feedback.key_press(b);
+            if(const auto g = d.press(now)) {
+                key_feedback.key_gesture(b, *g);
+                key_action(b, *g);
+            }
         }
     } else if(const auto name = key_name(code); pressed && !name.empty()) {
         handle_key(std::string(name));
@@ -867,6 +873,7 @@ auto App::frame(const double real_dt) -> void {
     const auto key_now = ticks_ns() * 1e-9;
     for(auto i = 0uz; i < key_gestures.size(); i += 1) {
         if(const auto g = key_gestures[i].update(key_now)) {
+            key_feedback.key_gesture(KeyButton(i), *g);
             key_action(KeyButton(i), *g);
         }
     }

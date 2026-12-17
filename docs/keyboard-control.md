@@ -176,5 +176,15 @@ Code: `App::key_action` / `route_action` / `key_notice`,
   they duck the music while they play; volume changes and playback make none (the music itself answers).
 - Screen jumps by key go through `hu_mode`, the same as the phone's switch: the same dip (`screen_dip`).
 
+### Press mark
+A tap is known only `double_s` after the release, so a mark shows at once that a press came in, before the result.
+- On the press of any key K1 / K2 / K3 (the same for every key), on every screen, in the pill's place (bottom center): a pill 88 x 26
+  of the glass fill without the edge, the keyboard line icon (the "Connection" toasts') and a white dot.
+- The dot tells the gesture: one dot until the gesture, and for a tap; a double: the dot moves 9 px left and a second dot grows in
+  9 px right of where it was (0.15 s); a hold: a grey arc around the dot fills from 0.1 s after the press until the hold, then a full white ring.
+- Stays 0.3 s after the gesture; fades in 0.06 s and out 0.14 s, in place (no motion). A pill from that gesture replaces it (the mark fades out as the pill comes).
+- Only from real presses (`on_key`): the `--script` codes `1`..`9` show none.
+- Code: `KeyFeedback::key_press` / `key_release` / `key_gesture` (from `App::on_key` and the gestures of `App::frame`), `draw_mark`.
+
 ## Left on the phone
 Reroute, heading-up / north-up, search options, shuffle / repeat / range have no key.
