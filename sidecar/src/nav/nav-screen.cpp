@@ -858,7 +858,7 @@ auto NavScreen::update(const double real_dt) -> void {
             break;
         case GuidanceKind::arrive:
             sound->play(Se::arrive, now);
-            if(toasts != nullptr) {
+            if(toasts != nullptr && guide_toasts) { // the nav shows the pin
                 const auto name = dest_name.empty() ? std::string("目的地") : dest_name;
                 if(eta_base_sod >= 0) {
                     const auto now_sod = eta_base_sod + clock->sim_time;

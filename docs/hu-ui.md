@@ -36,6 +36,7 @@ Icons are line icons (`core/line-icons.*`): anti-aliased sheets at 16 / 20 / 26 
 
 ## Toasts (`core/toast.*`)
 A short notification over any screen: an icon (or a picture: the music cover; or a custom painter: the nav arrow), a title, a sub line, and a gauge of the time left.
+- A toast that belongs to a screen (HUD, Nav or Music) is not shown while that screen is shown (the screen shows it itself); toasts that belong to none show on every screen.
 - Rounded glass cards stacked down the left edge, any kind, the same kind too, no limit: a new one goes below the others; when one goes, the ones below slide up (`approach`, τ 0.06 s).
 - In: slides in from the left in 0.35 s. Out: fades in 0.3 s while dropping 8 px. Height 50 px (on one line the text is aligned to the icon's height).
 - The gauge is a thin line at the bottom, shrinking from the right; it empties before the exit, stays empty 0.15 s, then the toast leaves

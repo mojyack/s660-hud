@@ -142,7 +142,7 @@ Navigation may take tens of seconds (a GNSS cold start included).
   Off: dimmed with a slash (cut out around it). x4 and paused (development) stay as text. Colors fade, the slash grows from the left, the strip's width eases as chips come and go.
 - Top-center notice (pill, text color kept): "探索中…", "再探索中…", "測位中…", "道路へ出てください". Fades in dropping 8 px, out rising; width eases with the text.
 - Destination pin: drops in with a bounce, fades when guidance ends.
-- Arrival: a toast ("到着しました" / "<destination> · HH:MM 着", 8 s) and the green pin. The destination name is the one sent from the phone.
+- Arrival: the green pin; off the nav screen also a toast ("到着しました" / "<destination> · HH:MM 着", 8 s). The destination name is the one sent from the phone.
 - Off the nav screen (HUD, music):
   - each prenotice / imminent sound shows a toast (`NavScreen::toast_guidance`): the nav's green arrow, "300m 先 左折" / "まもなく 左折" (distance when the sound played),
     the second line the enlarged panel's name (intersection or road name, "… 方面" if any, the road name too when only the intersection name exists). 6 s, time gauge.
