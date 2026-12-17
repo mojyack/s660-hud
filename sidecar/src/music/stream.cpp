@@ -96,11 +96,12 @@ auto MusicStream::open_source(const Source& s, const bool reset) -> bool {
 auto MusicStream::refill() -> void {
     fifo.clear();
     fifo_r = 0;
-    for(auto tries = 0; open && tries < 4; tries += 1) {
+    for(auto holes = 0; open && holes < 4;) {
         auto**     pcm = (float**)nullptr;
         auto       bs  = 0;
         const auto n   = ov_read_float(&vf, &pcm, chunk, &bs);
         if(n == OV_HOLE) {
+            holes += 1;
             continue; // a gap in the data: skip it
         }
         if(n <= 0) {
@@ -139,6 +140,11 @@ auto MusicStream::refill() -> void {
                     break; // stuck (never seen): drop the rest of the chunk rather than spin
                 }
             }
+        }
+        if(fifo.empty()) {
+            // soxr held the whole chunk back (Vorbis' short blocks, 128 / 576 frames at transients):
+            // decode more. returning empty would make fill() skip a frame: a 1-sample gap, a click
+            continue;
         }
         pushed += fifo.size() / 2;
         return;
