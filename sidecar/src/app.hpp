@@ -112,12 +112,12 @@ struct App {
     Anim                  screen_dip = {0, 0.15f};
     // the key control's left / center right (K1 / K2 / K3): evdev codes from any keyboard, set from the phone;
     // gestures detected here
-    static constexpr auto             default_key_codes = std::array<uint32_t, 3>{KEY_Z, KEY_X, KEY_C};
-    static constexpr auto             key_learn_s       = 15.0; // the phone's wait for a key gives up after this
-    std::array<uint32_t, 3>           key_codes         = default_key_codes;
-    std::array<KeyGestureDetector, 3> key_gestures;
-    std::optional<size_t>             key_learn;        // the next press goes to this button (no action)
-    double                            key_learn_at = 0; // real_now
+    static constexpr auto   default_key_codes = std::array<uint32_t, 3>{KEY_Z, KEY_X, KEY_C};
+    static constexpr auto   key_learn_s       = 15.0; // the phone's wait for a key gives up after this
+    std::array<uint32_t, 3> key_codes         = default_key_codes;
+    KeyGestureDetector      key_gestures;
+    std::optional<size_t>   key_learn;        // the next press goes to this button (no action)
+    double                  key_learn_at = 0; // real_now
     // external keyboards (Display::on_keyboard): input devices read per group; a toast and a sound when
     // a group's first one comes or its last one goes (docs/keyboard-control.md "Connection")
     struct KeyboardGroup {
@@ -169,7 +169,7 @@ struct App {
     auto key_notice(Screen where, std::string text, LineIcon icon, Color accent, bool sound_ = true, std::string sub = {}) -> void;
     auto update_share_toast() -> void;
     auto update_enf_toast() -> void;
-    auto route_action() -> std::string; // the hold of the right key; what it did, for the log
+    auto route_action() -> std::string; // the hold of the right key on nav; what it did, for the log
     auto hud_key(const std::string& key) -> bool;
     auto signal_task() -> coop::Async<void>;
     auto main_loop() -> coop::Async<void>;

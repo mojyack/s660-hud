@@ -293,6 +293,26 @@ auto HudScreen::deinit() -> void {
     }
 }
 
+auto HudScreen::reset_records() -> void {
+    const auto going = 1 - ease_out(float((real_now - reset_at) / reset_s)); // a reset still running: from where it is
+    for(auto i = 0; i < 4; i += 1) {
+        maxg_old[size_t(i)] = std::max(maxg[size_t(i)], maxg_old[size_t(i)] * going);
+    }
+    maxg.fill(0);
+    auto kw = 0.f, tq = 0.f;
+    for(auto i = 0; i < int(bins.size()); i += 1) {
+        if(bins[size_t(i)] >= 0) {
+            tq = std::max(tq, bins[size_t(i)]);
+            kw = std::max(kw, bins[size_t(i)] * (1000.f + (float(i) + .5f) * bin_rpm) * 2 * pi_f / 60000);
+        }
+    }
+    peak_kw  = std::max(kw, peak_kw * going);
+    peak_tq  = std::max(tq, peak_tq * going);
+    bins_old = bins;
+    bins.fill(-1);
+    reset_at = real_now;
+}
+
 auto HudScreen::push(const ftavn::Rcn& c, const double t) -> void {
     const auto& prev = hist_count > 0 ? hist[(hist_head + hist_n - 1) % hist_n] : Sample{};
     auto        s    = Sample{.t = t};
@@ -668,16 +688,22 @@ auto HudScreen::render() -> void {
                 }
                 prev = q;
             }
-            const auto& [L, R, U, D] = maxg;
-            for(const auto& [mx, my, val] : {std::tuple{-L, 0.f, L}, std::tuple{R, 0.f, R}, std::tuple{0.f, -U, U}, std::tuple{0.f, D, D}}) {
+            // a reset: the old marks slide to the center and fade (unless the new maximum is past them)
+            const auto going = 1 - ease_out(float((real_now - reset_at) / reset_s));
+            for(auto i = 0; i < 4; i += 1) {
+                const auto old = maxg_old[size_t(i)] * going;
+                const auto val = std::max(maxg[size_t(i)], old);
+                const auto ma  = a * (old > maxg[size_t(i)] ? going : 1.f);
                 if(val < .05f) {
                     continue;
                 }
-                const auto m = gp(mx, my);
-                if(mx != 0) {
-                    b.rect(m.x - 1.2f, m.y - 6, 2.4f, 12, with_a(colors::txt, a));
+                constexpr float dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1}; // left, right, up, down
+                const auto      side = i < 2;
+                const auto      m    = gp(dx[i] * val, dy[i] * val);
+                if(side) {
+                    b.rect(m.x - 1.2f, m.y - 6, 2.4f, 12, with_a(colors::txt, ma));
                 } else {
-                    b.rect(m.x - 6, m.y - 1.2f, 12, 2.4f, with_a(colors::txt, a));
+                    b.rect(m.x - 6, m.y - 1.2f, 12, 2.4f, with_a(colors::txt, ma));
                 }
             }
             const auto dot = gp(v.gx, v.gy);
@@ -710,16 +736,26 @@ auto HudScreen::render() -> void {
             for(auto k = 0; k <= 3; k += 1) {
                 b.rect(rx(1000), ty(k * 40.f) - .75f, rx(8000) - rx(1000), 1.5f, with_a(colors::dim, pa));
             }
-            auto mtq = 0.f, mkw = 0.f;
-            for(auto i = 0; i < int(bins.size()); i += 1) {
-                if(bins[i] < 0) {
+            // a reset: the old points fade, the peaks count down to the new ones
+            const auto going = 1 - ease_out(float((real_now - reset_at) / reset_s));
+            auto       mtq = peak_tq * going, mkw = peak_kw * going;
+            for(const auto& [bs, ba] : {std::pair{&bins_old, pa * going}, std::pair{&bins, pa}}) {
+                if(ba < .003f) {
                     continue;
                 }
-                const auto rpm = 1000.f + (i + .5f) * bin_rpm;
-                const auto kw  = bins[i] * rpm * 2 * pi_f / 60000;
-                mtq = std::max(mtq, bins[i]), mkw = std::max(mkw, kw);
-                b.rect(rx(rpm) - 1.5f, ty(bins[i]) - 1.5f, 3, 3, with_a(colors::sub, pa));
-                b.rect(rx(rpm) - 1.5f, py(kw) - 1.5f, 3, 3, with_a(colors::red, pa));
+                for(auto i = 0; i < int(bs->size()); i += 1) {
+                    const auto nm = (*bs)[size_t(i)];
+                    if(nm < 0) {
+                        continue;
+                    }
+                    const auto rpm = 1000.f + (float(i) + .5f) * bin_rpm;
+                    const auto kw  = nm * rpm * 2 * pi_f / 60000;
+                    if(bs == &bins) {
+                        mtq = std::max(mtq, nm), mkw = std::max(mkw, kw);
+                    }
+                    b.rect(rx(rpm) - 1.5f, ty(nm) - 1.5f, 3, 3, with_a(colors::sub, ba));
+                    b.rect(rx(rpm) - 1.5f, py(kw) - 1.5f, 3, 3, with_a(colors::red, ba));
+                }
             }
             const auto tq = std::max(0.f, v.tq), kw = tq * v.rpm * 2 * pi_f / 60000;
             if(v.rpm >= 1000 && v.rpm <= 8000) {

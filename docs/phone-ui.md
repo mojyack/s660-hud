@@ -61,7 +61,10 @@ Music ┬─ tap the cover ────────────> artist (albums 
   "Bluetooth が使えません" without bluetoothd), then [キーボードを登録] (none paired) / [別のキーボードに変更]
 - While scanning or pairing, instead of the button: **近くのキーボード** (with a small spinner): the found devices, keyboards first, then other input devices,
   then the rest (dimmed, "その他の機器"); "探しています…" while none. Tapping one pairs it (its row: "ペアリングしています…" and a spinner). [中止]
-- **キーの割り当て**: K1 / K2 / K3 rows: what the key does (tap; "2 回" double and "長押し" hold in small text) and its key as a keycap
+- **キーの割り当て** with a small [?] after it: a tap opens a tooltip under the heading with the whole key table (`keyboard-control.md` "Assignment"):
+  per screen (どの画面でも / ナビ / HUD / 音楽) the key or gesture (cyan) and what it does; it fades in / out (0.15 s); a tap anywhere else, or leaving the screen, closes it
+  (that tap does nothing else).
+  K1 / K2 / K3 rows: a short role (画面の切り替え, 拡大 / 音量＋, 縮小 / 音量−) and its key as a keycap
   (a name for media keys: "音量＋"). Tapping a row waits for a key: the row in cyan, "キーを押してください" / "もう一度タップで中止", a blinking "待機中";
   the key that comes is shown green for 2 s. [初期値に戻す（Z / X / C）]
 

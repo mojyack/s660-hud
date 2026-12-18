@@ -212,6 +212,23 @@ html.disc .conn .ng { display: inline; }
 .kno { width: 36px; height: 36px; border-radius: 10px; background: var(--dim); display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--cyan); flex: none; }
 .row.learn { background: rgba(0, 220, 255, .08); box-shadow: inset 3px 0 0 var(--cyan); }
 .mini-spin { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--dim); border-top-color: var(--cyan); animation: spin 1s linear infinite; flex: none; }
+/* the key table's help: a ? after the heading, a tooltip under it */
+.help-h { position: relative; display: flex; align-items: center; gap: 8px; }
+.help-btn { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--off); color: var(--sub); font-size: 13px; font-weight: 700;
+    display: grid; place-items: center; line-height: 1; position: relative; }
+.help-btn::after { content: ""; position: absolute; inset: -11px; } /* a bigger tap area */
+.tip { position: absolute; z-index: 5; top: calc(100% + 10px); left: -4px; right: -4px; padding: 6px 14px 12px; border-radius: 12px;
+    background: var(--card-hi); border: 1px solid var(--dim); box-shadow: 0 8px 24px rgba(0, 0, 0, .55);
+    font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--txt);
+    display: grid; grid-template-columns: auto 1fr; column-gap: 14px;
+    opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity .15s, transform .15s; }
+.tip.on { opacity: 1; transform: none; pointer-events: auto; }
+.tip::before { content: ""; position: absolute; top: -6px; left: 119px; width: 10px; height: 10px; transform: rotate(45deg);
+    background: var(--card-hi); border-left: 1px solid var(--dim); border-top: 1px solid var(--dim); }
+.tip-s { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--sub); margin-top: 8px; }
+.tip-r { display: contents; }
+.tip-r > * { padding: 3px 0; }
+.tip-r b { color: var(--cyan); font-weight: 600; white-space: nowrap; }
 .scan-h { display: flex; align-items: center; justify-content: space-between; }
 .scan-h .mini-spin { width: 14px; height: 14px; border-width: 2px; }
 .msgbox { display: flex; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 14px; align-items: center; }

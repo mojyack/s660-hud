@@ -71,6 +71,12 @@ struct HudScreen {
     // power chart: the latest full-load torque per 25 rpm bin, 1000..8000 rpm
     static constexpr auto  bin_rpm = 25;
     std::array<float, 280> bins;
+    // reset_records(): the G maximum and the power chart from before, drawn going away
+    static constexpr auto  reset_s  = 0.35;
+    double                 reset_at = -1e9; // real_now
+    std::array<float, 4>   maxg_old = {};
+    std::array<float, 280> bins_old = {};
+    float                  peak_kw = 0, peak_tq = 0; // the old peaks
     // modes: 's' = Select ON layout
     bool      sport        = false;
     bool      trans_on     = false; // a Select switch is running
@@ -90,6 +96,8 @@ struct HudScreen {
     // every frame; `shown`: the HUD is on the HU (animations / opening only then)
     auto update(double real_dt, double sim_now, bool shown) -> void;
     auto render() -> void;
+    // the G maximum and the power chart start over (the key control)
+    auto reset_records() -> void;
     // replay the opening (engine start / first shown); key O
     auto start_opening() -> void {
         open_t   = 0;

@@ -22,7 +22,7 @@ sed -n 's/.*#= //p' "$here/script.txt" > "$tmp/want"
 # just before the action's line), or none
 sed -e 's/\x1b\[[0-9;]*m//g' "$tmp/log" | awk '
     / SE key-/ { se = $0; sub(/.* SE key-/, "", se); sub(/ .*/, "", se) }
-    / key (left|center|right) / { line = $0; sub(/.* key /, "", line); print line " [" (se == "" ? "none" : se) "]"; se = "" }
+    / key (left|center|right|center\+right) / { line = $0; sub(/.* key /, "", line); print line " [" (se == "" ? "none" : se) "]"; se = "" }
 ' > "$tmp/got"
 if diff "$tmp/want" "$tmp/got"; then
     echo "key-control: ok ($(wc -l < "$tmp/want") actions)"

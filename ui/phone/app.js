@@ -194,7 +194,7 @@ const keyLabels = (() => {
 })();
 const keyLabel = c => keyLabels[c] || `#${c}`;
 const keyHitMs = 2000;
-const keyRoles = [["画面の切り替え", "2 回: 音楽 / ナビ・長押し: 自動切替"], ["拡大 / 音量＋", "2 回: 次の曲・長押し: 再生/停止"], ["縮小 / 音量−", "2 回: 前の曲・長押し: 案内開始/中止"]];
+const keyRoles = ["画面の切り替え", "拡大 / 音量＋", "縮小 / 音量−"]; // the whole table: the help tooltip (index.html)
 const btKinds = {keyboard: "キーボード", input: "入力機器", other: "その他の機器"};
 
 function btView() {
@@ -213,6 +213,7 @@ function btView() {
 
 function renderKeys() {
     const b = S.bt, k = S.keys;
+    $("[data-keys-help]").classList.toggle("on", !!S.keysHelp);
     if (b) {
         const removing = b.op === "remove";
         setHTML($("[data-bt-devs]"), b.devices.length
@@ -242,11 +243,11 @@ function renderKeys() {
     }
     if (k) {
         const now = Date.now();
-        setHTML($("[data-keys]"), keyRoles.map(([t, s], i) => k.learn === i + 1
+        setHTML($("[data-keys]"), keyRoles.map((t, i) => k.learn === i + 1
             ? `<button class="row learn" data-learn="${i + 1}"><div class="kno">K${i + 1}</div>
                  <div class="main"><div class="t">キーを押してください</div><div class="s">もう一度タップで中止</div></div><div class="keycap wait">待機中</div></button>`
             : `<button class="row" data-learn="${i + 1}"><div class="kno">K${i + 1}</div>
-                 <div class="main"><div class="t">${t}</div><div class="s">${s}</div></div>
+                 <div class="main"><div class="t">${t}</div></div>
                  <div class="keycap ${now - S.keyHit[i] < keyHitMs ? "hit" : ""}">${esc(keyLabel(k.codes[i]))}</div></button>`).join(""));
     }
 }
@@ -386,6 +387,7 @@ function renderLibrary() {
 
 // ---------------- navigation & actions ----------------
 function leaveKeys(to) {
+    if (to !== "keys") S.keysHelp = false;
     if (S.screen === "keys" && to !== "keys" && S.keys?.learn) { S.keys.learn = null; send("DELETE", "/keys/learn"); }
 }
 function go(screen) {
@@ -431,6 +433,7 @@ const actions = {
     "bt-stop": () => { S.bt = {...S.bt, op: "none"}; send("DELETE", "/bt/scan"); },
     "bt-remove": el => sheet(`${el.dataset.name} の登録を解除します。もう一度使うには、ペアリングし直してください。`, "登録を解除",
         () => { send("DELETE", `/bt/devices/${el.dataset.addr}`); }),
+    "keys-help": () => S.keysHelp = !S.keysHelp,
     "keys-reset": () => { if (S.keys) S.keys.codes = [44, 45, 46]; send("PUT", "/settings", {keys: [44, 45, 46]}); },
     // nav
     reroute: () => { S.route = "searching"; send("POST", "/route/reroute"); },
@@ -467,6 +470,8 @@ const actions = {
 };
 
 document.addEventListener("click", e => {
+    // an open help tooltip: a tap anywhere else only closes it
+    if (S.keysHelp && !e.target.closest("[data-keys-help],[data-act=keys-help]")) { S.keysHelp = false; return render(); }
     const t = e.target.closest("[data-go],[data-act],[data-tab],[data-toggle],[data-seg] button,[data-pick-place],[data-pick-artist],[data-pick-album],[data-pick-track],[data-pick-bt],[data-learn]");
     if (!t) return;
     const d = t.dataset;

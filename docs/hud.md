@@ -52,7 +52,9 @@ Panel 480x272, square pixels. No Japanese on the screen: only numbers and units;
 - Gear: when the confirmed gear changes, the drum rolls vertically in 0.25 s (upward on upshift).
   While unknown, the last confirmed gear is shown at 30% brightness and the neighbors are hidden. Stopped: a short dash instead of the number.
 - G circle: the dot's trail fades over the last 1.6 s. The max markers extend smoothly when updated.
-- The G maximum and the power curve points are neither saved nor reset; in car mode the app restarts every IG cycle, so they are per drive.
+- The G maximum and the power curve points are not saved; in car mode the app restarts every IG cycle, so they are per drive.
+  The key control's HUD right hold resets them (`keyboard-control.md`, `HudScreen::reset_records`): in 0.35 s (ease-out, real time) the old max marks
+  slide to the center and fade, the old chart points fade, the peaks (kW / Nm) count down to the new ones. New values build up at once.
 - Opening at engine start (when the HUD is the first screen, ~1.2 s): from black, the LEDs float in from the left -> the boost ring's frame is drawn
   from the left -> tiles and gauges float up from below. From 0.35 s for 0.8 s a "sweep": LEDs and pedal gauges go full and back (LEDs and segments one by one),
   boost swings from -100 to +120 and back to the real value, the gear drum rolls to 6 and back. Numbers count up from their minimum to the real value.

@@ -304,17 +304,9 @@ auto App::on_key(const uint32_t code, const bool pressed) -> void {
     }
     if(const auto it = std::ranges::find(key_codes, code); it != key_codes.end()) {
         const auto b   = KeyButton(it - key_codes.begin());
-        auto&      d   = key_gestures[size_t(b)];
         const auto now = ticks_ns() * 1e-9;
-        if(!pressed) {
-            d.release(now);
-            key_feedback.key_release(b);
-        } else {
-            key_feedback.key_press(b);
-            if(const auto g = d.press(now)) {
-                key_feedback.key_gesture(b, *g);
-                key_action(b, *g);
-            }
+        if(const auto e = pressed ? key_gestures.press(b, now) : key_gestures.release(b, now)) {
+            key_action(e->button, e->gesture);
         }
     } else if(const auto name = key_name(code); pressed && !name.empty()) {
         handle_key(std::string(name));
@@ -453,10 +445,10 @@ auto App::handle_key(const std::string& key) -> void {
     } else if(key == "Q" || key == "Esc") {
         running = false;
         LOG_INFO(logger, "key {}: quit", key);
-    } else if(key.size() == 1 && key[0] >= '1' && key[0] <= '9') {
-        // the key control's codes: 1-3 left, 4-6 center, 7-9 right; tap / double tap / hold each
+    } else if(key.size() == 1 && key[0] >= '1' && key[0] <= '7') {
+        // the key control's codes: 1-2 left, 3-4 center, 5-6 right (tap / hold each), 7 the center + right chord
         const auto i = key[0] - '1';
-        key_action(KeyButton(i / 3), KeyGesture(i % 3));
+        key_action(i == 6 ? KeyButton::center : KeyButton(i / 2), i == 6 ? KeyGesture::chord : KeyGesture(i % 2));
     } else if(!screen_key(key) && !music_key(key) && !hud_key(key) && !nav.handle_key(key)) {
         LOG_WARN(logger, "unknown key '{}'", key);
     }
@@ -465,7 +457,7 @@ auto App::handle_key(const std::string& key) -> void {
 // the key control table (docs/keyboard-control.md), on the screen shown
 auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
     constexpr auto buttons  = std::array{"left", "center", "right"};
-    constexpr auto gestures = std::array{"tap", "double", "hold"};
+    constexpr auto gestures = std::array{"tap", "hold", "chord"};
     const auto     screen   = hu_screen();
     using I                 = LineIcon;
     // what the HU shows and plays for it (docs/keyboard-control.md "Feedback")
@@ -510,55 +502,54 @@ auto App::key_action(const KeyButton button, const KeyGesture gesture) -> void {
         }
         return std::format("{} track: {}", next ? "next" : "prev", player.track() != nullptr ? player.track()->title : "none");
     };
+    const auto unassigned = [&] {
+        sound.play(Se::key_noop, clock.sim_time);
+        return std::string("nothing: unassigned");
+    };
     auto result = std::string();
-    switch(gesture) {
-    case KeyGesture::tap:
-        switch(button) {
-        case KeyButton::left:
-            result = jump(screen == Screen::hud ? Screen::nav : Screen::hud);
-            break;
-        case KeyButton::center:
-            result = screen == Screen::nav ? zoom(1) : volume(10);
-            break;
-        case KeyButton::right:
-            result = screen == Screen::nav ? zoom(-1) : volume(-10);
-            break;
-        }
-        break;
-    case KeyGesture::double_tap:
-        switch(button) {
-        case KeyButton::left:
-            result = jump(screen == Screen::music ? Screen::nav : Screen::music);
-            break;
-        case KeyButton::center:
-            result = skip(true);
-            break;
-        case KeyButton::right:
-            result = skip(false);
-            break;
-        }
-        break;
-    case KeyGesture::hold:
-        switch(button) {
-        case KeyButton::left:
+    if(button == KeyButton::left) {
+        if(gesture == KeyGesture::tap) {
+            // the next screen, in the phone's order
+            constexpr auto order = std::array{Screen::hud, Screen::nav, Screen::music};
+            result               = jump(order[(size_t(std::ranges::find(order, screen) - order.begin()) + 1) % order.size()]);
+        } else {
             result = jump(std::nullopt);
+        }
+    } else if(screen == Screen::nav) {
+        if(gesture == KeyGesture::tap) {
+            result = zoom(button == KeyButton::center ? 1 : -1);
+        } else if(gesture == KeyGesture::hold && button == KeyButton::right) {
+            result = route_action();
+        } else {
+            result = unassigned();
+        }
+    } else if(screen == Screen::hud) {
+        if(gesture == KeyGesture::hold && button == KeyButton::right) {
+            hud.reset_records();
+            done();
+            result = "records reset";
+        } else {
+            result = unassigned();
+        }
+    } else {
+        const auto up = button == KeyButton::center;
+        switch(gesture) {
+        case KeyGesture::tap:
+            result = volume(up ? 10 : -10);
             break;
-        case KeyButton::center:
+        case KeyGesture::hold:
+            result = skip(up);
+            break;
+        case KeyGesture::chord:
             player.paused = !player.paused;
             if(player.track() == nullptr) {
                 key_notice(Screen::music, "曲がありません", I::alert, colors::orange);
-            } else if(shown_screen != Screen::music) { // the music screen shows it on the cover; no sound: the music itself is heard
-                key_notice(Screen::music, player.paused ? "一時停止" : "再生", player.paused ? I::pause : I::play, colors::cyan, false);
             }
             result = std::format("paused={}", player.paused);
             break;
-        case KeyButton::right:
-            result = route_action();
-            break;
         }
-        break;
     }
-    LOG_INFO(logger, "key {} {} on {}: {}", buttons[size_t(button)], gestures[size_t(gesture)], screen_names[size_t(screen)], result);
+    LOG_INFO(logger, "key {} {} on {}: {}", gesture == KeyGesture::chord ? "center+right" : buttons[size_t(button)], gestures[size_t(gesture)], screen_names[size_t(screen)], result);
 }
 
 // with a destination: cancel; else guide to the waiting share, else to the first saved place
@@ -881,12 +872,8 @@ auto App::frame(const double real_dt) -> void {
     }
     dispatch_script(clock.sched_time); // schedule time, so a scripted resume is never stranded
     // the key control's gestures in real time: fast-forward / pause don't change them
-    const auto key_now = ticks_ns() * 1e-9;
-    for(auto i = 0uz; i < key_gestures.size(); i += 1) {
-        if(const auto g = key_gestures[i].update(key_now)) {
-            key_feedback.key_gesture(KeyButton(i), *g);
-            key_action(KeyButton(i), *g);
-        }
+    if(const auto e = key_gestures.update(ticks_ns() * 1e-9)) {
+        key_action(e->button, e->gesture);
     }
     nav.guide_toasts = shown_screen != Screen::nav;
     nav.update(real_dt);
