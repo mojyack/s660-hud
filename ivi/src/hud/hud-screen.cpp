@@ -18,7 +18,7 @@ const std::span<const unsigned char> hud_font = hud_font_data;
 
 // geometry, colors and motion: docs/hud.md, var/hud-mock/gen5.py (layout), anim/hudanim.py (motion)
 namespace {
-constexpr auto rpm_min = 4700.f, rpm_max = 8700.f, rpm_shift = 6700.f, rpm_red = 7700.f; // the LED strip covers rpm_min..rpm_max
+constexpr auto rpm_min = 3700.f, rpm_max = 7700.f, rpm_shift = 6000.f, rpm_red = 7200.f; // the LED strip covers rpm_min..rpm_max
 constexpr auto bmin = -100.f, bmax = 120.f;                                              // boost scale, kPa
 constexpr auto brake_rest = 72.f;                                                        // brake pressure at rest (not pressed), kPa
 constexpr auto brake_full = 10000.f;                                                     // brake pressure shown as 100 %, kPa (as the stock display: 10 MPa)
@@ -529,7 +529,7 @@ auto HudScreen::render() -> void {
         return; // no RCN yet: nothing but the background
     }
 
-    // ---- rpm LED strip (4700-8700 rpm, 100 rpm each): the sweep lights it up and back; over 7700 rpm it blinks (shift light) ----
+    // ---- rpm LED strip (3700-7700 rpm, 100 rpm each): the sweep lights it up and back; over 7200 rpm it blinks (shift light) ----
     {
         constexpr auto x = 12.f, y = 7.f, w = 456.f, h = 12.f, gap = 3.f;
         constexpr auto lw = (w - gap * 39) / 40;

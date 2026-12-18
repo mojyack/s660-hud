@@ -24,8 +24,8 @@ It is estimated from rpm / (km/h), which clusters per gear (1st ~168, 2nd ~103, 
 ## Look
 Panel 480x272, square pixels. No Japanese on the screen: only numbers and units; items are shown by icons. Graphs only on the sport screen.
 - Select OFF = normal screen (accent light blue). Select ON (`binary_information` bit5) = sport screen (accent red, matching the red meter lighting).
-- Both screens: an rpm strip along the top: 40 LEDs for 4700-8700 rpm (100 rpm each); light blue up to 6700 rpm, orange up to 7700 rpm, red beyond.
-  All dark below 4700 rpm. No rpm number.
+- Both screens: an rpm strip along the top: 40 LEDs for 3700-7700 rpm (100 rpm each, the top end is the fuel cut); light blue up to 6000 rpm, orange up to 7200 rpm, red beyond.
+  All dark below 3700 rpm. No rpm number.
 - Normal: on the left a large boost ring (turbo icon + value + kPa inside), gear in the middle, brake and accelerator vertical gauges on the right.
   Bottom row: water temperature, intake temperature, voltage, fuel economy (icon + value + range bar; blue when cold, red when too hot).
 - Sport: a large G circle on the left half (combined G value at its top left); on the right column gear, power curve (estimated torque + estimated power),
@@ -48,7 +48,7 @@ Panel 480x272, square pixels. No Japanese on the screen: only numbers and units;
   (follows the Select switch with the background).
 
 ## Motion
-- rpm LEDs and pedal segments: on / off switch with a τ 20 ms fade (both ways). From 7700 rpm the whole strip blinks 0.1 s on / 0.1 s off (shift light; same τ 20 ms).
+- rpm LEDs and pedal segments: on / off switch with a τ 20 ms fade (both ways). From 7200 rpm the whole strip blinks 0.1 s on / 0.1 s off (shift light; same τ 20 ms).
 - Gear: when the confirmed gear changes, the drum rolls vertically in 0.25 s (upward on upshift).
   While unknown, the last confirmed gear is shown at 30% brightness and the neighbors are hidden. Stopped: a short dash instead of the number.
 - G circle: the dot's trail fades over the last 1.6 s. The max markers extend smoothly when updated.
