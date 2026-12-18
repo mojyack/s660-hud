@@ -1,7 +1,7 @@
 # Enforcement points (speed cameras, speed traps, ...)
 
-Data: how the TSV is made and the conditions that forbid redistributing it are in `sidecar/scripts/README.md` [5]; the columns are described at the top of `sidecar/scripts/orbis-tsv.py`.
-Code: `sidecar/src/nav/enforcement.*`: TSV loading (`EnfDb`, in another thread at start), a 0.05° lat/lon grid index, snapping to the route (`enf_route_hits`),
+Data: how the TSV is made and the conditions that forbid redistributing it are in `ivi/scripts/README.md` [5]; the columns are described at the top of `ivi/scripts/orbis-tsv.py`.
+Code: `ivi/src/nav/enforcement.*`: TSV loading (`EnfDb`, in another thread at start), a 0.05° lat/lon grid index, snapping to the route (`enf_route_hits`),
 the warning logic (`EnfWarner`). Test: `enforcement-test` (made-up points, `meson test -C build enforcement`).
 
 ## Scope

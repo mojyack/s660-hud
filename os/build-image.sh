@@ -1,10 +1,10 @@
 #!/bin/sh
 # Build the s660 SD image (docs/os-image.md): sh os/build-image.sh [WORK]
 #   WORK (default ~/build/s660-work/os, keep it off the SD-backed repo disk) gets root/ (the rootfs) and s660.img.
-#   DATA=DIR: the app's data dir for /data/sidecar (default: empty, the app runs on stubs).
+#   DATA=DIR: the app's data dir for /data/ivi (default: empty, the app runs on stubs).
 #   QEMU_KERNEL=DIR adds the modules of an extracted linux-aarch64 package (os/qemu.sh) to the image.
 # Needs: arch-install-scripts, qemu-user-static-binfmt, dosfstools, mtools, e2fsprogs, clang, lld.
-# The app is taken from sidecar/build-cross and ftavn/build-cross (cross-build them first).
+# The app is taken from ivi/build-cross and ftavn/build-cross (cross-build them first).
 set -eu
 OS=$(cd "$(dirname "$0")" && pwd)
 REPO=$(dirname "$OS")
@@ -51,8 +51,8 @@ doas passwd -R "$R" -d root >/dev/null # normal mode: serial / tty login without
 doas systemctl --root="$R" enable bluetooth.service # normal mode: the key control's keyboard (the app never starts bluetoothd)
 
 # app
-B=$REPO/sidecar/build-cross
-doas install -Dm755 "$B/sidecar" "$B/libsidecar-valhalla.so" -t "$R/opt/s660"
+B=$REPO/ivi/build-cross
+doas install -Dm755 "$B/ivi" "$B/libivi-valhalla.so" -t "$R/opt/s660"
 doas mkdir -p "$R/opt/s660/ui"
 doas cp -rT "$REPO/ui/phone" "$R/opt/s660/ui/phone"
 F=$REPO/ftavn/build-cross/ftavnd
@@ -76,11 +76,11 @@ doas mcopy -s -i "$W/p1" "$R"/boot/* ::
 truncate -s ${ROOT_MB}M "$W/p2"
 doas mkfs.ext4 -q -L s660-root -d "$R" -E root_owner=0:0 "$W/p2"
 truncate -s ${DATA_MB}M "$W/p3"
-# DATA=DIR: the app's data dir (maps, valhalla tiles), copied to /data/sidecar
-doas rm -rf "$W/data" && mkdir -p "$W/data/sidecar"
-[ -n "${DATA:-}" ] && cp -rL "$DATA"/. "$W/data/sidecar/"
+# DATA=DIR: the app's data dir (maps, valhalla tiles), copied to /data/ivi
+doas rm -rf "$W/data" && mkdir -p "$W/data/ivi"
+[ -n "${DATA:-}" ] && cp -rL "$DATA"/. "$W/data/ivi/"
 # the app writes there by temp file + rename: uid 1000 (mojyack, normal mode) needs the dir, car mode runs as root
-doas chown 1000:1000 "$W/data/sidecar"
+doas chown 1000:1000 "$W/data/ivi"
 # no lazy init: otherwise the first mount at boot took 22 s in QEMU
 doas mkfs.ext4 -q -L s660-data -d "$W/data" -E root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0 "$W/p3"
 doas chown "$(id -u):$(id -g)" "$W/p2" "$W/p3"

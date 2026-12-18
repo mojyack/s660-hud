@@ -11,7 +11,7 @@ the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd
 ## directory structure
   docs/*.md         documentations
   tests/            test scripts/cases
-  sidecar/          the app (meson, C++23). executable: sidecar/build/sidecar. details: sidecar/README.md
+  ivi/              the app (meson, C++23). executable: ivi/build/ivi. details: ivi/README.md
     src/
       main.cpp, args.hpp, app.*   entry, options, main loop / screen switching
       core/         shared by all screens: display/ (kms, wayland, headless; non-blocking frame
@@ -26,7 +26,7 @@ the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd
     valhalla/       valhalla fork: pinned commit, patches, build scripts
     scripts/        map data generation (see scripts/README.md)
     cross/          meson cross files (pi.ini)
-  ui/phone/         the phone web UI (served by sidecar/src/phone)
+  ui/phone/         the phone web UI (served by ivi/src/phone)
   ftavn/            FTAvn session daemon (meson, C++23, docs/ftavn-daemon.md): ftavnd, ftavnctl,
                     tools/hu-sim; src/protocol and src/client are also compiled into the app
   os/               SD image for the Zero 2W (docs/os-image.md): build-image.sh, qemu.sh, install-car.sh;
@@ -36,10 +36,10 @@ the FTAvn (USB) session with the HU runs in a separate root daemon, ftavn/ftavnd
   case/             3D-printed car case for the Zero 2W + GNSS (FreeCAD): case.FCStd (links boards.FCStd by relative path),
                     boards.FCStd (measured board models), print/ (slicer overlay, make-3mf.py; stl/gcode are generated)
   proto/            python/C prototypes (FTAvn session, HU simulator, kmsshow, hud.c).
-                    reference until ported to sidecar/, then delete
+                    reference until ported to ivi/, then delete
 
 ## source layout rules
-- put a module in sidecar/src/core/ only when more than one screen uses it; otherwise keep it in its feature dir.
+- put a module in ivi/src/core/ only when more than one screen uses it; otherwise keep it in its feature dir.
 - create a feature dir when its implementation starts, not before.
 
 # tips

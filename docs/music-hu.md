@@ -1,6 +1,6 @@
 # HU music screen
 
-Code: `sidecar/src/music/` (library, player, stream, screen), `core/sound.*`, `core/spectrum.*` (the background spectrum).
+Code: `ivi/src/music/` (library, player, stream, screen), `core/sound.*`, `core/spectrum.*` (the background spectrum).
 The HU only displays; control is on the phone (`phone-ui.md`) and the keys (`keyboard-control.md`), so the screen has no buttons.
 
 ## Layout (480x272)

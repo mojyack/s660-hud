@@ -1,6 +1,6 @@
 # Phone (iPhone) web UI
 
-The web UI is `ui/phone/` (`index.html` `app.css` `app.js`); the server and API are `sidecar/src/phone/`.
+The web UI is `ui/phone/` (`index.html` `app.css` `app.js`); the server and API are `ivi/src/phone/`.
 
 ## Premises
 | item | design |
@@ -8,7 +8,7 @@ The web UI is `ui/phone/` (`index.html` `app.css` `app.js`); the server and API 
 | who operates it | a passenger, or the driver while stopped (not while driving), so it can carry as much as a usual phone app |
 | device | iPhone Xs (375x812 pt, safe area top 44 / bottom 34) |
 | language | Japanese only |
-| look | dark, matching the HU (the palette of `sidecar/src/core/colors.hpp`) |
+| look | dark, matching the HU (the palette of `ivi/src/core/colors.hpp`) |
 | name | **the car model ("S660") never appears in the UI** (it may be used with another car). The disconnect text says "車両" (vehicle) |
 | music source | the Pi's SD card: `<db>/<artist>/<album>/{NN-title.ogg, cover.jpg}`, one directory = one album. No playlists |
 | map scale | the automatic speed-based scale stays; the phone shifts its steps (no fixed scale or temporary override) |
@@ -136,7 +136,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
   Controls are disabled while there are no tracks (loading, no library)
 - No map preview
 
-## Server (`sidecar/src/phone/`)
+## Server (`ivi/src/phone/`)
 - A small HTTP server on coop, in the main loop's thread, reading and writing the state directly (one request per connection). `--http-port` (default 8660, 0 = off), `--www` (default `<repo>/ui/phone`)
   - connections are served side by side: a silent or slow one does not hold up the others. Test: `tests/http-accept/run.sh [BUILD_DIR] [PORT]`
 - Saved files (written to a temporary file, fsync, rename):
@@ -157,7 +157,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
 | `DELETE /share` | discard the share |
 | `POST /dest {lat, lon, name, addr}` | search with the current options and guide |
 | `DELETE /route` / `POST /route/reroute` | cancel guidance / search again |
-| `POST /debug/position {lat, lon}` | put the dummy GNSS car there (stopped; cancels guidance). For checks and demos without the real GNSS (`sidecar/scripts/demo/*.txt`) |
+| `POST /debug/position {lat, lon}` | put the dummy GNSS car there (stopped; cancels guidance). For checks and demos without the real GNSS (`ivi/scripts/demo/*.txt`) |
 | `PUT /settings {toll, winding, wide, orient, zoom, hu, noise: {road, engine}, keys: [K1, K2, K3], spectrum: {hud, music}}` | any subset (also within `spectrum`; unknown styles are ignored). Search options apply from the next search. `keys`: three different codes, else 400 (the rest still applies) |
 | `POST /places {name, addr, lat, lon}` / `PUT /places/{id} {name}` / `DELETE /places/{id}` / `PUT /places/order {ids}` | saved places |
 | `GET /state` `music` | `loaded`, `tracks` (count), `playing`, `range` (album / artist / all), `shuffle` (off / album / artist / all), `repeat` (none / one / all), `level` (0-100, the music relative to the guidance sounds), `track` (id, title, artist, album (id), album_name, album_artist, no, len, pos), `next` (the next title) |
@@ -176,7 +176,7 @@ Music ┬─ tap the cover ────────────> artist (albums 
 | `POST /keys/learn {k}` / `DELETE /keys/learn` | wait for the next key press for K`k` (1-3; 15 s) / stop waiting |
 
 ### Wi-Fi access point
-`sh sidecar/scripts/ap.sh start|stop` (hostapd + dnsmasq, needs root). In car mode `/etc/s660/late` starts it at boot with `DATA=/data/sidecar` (`os-image.md`).
+`sh ivi/scripts/ap.sh start|stop` (hostapd + dnsmasq, needs root). In car mode `/etc/s660/late` starts it at boot with `DATA=/data/ivi` (`os-image.md`).
 Settings in `<data>/ap.conf` (created on first start with a random password; not in git): SSID `HU`, WPA2, `192.168.66.1/24`.
 The AP is a virtual interface (`huap0`) added to the first phy; a client connection on the same phy (iwd's wlan0) keeps running.
 The chip uses one channel only: wlan0's channel while it is connected, else `CHANNEL` (default 6). If wlan0 moves to another channel, stop and start again.

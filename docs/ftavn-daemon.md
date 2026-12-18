@@ -19,7 +19,7 @@ Nothing user-specific (HUD display, gear estimation, unit conversion) goes in. T
 ## 2. Sources
 ```
 ftavn/
-  meson.build, submodules.txt (cutil, cutil-macros), .clang-format -> ../sidecar/.clang-format
+  meson.build, submodules.txt (cutil, cutil-macros), .clang-format -> ../ivi/.clang-format
   src/protocol/   parts shared with the app (no logging, no dependencies)
     bytes.hpp       LE read / write, hex, u32 sum
     frame.*         frame encode / decode (stream assembly, checksum), hello, ACK
@@ -170,7 +170,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # offline: a log's RX fram
 ```
 
 ## 6. App
-- `--vehicle-socket [PATH]` (default `/run/ftavn.sock`): RCN from the socket (`sidecar/src/vehicle/ftavn-feed.*`).
+- `--vehicle-socket [PATH]` (default `/run/ftavn.sock`): RCN from the socket (`ivi/src/vehicle/ftavn-feed.*`).
   Subscribes RCN at 100 ms and decodes the payload itself (`decode:false`). Non-blocking reads every frame. Reconnects every second when the daemon is absent or restarted
 - `--vehicle-log FILE` replays a recording
 
@@ -185,7 +185,7 @@ ftavnctl decode var/captures/s7.jsonl [RCN ...]       # offline: a log's RX fram
   doas ftavn/build/ftavnd --udc dummy_udc.0 --sock /tmp/f.sock --log-dir /tmp/logs [--mode phone --image a.jpg]
   doas ftavn/build/hu-sim --rcn-log <recording.jsonl> [--rcn-from 2950] [--duration 30]
        [--off-at 15 --off-for 8] [--drop-rcn-at 7] [--start-window 1.5] [--quiet]
-  sidecar/build/sidecar --vehicle-socket /tmp/f.sock          # through to the app
+  ivi/build/ivi --vehicle-socket /tmp/f.sock          # through to the app
   ```
   hu-sim: AOA -> UNK(201,"ZZZ") to hello -> ACK to requests (1 for PSN) -> on CNR/CSR/ODR streams RCN (from the recording), VNN, VSN, ODN, CSI.
   After PSN(0) ADR and CSN; after CDR CDI, IMR, CTR (smartphone mode). Assembles and checks IMG. Counts whether the daemon ACKed CSN with 1.
@@ -201,7 +201,7 @@ On the car (with the user there; nothing else such as session.py / drive_logger.
 ```sh
 doas env FTAVN_LOGLEVEL=info ftavn/build/ftavnd --speed full-speed --subscribe RCN:100 --log-dir /data/log/drives
 # IG ON -> AOA -> link up -> RCN 10 Hz (rcn_hz in ftavn/build/ftavnctl status)
-sidecar/build/sidecar --display kms --vehicle-socket
+ivi/build/ivi --display kms --vehicle-socket
 # stop after IG OFF
 ```
 Over the relay SD (ftavnd on a Zero 2W in the car, the app in the room): `os-image.md` "ftavnd relay SD".

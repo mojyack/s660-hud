@@ -1,17 +1,17 @@
 #!/bin/sh
-# usage: run.sh [BUILD_DIR]   (default sidecar/build; run where the binary runs)
+# usage: run.sh [BUILD_DIR]   (default ivi/build; run where the binary runs)
 # every cell of the key table (and the 60 s share expiry) through --script; passes when the app's "key" log
 # lines, each with the key sound it played ([done] / [noop] / [none]), match the
 # "#=" comments of script.txt
 here=$(cd "$(dirname "$0")" && pwd)
-sidecar=$here/../../sidecar
-bin=${1:-$sidecar/build}/sidecar
+ivi=$here/../../ivi
+bin=${1:-$ivi/build}/ivi
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 # the real data, but empty saved places (the test adds one) and no settings / music cache
 mkdir "$tmp/data"
-for f in "$sidecar"/data/*; do
+for f in "$ivi"/data/*; do
     case $(basename "$f") in places.json | settings.json | music-cache.json) ;; *) ln -s "$(realpath "$f")" "$tmp/data/" ;; esac
 done
 echo '[]' > "$tmp/data/places.json"

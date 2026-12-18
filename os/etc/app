@@ -9,9 +9,9 @@ export NAV_ALSA_DEVICE="plug:\"hdmi:CARD=$card,DEV=0\""
 # mode, so its preferred 720x480 stays (kms.cpp)
 # (its S660_LOG is on / off; this boot's log dir from /etc/init/2 is kept)
 log=${S660_LOG:-}
-[ -f /data/sidecar/env ] && set -a && . /data/sidecar/env && set +a
+[ -f /data/ivi/env ] && set -a && . /data/ivi/env && set +a
 export S660_LOG=$log
-# the GNSS receiver (NMEA), NAV_GNSS in /data/sidecar/env:
+# the GNSS receiver (NMEA), NAV_GNSS in /data/ivi/env:
 #   unset / atgm336h: the ATGM336H on the UART (GPIO14/15, ttyS0), set to 115200 baud, a fix every 100 ms and only
 #     GGA + RMC (all the app reads) here (CASIC PCAS01 / PCAS02 / PCAS03, not saved: a power cycle brings back its
 #     9600 baud, 1 Hz, every sentence). with every sentence (GSV for ~25 GPS + BeiDou satellites) a fix is ~940 bytes:
@@ -43,6 +43,6 @@ elif [ "$gnss" != none ]; then
 fi
 [ $# -gt 0 ] && [ -n "${S660_LOG:-}" ] && set -- "$@" --gnss-log "$S660_LOG/gnss.log"
 # enforcement points (docs/enforcement.md): the TSV from scripts/orbis-tsv.py, not in git (not redistributed)
-enf=/data/sidecar/enforcement/orbis.tsv
+enf=/data/ivi/enforcement/orbis.tsv
 [ -f "$enf" ] && set -- "$@" --enforcement "$enf"
-exec /opt/s660/sidecar --display kms --data /data/sidecar --www /opt/s660/ui/phone --vehicle-socket --music /srv/music "$@"
+exec /opt/s660/ivi --display kms --data /data/ivi --www /opt/s660/ui/phone --vehicle-socket --music /srv/music "$@"

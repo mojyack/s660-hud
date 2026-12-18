@@ -1,17 +1,17 @@
 #!/bin/bash
-# usage: run.sh [BUILD_DIR] [PORT]   (default sidecar/build, port 18661; run where the binary runs)
+# usage: run.sh [BUILD_DIR] [PORT]   (default ivi/build, port 18661; run where the binary runs)
 # the phone HTTP server keeps answering while other connections are open and silent, and the app still quits
 # (SIGTERM) with them open. needs bash (/dev/tcp) and curl
 here=$(cd "$(dirname "$0")" && pwd)
-sidecar=$here/../../sidecar
-bin=${1:-$sidecar/build}/sidecar
+ivi=$here/../../ivi
+bin=${1:-$ivi/build}/ivi
 port=${2:-18661}
 tmp=$(mktemp -d) || exit 1
 pid=
 trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$tmp"' EXIT
 
 mkdir "$tmp/data"
-for f in "$sidecar"/data/*; do
+for f in "$ivi"/data/*; do
     case $(basename "$f") in settings.json | music-cache.json) ;; *) ln -s "$(realpath "$f")" "$tmp/data/" ;; esac
 done
 

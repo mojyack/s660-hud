@@ -9,14 +9,14 @@
 # local data, not in git
 /ref/
 
-# sidecar
-/sidecar/build*/
-/sidecar/data/
-/sidecar/submodules/
-/sidecar/third_party/
-/sidecar/.cache/
-/sidecar/tools/*/build/
-/sidecar/valhalla/test/build/
+# ivi
+/ivi/build*/
+/ivi/data/
+/ivi/submodules/
+/ivi/third_party/
+/ivi/.cache/
+/ivi/tools/*/build/
+/ivi/valhalla/test/build/
 
 # ftavn
 /ftavn/build*/

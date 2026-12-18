@@ -5,11 +5,11 @@ echo $$ >/run/s660-stage2.pid
 # barebone-init passes no PATH: sh searches its built-in one but does not export it, and doas (ap.sh) then finds nothing
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
 exec >/dev/kmsg 2>&1
-# logs (docs/os-image.md): with S660_LOG=on (the default; off in /data/sidecar/env) every boot keeps its logs in
+# logs (docs/os-image.md): with S660_LOG=on (the default; off in /data/ivi/env) every boot keeps its logs in
 # its own /data/log/N (1, 2, ...: no RTC, the clock starts at 1970): dmesg.log (the kernel, the app, this script),
 # ftavnd.log, drives/ (ftavnd's records), gnss.log (the app's NMEA lines). /etc/s660/late deletes the oldest
 # when /data runs low. streamed, so a power cut at ACC OFF loses only the last seconds (ext4 commit)
-S660_LOG=$([ -f /data/sidecar/env ] && . /data/sidecar/env; echo "${S660_LOG:-on}")
+S660_LOG=$([ -f /data/ivi/env ] && . /data/ivi/env; echo "${S660_LOG:-on}")
 if [ "$S660_LOG" = on ]; then
     n=0 # the next after the largest (the oldest are deleted, so not the first free one). a glob: no fork
     for d in /data/log/[0-9]*; do

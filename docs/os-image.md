@@ -11,7 +11,7 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
   |---|---|---|---|---|
   | 1 | `/boot` (firmware, kernel, `config.txt`) | vfat | not mounted | rw |
   | 2 | `/` | ext4 | **ro** (survives the power cut at ACC OFF) | rw |
-  | 3 | `/data` (settings, saved places, logs, maps; the app's `--data` is `/data/sidecar`) | ext4 | rw | rw |
+  | 3 | `/data` (settings, saved places, logs, maps; the app's `--data` is `/data/ivi`) | ext4 | rw | rw |
 
 - **Mode switch**: the firmware's `[gpio26=1]` condition (`os/boot/config.txt`). The firmware chooses, so normal mode is reachable even with a broken init
   - GPIO26 (pin 37) open -> **car mode**: `cmdline.txt` (`init=/usr/lib/s660/barebone-init ro quiet`, no initramfs), dwc2 as peripheral (the HU)
@@ -26,11 +26,11 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
      i2c is the HDMI DDC: without it vc4 does not bring up HDMI, so there is neither picture nor sound (`/sys/kernel/debug/devices_deferred` lists `soc:gpu`); with no udev nothing loads it automatically.
      modroot is a tree of only the modules, decompressed at build time (the kernel lacks `MODULE_DECOMPRESS`); 22 for both boards; virtio-gpu for QEMU.
      HDMI audio is chosen by `/etc/s660/app` (Zero 2W `vc4hdmi`, Pi 5 HDMI0 `vc4hdmi0`). The Pi 5's dwc2 (USB-C) is OTG without an overlay, so the HU gadget works as is
-  2. `/etc/init/2`: runs `/etc/s660/app` (a shell script of environment and arguments; per-board environment goes in `/data/sidecar/env`,
+  2. `/etc/init/2`: runs `/etc/s660/app` (a shell script of environment and arguments; per-board environment goes in `/data/ivi/env`,
      e.g. `NAV_DRM_MODE=1280x720` for a development PC monitor where 720x480 flickers; harmless on the HU, which has no 1280x720 mode and keeps its preferred 720x480)
      in a loop that restarts it 1 s after it exits, and runs `/etc/s660/late` (Wi-Fi and gadget modules, configfs, ftavnd, the Wi-Fi AP and sshd).
      late runs at the lowest CPU and I/O priority (`nice -n 19 ionice -c 3`) so it does not compete with the app's start for CPU and SD; ftavnd and sshd are put back to normal priority.
-     The AP is `ap.sh` (`/usr/lib/s660/ap.sh`, SSID `HU`, password in `/data/sidecar/ap.conf`), for the phone UI and maintenance. Once joined: `ssh mojyack@192.168.66.1` (keys only).
+     The AP is `ap.sh` (`/usr/lib/s660/ap.sh`, SSID `HU`, password in `/data/ivi/ap.conf`), for the phone UI and maintenance. Once joined: `ssh mojyack@192.168.66.1` (keys only).
      Output goes to `/dev/kmsg` (`dmesg`, on the kernel's time axis).
      For the logs (below), init/2 picks the directory and late starts `dmesg -w` and ftavnd's recording
   3. `/etc/init/3`: shutdown (unmount `/data`). barebone-init then powers off (or reboots after `kill -USR2 1`).
@@ -39,7 +39,7 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
 - **Clock**: time zone JST (`/etc/localtime` -> `Asia/Tokyo`, made by `build-image.sh`). The Zero 2W has no RTC and car mode has no NTP,
   so the system clock is meaningless. Navigation times (ETA, arrival) use the GNSS RMC date and time (unknown until the receiver gives it, and the ETA stays "measuring"; the system clock is never used)
 - **Logs** (on by default): every boot leaves `/data/log/N/` (1, 2, ...; numbered because there is no RTC: the previous maximum + 1) so what happened in the car can be read in normal mode.
-  Switched in `/data/sidecar/env`:
+  Switched in `/data/ivi/env`:
   - `S660_LOG=on` (default) / `off`: off writes nothing to `/data/log` (output only to `/dev/kmsg`; no ftavnd `--log-dir`, no app `--gnss-log`)
   - `S660_LOG_MIN_FREE=2G` (default; `K` `M` `G` or KiB): at boot, late deletes the oldest boots' directories while `/data` has less free space than this
     (never the current boot's; the default if the value is unreadable; nothing if `df` fails). Nothing is deleted while driving
@@ -71,7 +71,7 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
 - **GNSS**: the UART (GPIO14/15; on the Zero 2W the mini UART ttyS0, Bluetooth keeps the PL011) is the GNSS receiver's (ATGM336H) only, never a console
   (car cmdline `console=tty1`; no serial-getty in normal mode). Without `console=` the device tree's stdout-path (serial0) becomes the kernel console,
   and writes to `/dev/console` (e.g. `unix_chkpwd` messages) go down the receiver's line and into `gnss.log`. `enable_uart=1` stays (it fixes the core clock the mini UART's baud rate depends on).
-  Chosen with `NAV_GNSS` in `/data/sidecar/env` (`/etc/s660/app`):
+  Chosen with `NAV_GNSS` in `/data/ivi/env` (`/etc/s660/app`):
   - unset / `atgm336h` (default): sets the ATGM336H to 115200 baud, a fix every 100 ms, GGA and RMC only (the two the app reads) before use
     (CASIC PCAS01 / PCAS02 / PCAS03; not saved, so a power cycle returns it to 9600 baud, 1 Hz, all messages).
     With all messages one fix outdoors (GPS + BeiDou, ~25 satellites, 8 GSV lines) is ~940 bytes, which does not fit 10 times a second at 115200 baud and the receiver drops fixes.
@@ -85,10 +85,10 @@ An Arch Linux ARM image for the Pi Zero 2W. Goal: the first UI frame within 5 s 
 ## Use
 ```sh
 # 0. barebone-init sources: (cd os && submod clone)
-# 1. cross-build the app (sidecar/README.md). ftavn/build-cross/ftavnd is included if present
+# 1. cross-build the app (ivi/README.md). ftavn/build-cross/ftavnd is included if present
 # 2. the image (work directory default ~/build/s660-work/os; not on the repository's SD)
 sh os/build-image.sh                    # -> ~/build/s660-work/os/s660.img (5 GB: boot 256M / root 4G / data 512M)
-DATA=DIR sh os/build-image.sh          # puts DIR in /data/sidecar (maps etc.; default empty = runs on stubs)
+DATA=DIR sh os/build-image.sh          # puts DIR in /data/ivi (maps etc.; default empty = runs on stubs)
 # 3. write the SD: doas dd if=~/build/s660-work/os/s660.img of=/dev/sdX bs=4M conv=fsync
 #    grow the data partition to the SD (sfdisk p3 to the end -> resize2fs)
 ```
@@ -102,9 +102,9 @@ A 115 GB SD holding a clone of the development Zero 2W rootfs plus car mode; nor
 1. `sfdisk` the SD (disk ID `5660c0de`, boot 256M / root 80G / data 35G) -> mkfs (data without lazy init)
 2. On the Pi: `rsync -aHAXx --numeric-ids / /mnt/s660/root/`, then `/boot/`
 3. From the host over NFS (crossmnt): `sh os/install-car.sh /tmp/mnt/sd/mnt/s660/root`
-4. The app links into the repository: `/opt/s660/{sidecar,ui,ftavnd}` -> `sidecar/build/sidecar`, `ui`, `ftavn/build/ftavnd` (native Pi 5 builds).
-   `/data/sidecar`'s `map` and `valhalla` link to root's `sidecar/data/`; `places.json` `settings.json` `music-cache.json` are copies.
-   `/data/sidecar` and the three JSON files are owned by mojyack (`build-image.sh` also uses uid 1000), so a user run in normal mode can write them; the car-mode app runs as root.
+4. The app links into the repository: `/opt/s660/{ivi,ui,ftavnd}` -> `ivi/build/ivi`, `ui`, `ftavn/build/ftavnd` (native Pi 5 builds).
+   `/data/ivi`'s `map` and `valhalla` link to root's `ivi/data/`; `places.json` `settings.json` `music-cache.json` are copies.
+   `/data/ivi` and the three JSON files are owned by mojyack (`build-image.sh` also uses uid 1000), so a user run in normal mode can write them; the car-mode app runs as root.
    (Writes are a temporary file + rename, so a writable directory is enough; files root wrote can be replaced too.)
 5. Before unmounting, restart the Pi's `nfs-server` (the host's NFS holds the submounts)
 
@@ -128,7 +128,7 @@ The USB itself is not relayed (the HU's quirks are timing sensitive). The HDMI p
   ```sh
   ssh -N -o StreamLocalBindUnlink=yes -L /tmp/ftavn.sock:/run/ftavn.sock mojyack@ftavn-relay   # address from DHCP
   ftavnctl --sock /tmp/ftavn.sock status
-  sidecar --vehicle-socket /tmp/ftavn.sock ...
+  ivi --vehicle-socket /tmp/ftavn.sock ...
   ```
   Over Wi-Fi with power save off, the socket's RCN delay is p50 +0.3 ms, p90 +2.8 ms, p99 +20 ms, max +69 ms (power save on: p99 +153 ms, max +506 ms).
   The app reconnects every second when the tunnel drops

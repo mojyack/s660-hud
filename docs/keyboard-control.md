@@ -21,7 +21,7 @@ The one in use: a 3-key Bluetooth mini keyboard (HanLinYue Free3, running the fr
 ## Pairing
 From the phone UI (Home -> "キー操作": `phone-ui.md`) in either mode (by hand: `bluetoothctl`).
 One Bluetooth keyboard at a time: pairing a new one removes the others once it succeeds (a failed pairing keeps the old one).
-- The app talks to bluetoothd over the system bus (BlueZ's D-Bus API, sd-bus; `Bt`, `sidecar/src/phone/bt.*`). `Bt::task` runs the bus on the
+- The app talks to bluetoothd over the system bus (BlueZ's D-Bus API, sd-bus; `Bt`, `ivi/src/phone/bt.*`). `Bt::task` runs the bus on the
   coop runner (waits for its fd, dispatches); every call is asynchronous, so the main loop never waits. Calls never start bluetoothd
   (no bus activation). One op at a time: a scan or a pairing stops when another one starts; a remove is never cut; any op fails after 150 s.
 - The paired list and the finds come from bluetoothd's objects: `ObjectManager.GetManagedObjects` when bluetoothd is there, then
@@ -73,7 +73,7 @@ K1 / K2 / K3 are evdev key codes, `Z` / `X` / `C` (44 / 45 / 46) by default, sav
   (logged `key K<n> = <code>`, `Se::key_done`), with no action. A key another button has: the two swap. The wait ends after 15 s (`App::key_learn_s`, `real_now`),
   on `DELETE /keys/learn`, or when the phone leaves the screen.
 - kms reads every input device with keys (keyboards, consumer controls, remotes): any EV_KEY code below `BTN_MISC` or from `KEY_OK` to `BTN_DPAD_UP`
-  (mice, touch and game pads have only buttons). A mapped key goes to the gestures; any other key to the dev keys (`sidecar/README.md`), press only.
+  (mice, touch and game pads have only buttons). A mapped key goes to the gestures; any other key to the dev keys (`ivi/README.md`), press only.
 - Test: `tests/key-learn/run.sh [BUILD_DIR]` (`--script` `code N` lines: a press and release of the code N).
 
 ## Assignment
@@ -126,7 +126,7 @@ A shared place is deleted 60 s after it arrives (real time), so a forgotten shar
 - Codes: `1`..`7` = (left, center, right) x (tap, hold), then the chord: `1` left tap, `2` left hold, `3` center tap, ... `6` right hold, `7` center + right.
   The same names on the dev keyboard (kms / wayland) and in `--script` lines (tests skip the timing with them; the keyboard sends K1 / K2 / K3).
   The search option dev keys are `T` (tolls), `W` (winding), `I` (wide).
-- `App::key_action(KeyButton, KeyGesture)` (`sidecar/src/app.cpp`) is the table, switched on `hu_screen()`;
+- `App::key_action(KeyButton, KeyGesture)` (`ivi/src/app.cpp`) is the table, switched on `hu_screen()`;
   `App::route_action()` is Nav's right hold, `HudScreen::reset_records()` HUD's. Starting guidance goes through `PhoneApi::guide_to()`, the body of `POST /dest`;
   a share used by the key is cleared (as the phone's `DELETE /share` after `POST /dest`).
 - Every action logs `key <button> <gesture> on <screen>: <result>` (the chord: `key center+right chord ...`), and shows / plays what it did (see "Feedback").
@@ -134,7 +134,7 @@ A shared place is deleted 60 s after it arrives (real time), so a forgotten shar
   each with the key sound it played (`SE key-done` / `SE key-noop` before it, or none).
 - K1 / K2 / K3 = left / center / right (`App::key_codes`; "Keys"), from any keyboard (kms, hotplugged, and wayland; `--script` `code N`).
   `Display::on_key(code, pressed)` passes press and release (kms drops auto repeat) to `App::on_key`; other keys act on press only.
-  `KeyGestureDetector` (`sidecar/src/key-gesture.hpp`, the three keys) turns them into gestures in real time
+  `KeyGestureDetector` (`ivi/src/key-gesture.hpp`, the three keys) turns them into gestures in real time
   (`ticks_ns()`, so fast-forward and pause don't change them), then calls `key_action`:
   - tap: released before `hold_s`; fires on the release (no wait after it)
   - hold: still down `hold_s` (0.5 s) after the press; fires while held
@@ -147,7 +147,7 @@ A shared place is deleted 60 s after it arrives (real time), so a forgotten shar
 ## Feedback
 Every press tells what it did (or why nothing happened) by screen and sound, so it works without looking.
 Code: `App::key_action` / `route_action` / `key_notice`,
-`KeyFeedback` (`sidecar/src/key-feedback.*`), the sounds in `core/sound.cpp`.
+`KeyFeedback` (`ivi/src/key-feedback.*`), the sounds in `core/sound.cpp`.
 
 | Result | Shown | Sound |
 |---|---|---|

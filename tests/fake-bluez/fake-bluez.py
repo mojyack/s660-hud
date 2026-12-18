@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# A stand-in for bluetoothd (org.bluez) on the bus at $DBUS_SYSTEM_BUS_ADDRESS, for the app's Bt (sidecar/src/phone/bt.*):
+# A stand-in for bluetoothd (org.bluez) on the bus at $DBUS_SYSTEM_BUS_ADDRESS, for the app's Bt (ivi/src/phone/bt.*):
 #   python3 fake-bluez.py DEVICES.json [CALLS_LOG]
 # One adapter (/org/bluez/hci0) and the devices of DEVICES.json, a list of
 #   {"addr", "name" (absent: unnamed), "icon", "uuids", "paired", "connected",

@@ -3,7 +3,7 @@
 #   ROOT/boot must be the boot partition (config.txt and the cmdlines are replaced).
 #   Builds barebone-init (os/submodules/daemonfs, `submod clone` in os/) with SYSROOT (default /tmp/mnt/sd,
 #   the dev Pi's root: any aarch64 Arch with gcc).
-#   The app is not installed here: /opt/s660/sidecar (+ libsidecar-valhalla.so, ui/phone, ftavnd) is the
+#   The app is not installed here: /opt/s660/ivi (+ libivi-valhalla.so, ui/phone, ftavnd) is the
 #   caller's (build-image.sh copies it, a clone of the dev Pi links it to the repo).
 set -eu
 OS=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +21,7 @@ doas install -Dm644 "$OS/etc/fstab" "$R/etc/fstab"
 doas install -Dm644 "$OS/etc/fstab-car" "$R/etc/s660/fstab"
 doas install -Dm755 "$OS/etc/app" "$R/etc/s660/app"
 doas install -Dm755 "$OS/etc/late" "$R/etc/s660/late"
-doas install -Dm755 "$OS/../sidecar/scripts/ap.sh" "$R/usr/lib/s660/ap.sh"
+doas install -Dm755 "$OS/../ivi/scripts/ap.sh" "$R/usr/lib/s660/ap.sh"
 doas rm -f "$R/usr/lib/s660/bt.sh" "$R/usr/lib/s660/pair-bt.sh" # the app talks to bluetoothd over D-Bus now
 doas mkdir -p "$R/data" "$R/boot"
 doas install -dm700 "$R/var/lib/bluetooth" # the mount point for /data/bluetooth (/etc/s660/late)

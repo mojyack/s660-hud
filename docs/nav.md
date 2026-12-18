@@ -1,7 +1,7 @@
 # Car navigation
 
-Standalone, offline navigation on the Pi with OSM data, as a native C++ app (`sidecar/`). Code: `sidecar/src/nav/`.
-Build, data generation, options, keys and the headless verification mode: `sidecar/README.md`, `sidecar/scripts/README.md`.
+Standalone, offline navigation on the Pi with OSM data, as a native C++ app (`ivi/`). Code: `ivi/src/nav/`.
+Build, data generation, options, keys and the headless verification mode: `ivi/README.md`, `ivi/scripts/README.md`.
 Common HU screen parts (output, overlays, toasts, sounds, animation): `hu-ui.md`. Enforcement points: `enforcement.md`.
 
 ## 1. Requirements
@@ -31,7 +31,7 @@ Start order: the HUD's first frame on KMS -> vehicle data -> everything else in 
 Navigation may take tens of seconds (a GNSS cold start included).
 
 ## 3. Map data and drawing
-- Pipeline (`sidecar/scripts/README.md`): Geofabrik's Japan PBF -> Valhalla tiles (`data/valhalla/`) and the app's own map file (`data/map/japan.nmap`, made by `tools/maptile`).
+- Pipeline (`ivi/scripts/README.md`): Geofabrik's Japan PBF -> Valhalla tiles (`data/valhalla/`) and the app's own map file (`data/map/japan.nmap`, made by `tools/maptile`).
   Generated on a host with an SSD (`~/build/s660-mapdata`), not on an SD card. `extract-region.sh` + `regions/*.geojson` cut out a region.
 - Map file: mmapped and used in place, pre-projected (spherical Web Mercator, `src/nav/map/projection.hpp`), simplified per level, clipped to tiles: `src/nav/map/FORMAT.md`.
   The app passes WGS84 lat/lon around; projection is only in `projection.hpp`.
@@ -52,7 +52,7 @@ Navigation may take tens of seconds (a GNSS cold start included).
 
 ## 4. Routing
 - Valhalla built in as a library, searching in a worker thread (`src/nav/valhalla-router.*`).
-- The fork = a pinned upstream commit (`sidecar/valhalla/upstream-commit`) + patches (`sidecar/valhalla/patches/`), fetched and built by `sidecar/valhalla/build.sh`.
+- The fork = a pinned upstream commit (`ivi/valhalla/upstream-commit`) + patches (`ivi/valhalla/patches/`), fetched and built by `ivi/valhalla/build.sh`.
 - Options:
   - toll roads: `exclude_tolls`
   - winding: `winding_factor` added to AutoCost (favors edges of high `curvature`)

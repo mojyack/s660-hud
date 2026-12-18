@@ -1,7 +1,7 @@
 # HUD (vehicle information screen)
 
-Code: `sidecar/src/hud/hud-screen.*` (screen and motion), `gear-estimator.hpp` (gear rules, tested by `gear-estimator-test.cpp`),
-`sidecar/src/vehicle/ftavn-feed.*` (RCN from ftavnd's socket), `session-log.*` (JSONL replay). RCN decoding is `ftavn/src/protocol/rcn.*` (shared with the daemon).
+Code: `ivi/src/hud/hud-screen.*` (screen and motion), `gear-estimator.hpp` (gear rules, tested by `gear-estimator-test.cpp`),
+`ivi/src/vehicle/ftavn-feed.*` (RCN from ftavnd's socket), `session-log.*` (JSONL replay). RCN decoding is `ftavn/src/protocol/rcn.*` (shared with the daemon).
 
 ## Data sources
 - Vehicle data comes from ftavnd (`ftavn-daemon.md`): the app reads `--vehicle-socket` (`/run/ftavn.sock`).
@@ -39,7 +39,7 @@ Panel 480x272, square pixels. No Japanese on the screen: only numbers and units;
 - Boost gauge: framed (outer and inner lines, divisions every 50 kPa). A gradient from white near 0 to red for positive and blue for negative
   (fully red / blue at 60% of the scale). The number and icon take the color at the current value.
 - G circle: accelerating moves the dot down, braking up (the way the body is pushed).
-- Fonts: all HUD text is Oxanium Bold (SIL OFL 1.1, `sidecar/src/hud/oxanium-bold.ttf`, reduced to ASCII and ° (10 KB), embedded with `#embed`).
+- Fonts: all HUD text is Oxanium Bold (SIL OFL 1.1, `ivi/src/hud/oxanium-bold.ttf`, reduced to ASCII and ° (10 KB), embedded with `#embed`).
   Each size is 1.11x the Noto size so the digit heights match. The sport screen's bottom tiles are narrow: values drawn at 0.85x, widths 72 / 62 / 72
   (fits water 105 and voltage 14.8).
 - Background: the theme color (normal light blue / sport red, blended with the Select transition) layered from the bottom: over the lower 60%
